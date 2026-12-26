@@ -242,11 +242,12 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 - 端到端验收 **467/467**（v21 464 + 3 项 v22）：默认 `update_url`/`update_mirror_urls`/前缀；版本 22；旧占位仍可显式配置为未配置且不联网；自定义/迁移静态合约。
 - UI DOM harness 全流程通过（v22 初始为已配置「尚未检查」不联网 → 显式保存旧占位显示「未配置」且点击检查无请求 → 保存本地 fixture 源 → available → 下载 → 模拟 Android 校验失败/重试/成功/权限/安装 → 本地清单慢速取消 → latest → 重置未配置）。
 - APK：`apksigner verify --verbose --print-certs` v2/v3 true，证书指纹与 v1–v21 相同；`aapt2 dump badging` 确认 package `com.qingzhou.app`、versionCode 22 / versionName 0.22.0、minSdk 26 / targetSdk 34、`REQUEST_INSTALL_PACKAGES` 与 FileProvider 声明；`android/dist/qingzhou-v21.apk` 保留。
+- **发布后实测（2026-12-26）**：`raw.githubusercontent.com/Holin2020/qingzhou/main/update.json`、`extensions/registry.json`、`registry.json.sig`、示例 ZIP 均 HTTP 200，`update.json`/`registry.json`/`registry.json.sig` 下载字节与本地发布文件一致；经 `gh-proxy`/`ghfast` 镜像下载的 `qingzhou-v22.apk` 为 2,611,328 字节、SHA-256 与 Release/update.json 完全一致；全新 v22 核心以默认配置启动不主动联网，手动调用 `POST /api/update/check {}` 成功从 raw 解析到 v22 清单（当前 v22 显示 latest），`POST /api/extensions/registry/check {}` 返回 2 个官方条目（其中一次经 fastly.jsdelivr.net 镜像获取；本机网络对 github.com:443 与 cdn.jsdelivr.net 曾间歇超时/DNS 失败，客户端按候选回退）。
 - 真机/模拟器安装仍**未验证**（本机无 adb/设备）：v22 默认公开源可先在桌面/网页/API 与模拟 Android 桥测试；真实手机的系统安装器弹窗、未知来源设置页与覆盖安装冷启动需要用户实机确认。GitHub Release asset/raw 可访问性在发布后用 `curl`/`gh api` 验证，jsDelivr 在部分网络可能 DNS 失败而回退主 raw。
 
 ### D. 如何发布下一个版本（维护者）
 
-1. 改 `core/Cargo.toml`/`core/src/lib.rs`（VERSION/VERSION_CODE）、`android/.../AndroidManifest.xml` 与 `android/build-tools/build-apk.ps1` 默认值；本地 `t/` 构建脚本用 JDK11 编译，签名 keystore/口令只从仓库外环境变量读入，mJS 扩展私钥不放进仓库。
+1. 改 `core/Cargo.toml`/`core/src/lib.rs`（VERSION/VERSION_CODE）、`android/.../AndroidManifest.xml` 与 `android/build-tools/build-apk.ps1` 默认值；本地 `t/` 构建脚本用 JDK11 编译，签名 keystore/口令只从仓库外环境变量读入，扩展私钥不放进仓库。
 2. 更新根目录 `update.json` 的 `versionCode`/`versionName`/`apk_url`/`sha256`/`size`/`notes`/`published_at`（可先在仓库根提交，再创建 GitHub Release 上传签名 APK；tag 如 `v23`）。
 3. 运行 `node tools/extensions/build-extensions.mjs --src extensions-src/registry-source.json --out-dir extensions --base-url https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions --mirror-base-urls "https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions,https://fastly.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions"`，提交 `extensions/`（不要提交仓库外私钥）。
 4. 公开仓库只从干净目录复制源码/文档/工具/必要测试；运行秘密扫描（`gho_`/`ghp_`/`sk-`/`PRIVATE KEY`/keystore 等）并人工区分测试假 token 与真实凭据；不要把 `.backup/`、`.toolchain/`、`t/`、`tests/logs/`、`tests/artifacts/`、`core/target/`、`android/dist/`、个人数据放进仓库。
