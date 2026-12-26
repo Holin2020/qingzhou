@@ -8,7 +8,7 @@
 - v20 起支持**声明式扩展**：全局技能包（Markdown + 文本参考）和声明式 HTTP 插件（只发 allowlist 域名请求，不执行第三方代码）
 - v21 起支持**手动、可验证的应用内更新**（设置 → 扩展 → 应用更新）：只有点按钮才查 update.json、不自动检查/下载；APK 经 SHA-256、大小、包名、versionCode 与当前签名证书校验后，由你点击「安装」交给 Android 系统安装器确认，绝不静默安装
 - v22 起默认更新源 [update.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json) 与扩展注册表 [registry.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json) 指向公开仓库 [Holin2020/qingzhou](https://github.com/Holin2020/qingzhou)，并配 jsDelivr/ghproxy 回退；旧版占位默认源自动迁移一次，不覆盖自定义源。配套钟摆插件在公开仓库 [Holin2020/dsh-pendulum](https://github.com/Holin2020/dsh-pendulum)（npm：[dsh-pendulum](https://www.npmjs.com/package/dsh-pendulum)）。
-- v23 修复手机流式阅读体验：**smart follow / sticky bottom** —— 在底部才跟随新文字/步骤/图片，上滑看历史后新 token、步骤详情、审批与软键盘都不再把页面拉回底部；回到底部/发送/打开会话才重新吸附。星星同款修复与思考+工具折叠见 [星星 v23 记录](#星星-v23同款滚动修复trace-折叠2026-12-26)。
+- v23 修复手机流式阅读体验：**smart follow / sticky bottom** —— 在底部才跟随新文字/步骤/图片，上滑看历史后新 token、步骤详情、审批与软键盘都不再把页面拉回底部；回到底部/发送/打开会话才重新吸附。星星同款修复与思考+工具折叠见下文「星星 v23」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -231,7 +231,7 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 - 已签名 APK：[android/dist/qingzhou-v23.apk](android/dist/qingzhou-v23.apk)（本地；不提交进源码仓库），**2,615,424 字节**，SHA-256 `d83ac3ffb6dcce2b3b4e64b0f0b35172ef25ad254154d32d453db0c6fc1a314c`；package `com.qingzhou.app`，versionCode 23 / versionName 0.23.0，minSdk 26 / targetSdk 34；`apksigner verify` v2/v3 true，证书 SHA-256 `52c35c6f...936761` 与 v1–v22 相同；v1–v22 APK 保留。
 - Release tag：<https://github.com/Holin2020/qingzhou/releases/tag/v23>；asset：<https://github.com/Holin2020/qingzhou/releases/download/v23/qingzhou-v23.apk>。
 - 根目录 [update.json](update.json) 已更新为 versionCode 23 / 0.23.0 / 新 SHA-256 / 新大小，`apk_url` 与 `mirror_urls` 指向 Release v23（gh-proxy.com / ghfast.top）；raw：<https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json>。
-- 交付/验证流程：公开 `Holin2020/qingzhou` main 提交 v23 源码、工具、tests、README 与 update.json（`extensions/` 保持 v22 签名注册表/ZIP 不变）；创建 Release v23 上传 APK；核对 raw `update.json` 字节/大小/SHA、Release asset 大小/SHA（经 ghfast 完整下载）和新核心 check（v23 当前显示 latest；v22 用户会看到 available→v23）。真机 Android 系统安装器/未知来源授权仍由用户确认（本机无 adb/真机）；网络对 github.com:443/api.github.com 偶发超时，gh raw 与 ghfast 镜像可用。
+- 发布与验证（已完成）：公开 `Holin2020/qingzhou` main 已提交 v23 源码、工具、tests、README 与 update.json（11 个文件变更，87 个 blob；`extensions/` 保持 v22 签名注册表/ZIP 不变）；Release v23 已创建且 asset uploaded（2,615,424 字节）；GitHub Contents API 核对远端 update.json 与本地字节完全一致（1231 字节）；`raw.githubusercontent.com/.../main/update.json` 实测 HTTP 200（1231 字节，重试后可达）；经 ghfast 镜像完整下载 v23 APK SHA-256 与 Release/update.json 完全一致；全新 v23 核心默认 raw check 实测解析 versionCode 23 / 0.23.0（当前 v23 显示 latest；v22 用户会看到 available→v23）。真机 Android 系统安装器/未知来源授权仍由用户确认（本机无 adb/真机）；网络对 github.com:443/api.github.com/raw 偶发超时，ghfast 镜像可用，扩展注册表此前走 jsDelivr 回退可用。
 ## v22 改动（2026-12-26）：公开仓库默认源 + GitHub Release / update.json 真实自更新闭环
 
 先备份到 `.backup/before-v22`（本地开发流程）；同包名 `com.qingzhou.app`、同一开发 keystore 签名，保留 v1–v21 APK，版本升到 versionCode 22 / versionName 0.22.0（Cargo 0.22.0）。**这是发布就绪版**：公开源地址已经固化进默认配置与测试。
