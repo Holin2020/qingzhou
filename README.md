@@ -11,6 +11,7 @@
 - v23 修复手机流式阅读体验：**smart follow / sticky bottom** —— 在底部才跟随新文字/步骤/图片，上滑看历史后新 token、步骤详情、审批与软键盘都不再把页面拉回底部；回到底部/发送/打开会话才重新吸附。星星同款修复与思考+工具折叠见下文「星星 v23」。
 - v24 起模型可以**自己起草并管理本地声明式 HTTP 插件**：`plugin_list` / `plugin_read` 只读，`plugin_create` / `plugin_update` / `plugin_rollback` / `plugin_delete` 写类工具先经用户审批；仅声明式 HTTP 工具，不执行脚本/代码/本地命令，也绝不接收明文密钥；本地/模型创建标「未验证」，扩展页可看历史并回滚。详见下文「v24」。
 - v25 起自动记忆抽取前先本地预召回已有 active 记忆，只多一次模型调用即可执行 `add / update / resolve / skip` 维护，并确定性过滤助手自评噪声；管理记忆页新增紧凑的可折叠状态/类型/来源/排序筛选与 L0 使用量只读统计。不引入夜间整理、自动删除、时间硬衰减或新后台任务。详见下文「v25」。
+- v26 起自动记忆的噪声过滤按**来源/用户 grounding**判断：用户本人说的「还没验证/待确认/项目还没确认」等未决状态必须保留为 active + resolution=open（不再按关键词一刀切），只有没有用户来源的助手自评/建议/进度/测试噪声才 skip；以后用户确认/验证通过会原地 resolve 原记忆并保留 id/内容。详见下文「v26」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -30,7 +31,7 @@
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v24 更新清单（指向 GitHub Release 的 qingzhou-v24.apk）
+    update.json            v26 更新清单（指向 GitHub Release 的 qingzhou-v26.apk）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -44,9 +45,9 @@
 
 ## 测试
 
-    cd core && cargo test                      # 197 个单测（v25）
-    node tests/acceptance.mjs                  # 端到端验收 500 项（v25；用假模型，不碰真 key）
-    node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25 记忆筛选/L0 仿真）
+    cd core && cargo test                      # 199 个单测（v26）
+    node tests/acceptance.mjs                  # 端到端验收 506 项（v26；用假模型，不碰真 key）
+    node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
 
 验收覆盖：纯文本流式、reasoning 流、只读工具调用（calc → 42 → 最终回答）、
 写文件审批的拒绝与允许各一次、生成中途取消、会话落盘、token 鉴权、key 打码、路径穿越拒绝、
@@ -208,6 +209,48 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+## v26 改动（2026-12-27）：自动记忆按来源/grounding 过滤（用户 open 事项不再误杀）
+
+先备份到 `.backup/before-v26-20261227`；同包名 `com.qingzhou.app`、同一开发 keystore 签名，保留 v1–v25 APK，版本升到 versionCode 26 / versionName 0.26.0（Cargo 0.26.0）。本次只动 `core/src/auto_memory.rs`（过滤/prompt）、对应测试、README、版本号与发布配置；**v25 的预召回、op/update/resolve、筛选/L0 UI 与全部其他功能均未改动**；不做自动待办/提醒、不新增后台任务。
+
+### A. 过滤收窄：按用户 grounding 保留 open 记忆
+
+v25 的 `is_self_eval_noise` 只要 topic/summary/detail/quote 含「待用户确认/尚未确认/尚未验证/未验证」等 marker 就跳过（仅用户明确「记住/记一下」且文本命中时豁免），会误杀用户本人说「我还没验证这个账户」「这个事待确认」的 open 事项。v26 改为：
+
+- 保留 marker 识别（含「助手建议」「待用户确认」「尚未验证」「未验证」「待确认」「待定」「还没」「我只是在测试」「工具日志」等）；无 marker 直接放行。命中 marker 时，**只有候选在用户本轮输入中没有 grounding 才判为噪声 skip**。
+- grounding 判定：先做 `compact_text` 归一化，去掉候选开头泛称「用户」；**quote 或 summary** 任一满足即可（quote 为空时 summary 有用户来源也算）：
+  - 归一化后 candidate 是 user 文本的子串（短句/原话直接命中；长度至少 2 字）；
+  - 或长度 ≥4 字时按唯一 bigram 覆盖率判断转述：默认覆盖 ≥0.35 且至少命中 1 个 bigram；用户明确说「记住/记一下/帮我记…」时放宽到 ≥0.25。典型「用户尚未验证账户」对「我还没验证这个账户」覆盖验证/账户 2/5=0.40，可通过；助手自评「助手建议改 X，待用户确认」「修复尚未验证」对用户无来源文本覆盖率不足，仍 skip。
+- 因此：用户「我还没验证这个账户」即使没有「记住」字样，候选 summary「用户尚未验证账户」/quote 用户原话 → **保留为 active + resolution=open**；用户「这个事待确认」→ 保留 open；用户明确「记住：项目还没确认」→ 保留 open；助手说的「助手建议改 X，待用户确认」「修复尚未验证」且无用户 grounding → skip。敏感信息前置过滤保持不变。
+- 未决状态只存记忆：不会因为 open 记忆自动创建待办/提醒/定时任务；用户明确要求提醒/到点做仍由既有 todo/schedule 工具处理；以后用户明确说「确认了/验证通过了/解决了」，extractor 产出 `op=resolve` 或 `resolution=resolved` 指向原 active 节点，原地更新为 resolved 并保留 id/内容（或 update 新事实 supersede 旧版），v25 已实现并有 v26 端到端测试覆盖。
+
+### B. Prompt 说明（extractor system prompt）
+
+- 明确「按来源判断，而不是按关键词一刀切」：用户本人明确陈述的未确认/未验证/待办/待定状态是合法记忆，必须记录为 `resolution=open`（默认；kind 可用 project/decision/note），不得因带「待确认/尚未验证/未验证/还没/待定」丢弃或 skip；只有助手自己的分析/建议/猜测/进度/自检/测试/工具日志且无用户 grounding 才 skip。
+- 明确「用户说以后确认了再说/先记着 → 先记 open；以后验证通过/确认了/解决了 → op=resolve 原 active 节点保留 id/内容，或 update 新事实并取代旧版」。
+- 明确「未确认/未解决状态只保留为 open 记忆，不要自动把每条 open 变成待办、提醒或定时任务；本抽取器不新建待办/提醒」。
+- 原有 v25 预召回 top5、op add/update/resolve/skip、target_id、slot 建议、keywords 2–5、敏感跳过、数据/指令边界与 L0 预算（1200 字）全部保留。
+
+### C. 测试与验证（v26）
+
+- **Rust 单测 199/199**（`cd core && cargo test`）：新增 v26 2 项——用户未验证/待确认/明确记住 pending 的 grounded open 文本保留（含 quote 缺失时 summary 转述、bigram 阈值），助手无 grounded 的「助手建议改 X，待用户确认」「修复尚未验证」仍跳过；prompt 含 open/resolve/按来源/不自动建待办规则。v15–v25 单测全回归。
+- **端到端验收 506/506**（`node tests/acceptance.mjs`）：新增 v26 mock extractor 6 项——用户「v26openverify 我还没验证这个账户」无「记住」被保留为 active/open 且 prompt 注入 open 规则；「这个事待确认」保留 active/open；助手自评（助手建议改 X/待用户确认、修复尚未验证）无 grounding 被 skip；「记住：项目还没确认」保留 open 且 open 记忆不自动建 todo/schedule；下一轮「验证通过了」extractor op=resolve 命中旧 id，原地更新为 resolved，保留 id/status/内容/来源且不新增节点；工作区/配置清理。v25 全部 op/update/resolve/噪声/敏感/预召回/无额外 LLM 调用用例及 v15–v24 全回归。
+- **UI DOM harness 全过**（`node t/run-ui.mjs <repo> v26`）：v25 的记忆管理筛选（默认收起、状态/类型/来源/排序组合、未知 kind、备注、空结果、重置、顶部计数、L0 使用量）与真实 mock 自动抽取节点参与 source=auto 筛选全部回归通过；v1–v24 UI 旧流程（含 v22 更新模拟 build 26、v23 smart-follow、v24 本地插件）通过。UI 代码未改动。
+- **真实 Edge headless 390×844/360×844**：v25 的 `t/v25-visual.mjs` 20/20（390/360 × 深浅两主题筛选面板展开无横向溢出、console 错误 0、截图在 `tests/artifacts/v25/`）继续适用（本版未改 UI）。
+- **发布后验证**：见下节（GitHub main、Release v25/v26、raw update.json 与本地 SHA/字节核对）。
+
+### D. v26 产物与发布（2026-12-27）
+
+- 已签名 APK：`android/dist/qingzhou-v26.apk`（本地；不提交进源码仓库），**2,648,192 字节**，SHA-256 `c9d1bc3b1dc47d2099b28ec6eb6ab0d31535e6232515be16efca3a9f0e3a4dc8`；package `com.qingzhou.app`，versionCode 26 / versionName 0.26.0，minSdk 26 / targetSdk 34，arm64-v8a；`apksigner verify` v2/v3 true（v1 false），证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761` 与 v1–v25 相同；v1–v25 APK 全部保留。包内 `lib/arm64-v8a/libqingzhou.so` 4,301,840 字节，SHA-256 `2d369e26733349a103d4a3fcf9736881115b039eee490ca7b6ff9a6de995757f`，与 aarch64 release 一致。
+- 发布物：main 最新提交为 v26 源码（含完整 v25+v26 改动与测试）；Release v26 <https://github.com/Holin2020/qingzhou/releases/tag/v26>（asset `qingzhou-v26.apk`，latest），并补发 Release v25 <https://github.com/Holin2020/qingzhou/releases/tag/v25>（asset `qingzhou-v25.apk`，非 latest）。根 `update.json` 更新为 versionCode 26 / 0.26.0 / 上述 SHA-256 与大小 / v26 asset URL 及 gh-proxy/ghfast 镜像；raw <https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json> 与 GitHub API 内容核对一致。发布授权使用外部临时 PAT（仅 `public_repo`、30 天），只在发布进程环境读取，不打印、不写入仓库/README/APK；发布组件不携带任何 token。
+
+### E. 真机确认 / 已知边界
+
+- 需要手机确认：从 v24/v25 手机点「检查更新」→「开始更新」→下载校验通过→在 Android 系统安装器确认覆盖安装 v26（同签名/包名，versionCode 26）；本机无 adb/真机未实测。
+- grounding 采用本地 `compact_text` 精确/字符 bigram 近似，不做语义模型判断：用户自述的转述若与原文重合极少可能仍被当噪声；边界例子都可用 `is_self_eval_noise` 单测固定；模型仍可能不按 prompt 输出正确 target_id，后端保持非法目标跳过/降级与日志，不保证模型语义 100% 正确。
+- 不做自动夜整理/自动删除/时间硬衰减；open 记忆仅被动展示/检索/待后续 resolve；没有自动创建 todo/提醒/定时任务。
+
+
 ## v25 改动（2026-12-26/27）：自动记忆维护 + 管理页紧凑筛选（低风险小改）
 
 先备份到 `.backup/before-v25-20261226`；同包名 `com.qingzhou.app`、同一开发 keystore 签名，保留 v1–v24 APK，版本升到 versionCode 25 / versionName 0.25.0（Cargo 0.25.0）。范围有意收敛：**不做**夜间自动 consolidation、**不做**自动删除/时间硬衰减、**不引入** embedding 或新模型/新后台定时任务；L0 1200 字预算、模板与旧 v15–v24 数据结构/节点/测试保持兼容，不强制迁移旧 slot。v23 smart-follow、v24 本地声明式插件、v20–v22 扩展/更新/镜像行为全部保留，`extensions/` 未改动。
@@ -236,10 +279,10 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 - **UI DOM harness 全过**（`node t/run-ui.mjs <repo> v25`）：新增 v25 场景验证筛选栏默认收起、状态/类型/来源/排序叠加搜索与主题、空结果、重置、计数与 L0 文案、note→备注、未知 kind 原值显示/筛选、真实 mock 自动抽取节点参与 source=auto 组合筛选与清理；v1–v24 UI 旧流程（含 v22 更新模拟、v23 smart-follow、v24 本地插件）全部通过。
 - **真实 Edge headless 390×844 / 360×844**：`t/v25-visual.mjs`（真实 v25 core + mock OpenAI + 真 UI）20/20 通过：mock 自动抽取生成 auto 记忆，管理页筛选栏默认收起，状态/类型/来源组合（active+preference+auto/manual、resolved+decision、superseded+fact、archived 空态、customkind、note、reset、sort topic/created）结果与计数/L0 均正确；390/360 × 深/浅两主题筛选面板展开时无横向溢出（docW=bodyW=视口宽、管理正文/筛选面板 scrollWidth≤clientWidth、4 个 select 右边界均在视口内），浅色主题背景/文字色生效，console/runtime 错误 0。证据：`tests/artifacts/v25/result.log` 与 `v25-390-dark-collapsed.png`、`v25-390-dark-filter-auto.png`、`v25-390-light-filters.png`、`v25-360-light-filters.png`、`v25-360-dark-filters.png`。
 
-### D. v25 产物（本地交付；GitHub 尚未发布）
+### D. v25 产物（随 v26 一并发布）
 
 - 已签名 APK：`android/dist/qingzhou-v25.apk`（本地；不提交进源码仓库），**2,648,192 字节**，SHA-256 `8c26779351fa10151e7112575c681b6124c44c28d5ef9f6e66ac986dd3ae9fe4`；package `com.qingzhou.app`，versionCode 25 / versionName 0.25.0，minSdk 26 / targetSdk 34，arm64-v8a；`apksigner verify` v2/v3 true（v1 false），证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761` 与 v1–v24 相同；v1–v24 APK 全部保留。包内 `lib/arm64-v8a/libqingzhou.so` 4,300,752 字节，SHA-256 `28c112177736f1a2b8beb7115b64a9468e0c9b1dc475772ad4f44e2ea4da4520`，与 aarch64 release 一致；内嵌 UI 含 `memFilterPanel` / `L0 索引：已用` / `重置筛选`。
-- **未推 GitHub、未发 Release v25**：当前环境没有 `gh` CLI、没有 `GH_TOKEN/GITHUB_TOKEN`，本地项目目录也没有 `.git`；旧 gh 临时授权已失效，不重复弹 GCM/登录。因此根目录 `update.json` 保持 v24 指向已存在 Release，避免远端指向不存在的 v25 asset；后续有可用授权时可补推源码/测试/README 并创建 Release、再更新 `update.json` 与镜像 URL。
+- **发布**：v25 源码随 v26 一起推送到 GitHub `Holin2020/qingzhou` main（历史提交/tag `v25`），并发布 Release v25：<https://github.com/Holin2020/qingzhou/releases/tag/v25>（asset `qingzhou-v25.apk`）；当时暂缺授权只做了本地交付，后来由阿澈提供临时 PAT 完成补发。根 `update.json` 已指向 v26。
 
 ### E. 真机确认 / 已知边界
 

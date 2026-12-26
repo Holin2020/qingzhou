@@ -230,6 +230,14 @@ const server = http.createServer((req, res) => {
         { op: "add", kind: "preference", topic: "饮品", summary: "用户喜欢燕麦拿铁", detail: "用户说喜欢燕麦拿铁。L2-V25-ADD", quote: "我喜欢燕麦拿铁", slot: "燕麦咖啡", keywords: ["燕麦拿铁", "咖啡"] }
       ]);
       else if (all.includes("v25remember")) reply = memChunk([{ op: "add", kind: "note", topic: "运维", summary: "用户要求记住：助手建议先备份再升级", detail: "用户明确说记住这条建议。L2-V25-EXPLICIT", quote: "记住：助手建议先备份再升级", slot: "备份提醒" }]);
+      else if (all.includes("v26openverify")) reply = memChunk([{ op: "add", kind: "fact", topic: "账户", summary: "用户尚未验证账户", detail: "用户说还没验证这个账户。L2-V26-OPEN-VERIFY", quote: "我还没验证这个账户", slot: "账户验证", keywords: ["账户", "验证"] }]);
+      else if (all.includes("v26openpending")) reply = memChunk([{ op: "add", kind: "decision", topic: "事项", summary: "用户待确认的事", detail: "用户说这个事待确认。L2-V26-OPEN-PENDING", quote: "这个事待确认", slot: "待确认事项", keywords: ["待确认", "事项"] }]);
+      else if (all.includes("v26noiseassistant")) reply = memChunk([
+        { op: "add", kind: "note", topic: "修复", summary: "助手建议改 X，待用户确认", detail: "修复尚未验证", quote: "助手建议改 X，待用户确认", slot: "助手建议改X" },
+        { op: "add", kind: "note", topic: "修复", summary: "修复尚未验证", detail: "助手自己的进度汇报", quote: "修复尚未验证", slot: "助手进度修复" }
+      ]);
+      else if (all.includes("v26rememberpending")) reply = memChunk([{ op: "add", kind: "project", topic: "项目", summary: "项目还没确认", detail: "用户明确要求记住项目还没确认。L2-V26-REMEMBER-PENDING", quote: "记住：项目还没确认", slot: "项目确认", keywords: ["项目", "确认"] }]);
+      else if (all.includes("v26resolveverified")) reply = memChunk([{ op: "resolve", target_id: relatedId25("账户验证"), summary: "用户已通过账户验证", detail: "验证通过。L2-V26-RESOLVED", quote: "验证通过了", slot: "账户验证", resolution: "resolved", keywords: ["账户", "验证"] }]);
       else if (all.includes("v15autodelay")) { await sleep(1500); reply = memChunk([{ kind: "preference", topic: "运动", summary: "用户喜欢傍晚散步", detail: "延迟抽取的细节。L2-DELAY-DETAIL", quote: "我喜欢傍晚散步", slot: "运动习惯" }]); }
       else if (all.includes("v15autosave") || all.includes("v15autodup")) reply = memChunk([{ kind: "preference", topic: "饮品", summary: "用户喜欢喝乌龙茶", detail: "用户说喜欢喝乌龙茶，尤其是清香型。L2-AUTO-DETAIL", quote: "我喜欢喝乌龙茶", slot: "饮品偏好" }]);
       else if (all.includes("v15autoupdate")) reply = memChunk([{ kind: "preference", topic: "饮品", summary: "用户现在更喜欢喝美式咖啡", detail: "用户更正：现在更喜欢美式咖啡。L2-AUTO-V2", quote: "其实我更喜欢喝美式咖啡", slot: "饮品偏好" }]);

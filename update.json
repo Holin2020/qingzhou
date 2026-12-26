@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 24,
-  "versionName": "0.24.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v24/qingzhou-v24.apk",
+  "versionCode": 26,
+  "versionName": "0.26.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v26/qingzhou-v26.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v24/qingzhou-v24.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v24/qingzhou-v24.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v26/qingzhou-v26.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v26/qingzhou-v26.apk"
   ],
-  "sha256": "bdb38f98d882977e1d553977cce68fab08937f928acef1c40bc43f17d4f2c563",
-  "size": 2640000,
-  "notes": "轻舟 v24 已签名更新\n- 新增模型自写本地声明式 HTTP 插件链路：可用 plugin_list / plugin_read 查看已装插件，用 plugin_create 起草并安装本地插件（来源标为本地/模型创建（未验证）），用 plugin_update 原地更新并保留旧版本快照，用 plugin_rollback 回滚，用 plugin_delete 删除本地插件。\n- 写类插件工具必须经你点「允许」才落库；创建/更新后下一轮模型请求即可看到并调用新动态 HTTP 工具；GET 仍受域名 allowlist 与联网审批开关限制，POST/PUT/PATCH/DELETE 逐次审批。\n- 插件只支持声明式 HTTP 工具，不执行脚本/代码/本地命令；manifest 含 script/code/exec 等字段、明文密钥值、危险 scheme（file/javascript/data）、域名缺失或工具名冲突会被拒绝；密钥只声明名称，之后由你在 设置→扩展→插件 里填写；清单/详情/审批/工具输出均不回显密钥值。\n- 扩展页显示本地/模型创建（未验证）徽标、版本历史与回滚，并修复扩展页长注册表提示 URL 在窄屏溢出；v23 的 smart-follow 滚动、手动画布验证更新与星星折叠不回归。\n- 更新源与扩展注册表继续使用公开 GitHub 源与 jsDelivr/ghproxy 回退；同一开发证书签名，仍由你手动检查、下载校验并在 Android 系统安装器确认安装。",
-  "published_at": "2026-12-26",
+  "sha256": "c9d1bc3b1dc47d2099b28ec6eb6ab0d31535e6232515be16efca3a9f0e3a4dc8",
+  "size": 2648192,
+  "notes": "轻舟 v26 已签名更新\n- v26 修正自动记忆过滤：用户本人说的还没验证/待确认/还没确认等 open 事项会作为当前记忆保留（默认 resolution=open，可在 L0/检索中看到）；只有没有用户来源的助手自评、建议、进度或测试噪声才跳过；以后用户明确说验证通过/确认了，会原地把原记忆标为已解决并保留 id 与内容。\n- v25：自动记忆抽取前本地预召回已有 active 记忆并支持 add/update/resolve/skip 维护；管理记忆页新增默认收起的紧凑筛选（状态/类型/来源/排序，可叠加搜索与主题）和 L0 使用量只读统计；不新增夜间整理、自动删除或时间硬衰减。\n- 同签名同包名，versionCode 26 / 0.26.0；仍由你点检查更新、校验后交 Android 系统安装器确认安装。",
+  "published_at": "2026-12-27",
   "min_version": "0.20.0"
 }
