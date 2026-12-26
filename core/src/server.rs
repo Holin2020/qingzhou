@@ -134,6 +134,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/extensions/skills/{id}/rollback", post(api_extension_skill_rollback))
         .route("/api/extensions/plugins/{id}", get(api_extension_plugin_get).delete(api_extension_plugin_delete))
         .route("/api/extensions/plugins/{id}/toggle", post(api_extension_plugin_toggle))
+        .route("/api/extensions/plugins/{id}/rollback", post(api_extension_plugin_rollback))
         .route("/api/extensions/plugins/{id}/secrets", post(api_extension_plugin_secrets))
         .route("/api/update/status", get(api_update_status))
         .route("/api/update/check", post(api_update_check))
@@ -724,6 +725,23 @@ async fn api_extension_plugin_toggle(
     let Some(enabled) = body.get("enabled").and_then(|v| v.as_bool()) else { return err(StatusCode::BAD_REQUEST, "enabled 必须是布尔值"); };
     match crate::extensions::toggle_plugin(&state.store, &id, enabled) {
         Ok(rec) => Json(json!({"ok": true, "id": rec.id, "enabled": rec.enabled})).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_extension_plugin_rollback(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    auth!(state, headers, q);
+    let confirm = query_confirm(&q) || body.get("confirm").and_then(|v| v.as_bool()) == Some(true);
+    if !confirm { return err(StatusCode::BAD_REQUEST, "回滚本地插件需要确认（confirm=true 或 ?confirm=1）"); }
+    let rev = body.get("rev").and_then(|v| v.as_str()).unwrap_or("");
+    match crate::extensions::rollback_plugin(&state.store, &id, rev) {
+        Ok(rec) => Json(json!({"ok": true, "id": rec.id, "version": rec.version, "current_rev": crate::extensions::plugin_current_rev(&rec), "plugin": crate::extensions::plugin_detail(&state.store, &rec.id).unwrap_or(Value::Null)})).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }
 }

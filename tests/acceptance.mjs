@@ -1161,6 +1161,10 @@ function check(name, cond, detail) {
       const denySchedTool = taskSession ? taskSession.messages.find((m) => m.role === "tool" && m.name === "schedule_create") : null;
       const denyTodoUpdateTool = taskSession ? taskSession.messages.find((m) => m.role === "tool" && m.name === "todo_update") : null;
       const allowSchedListTool = taskSession ? taskSession.messages.find((m) => m.role === "tool" && m.name === "schedule_list") : null;
+      const denyPluginCreateTool = taskSession ? taskSession.messages.find((m) => m.role === "tool" && m.name === "plugin_create") : null;
+      const denyPluginUpdateTool = taskSession ? taskSession.messages.find((m) => m.role === "tool" && m.name === "plugin_update") : null;
+      const allowPluginListTool = taskSession ? taskSession.messages.find((m) => m.role === "tool" && m.name === "plugin_list") : null;
+      check("v24 unattended run denies plugin_create/plugin_update but allows read-only plugin_list", !!denyPluginCreateTool && String(denyPluginCreateTool.content).includes("定时任务无人值守") && !!denyPluginUpdateTool && String(denyPluginUpdateTool.content).includes("定时任务无人值守") && !!allowPluginListTool && !String(allowPluginListTool.content).includes("定时任务无人值守") && String(allowPluginListTool.content).includes("plugins") && !(await req("GET", "/api/extensions")).plugins.some((x) => x.id === "unattended-should-not-exist") && !fs.existsSync(path.join(DATA, "plugins", "unattended-should-not-exist")), JSON.stringify({ create: denyPluginCreateTool && denyPluginCreateTool.content, update: denyPluginUpdateTool && denyPluginUpdateTool.content, list: allowPluginListTool && String(allowPluginListTool.content).slice(0, 160) }).slice(0, 650));
       check("v13 unattended run still denies schedule_create and todo_update but allows read-only schedule_list", !!denySchedTool && String(denySchedTool.content).includes("定时任务无人值守") && !!denyTodoUpdateTool && String(denyTodoUpdateTool.content).includes("定时任务无人值守") && !!allowSchedListTool && !String(allowSchedListTool.content).includes("定时任务无人值守") && !(await req("GET", "/api/scheduled-tasks")).tasks.some((x) => x.name === "不应创建"), JSON.stringify({ sched: denySchedTool && denySchedTool.content, todo: denyTodoUpdateTool && denyTodoUpdateTool.content, list: allowSchedListTool && allowSchedListTool.content }).slice(0, 500));
       const noteTask = (await req("GET", "/api/notifications?pending=1")).notifications.find((n) => n.kind === "task" && n.session_id === ranTask.session_id);
       check("v12 task result queues notification and disables one-time task", !!noteTask && noteTask.title === "v12只读任务" && noteTask.body.includes("定时任务总结") && noteTask.workspace_id === "default", JSON.stringify(noteTask));
@@ -1875,7 +1879,7 @@ function check(name, cond, detail) {
       const cfgB = await req("POST", "/api/config", { search_url: "https://v18-search.example/q={query}", reader_proxy: "https://v18-reader.example/", max_tool_rounds: 7, context_budget: 12345, auto_compact: false, memory_semantic_expand: false, approve_network: true, tools_enabled: true, reasoning_effort: "high", timezone: "UTC", system_prompt: "V18系统提示词" });
       const bk18 = await req("GET", "/api/backup");
       const bkDump = JSON.stringify(bk18);
-      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.23.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
+      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.24.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
       // Mutate current world: delete backup workspace, add dirty data, rotate keys/add unmatched provider.
       await req("DELETE", "/api/workspaces/" + widB + "?confirm=1");
       await req("POST", "/api/memory", { text: "V18导入前脏数据" });
@@ -2282,6 +2286,109 @@ function check(name, cond, detail) {
       }
     }
 
+    // --- 7b2. v24: model-authored local declarative HTTP plugin lifecycle (create/read/update/rollback/write approval) ---
+    {
+      const REC24 = path.join(ROOT, "tests", "logs", "mock-requests.json");
+      const recs24 = () => fs.existsSync(REC24) ? JSON.parse(fs.readFileSync(REC24, "utf8")).filter((r) => r.purpose !== "memory_extract" && r.purpose !== "memory_expand") : [];
+      const tryReq24 = async (method, apiPath, body) => {
+        const r = await fetch(base + apiPath + (apiPath.includes("?") ? "&" : "?") + "token=" + core.token, { method, headers: { "content-type": "application/json", "x-qz-token": core.token }, body: body ? JSON.stringify(body) : undefined });
+        return { status: r.status, ok: r.ok, text: await r.text() };
+      };
+      const toolRes24 = (res, name) => res.events.find((e) => e.name === "tool" && e.payload.phase === "result" && e.payload.name === name);
+      const s24a = await req("POST", "/api/sessions", { title: "v24 plugin deny and bad" });
+      const denyCreateAppr = [];
+      const chat24deny = await chat(s24a.id, "v24plugincreatedeny", { onApproval: (p) => { denyCreateAppr.push({ name: p.name, args: String(p.args || "") }); return false; } });
+      const denyCreateRes = toolRes24(chat24deny, "plugin_create");
+      check("v24 plugin_create requires approval; denial does not write anything", denyCreateAppr.length === 1 && denyCreateAppr[0].name === "plugin_create" && denyCreateAppr[0].args.includes("v24-denied") && denyCreateAppr[0].args.includes("v24-plugin-echo") && denyCreateAppr[0].args.includes("127.0.0.1") && denyCreateAppr[0].args.includes("API_KEY") && !!denyCreateRes && denyCreateRes.payload.ok === false && String(denyCreateRes.payload.output).includes("用户拒绝") && !(await req("GET", "/api/extensions")).plugins.some((p) => p.id === "v24-denied") && !fs.existsSync(path.join(DATA, "plugins", "v24-denied")), JSON.stringify({ approvals: denyCreateAppr, res: denyCreateRes && denyCreateRes.payload }).slice(0, 700));
+
+      const badCreateAppr = [];
+      const chat24bad = await chat(s24a.id, "v24pluginbad", { onApproval: (p) => { badCreateAppr.push(p.name); return true; } });
+      const badCreateRes = toolRes24(chat24bad, "plugin_create");
+      check("v24 plugin_create rejects manifest code field even after approval and does not persist", badCreateAppr.length === 1 && badCreateAppr[0] === "plugin_create" && !!badCreateRes && badCreateRes.payload.ok === false && /code|脚本|代码/.test(String(badCreateRes.payload.output)) && !String(badCreateRes.payload.output).includes("must-not-run") && !(await req("GET", "/api/extensions")).plugins.some((p) => p.id === "v24-bad") && !fs.existsSync(path.join(DATA, "plugins", "v24-bad")), JSON.stringify(badCreateRes && badCreateRes.payload).slice(0, 500));
+
+      const s24b = await req("POST", "/api/sessions", { title: "v24 plugin create" });
+      const beforeRec24 = recs24().length;
+      const createAppr24 = [];
+      const chat24create = await chat(s24b.id, "v24plugincreate", { onApproval: (p) => { createAppr24.push({ name: p.name, args: String(p.args || "") }); return true; } });
+      const createRes24 = toolRes24(chat24create, "plugin_create");
+      const lookupRes24 = toolRes24(chat24create, "plugin__v24-weather__lookup");
+      const recsCreate24 = recs24().slice(beforeRec24);
+      const firstReq24 = recsCreate24[0] || {};
+      const sys24 = String(firstReq24.systemPrompt || "");
+      check("v24 system prompt/tools teach model local declarative plugins with safety and approval", sys24.includes("plugin_create") && sys24.includes("plugin_update") && sys24.includes("plugin_list") && sys24.includes("不执行脚本/代码") && sys24.includes("只声明名称") && sys24.includes("不要引导用户在聊天里直接发密钥") && Array.isArray(firstReq24.toolNames) && ["plugin_list", "plugin_read", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete"].every((n) => firstReq24.toolNames.includes(n)), sys24.slice(sys24.indexOf("8. 用户"), sys24.indexOf("8. 用户") + 700));
+      check("v24 plugin_create approval shows manifest intent and creates enabled local unverified plugin", createAppr24.length >= 1 && createAppr24[0].name === "plugin_create" && createAppr24[0].args.includes("v24-weather") && createAppr24[0].args.includes("v24-plugin-echo") && createAppr24[0].args.includes("POST") && createAppr24[0].args.includes("127.0.0.1") && createAppr24[0].args.includes("API_KEY") && !!createRes24 && createRes24.payload.ok === true && String(createRes24.payload.output).includes("已创建本地声明式 HTTP 插件") && String(createRes24.payload.output).includes("本地/模型创建（未验证）") && String(createRes24.payload.output).includes("不执行代码") && String(createRes24.payload.output).includes("plugin__v24-weather__lookup") && String(createRes24.payload.output).includes("plugin__v24-weather__note"), JSON.stringify({ approvals: createAppr24.map((a) => a.name), create: createRes24 && createRes24.payload.output }).slice(0, 800));
+      const extAfterCreate24 = await req("GET", "/api/extensions");
+      const p24v1 = extAfterCreate24.plugins.find((p) => p.id === "v24-weather");
+      check("v24 local plugin stored as source=local/official=false/local_unverified with enabled tools/domains/history/secrets metadata", !!p24v1 && p24v1.source === "local" && p24v1.official === false && p24v1.signature_status === "local_unverified" && p24v1.source_label.includes("本地") && p24v1.enabled === true && String(p24v1.author).includes("模型起草") && p24v1.version === "1.0.0" && p24v1.description.includes("v1") && p24v1.tools.length === 2 && p24v1.domains.includes("127.0.0.1") && p24v1.tools.some((x) => x.exposed_name === "plugin__v24-weather__lookup" && x.read_only === true && x.requires_approval === false) && p24v1.tools.some((x) => x.exposed_name === "plugin__v24-weather__note" && x.requires_approval === true) && p24v1.secrets.length === 1 && p24v1.secrets[0].key === "API_KEY" && p24v1.secrets[0].configured === false && p24v1.history.length === 1 && p24v1.history[0].current === true && p24v1.current_rev === p24v1.history[0].rev && fs.existsSync(path.join(DATA, "plugins", "v24-weather", "plugin.json")) && fs.existsSync(path.join(DATA, "plugin_history", "v24-weather", p24v1.current_rev, "plugin.json")), JSON.stringify(p24v1).slice(0, 800));
+      check("v24 dynamic tool appears on the very next model request after plugin_create and is callable", !!lookupRes24 && lookupRes24.payload.ok === true && String(lookupRes24.payload.output).includes("外部插件返回") && String(lookupRes24.payload.output).includes("echo_plugin") && String(lookupRes24.payload.output).includes("上海") && recsCreate24.length >= 2 && !(firstReq24.toolNames || []).includes("plugin__v24-weather__lookup") && recsCreate24.slice(1).some((r) => r.toolNames.includes("plugin__v24-weather__lookup") && r.toolNames.includes("plugin__v24-weather__note") && r.toolNames.includes("plugin_create")), JSON.stringify({ lookup: lookupRes24 && lookupRes24.payload.output, reqs: recsCreate24.map((r) => r.toolNames.filter((n) => n.includes("v24-weather"))) }).slice(0, 750));
+
+      const s24c = await req("POST", "/api/sessions", { title: "v24 plugin list read" });
+      let listApprovals24 = 0;
+      const chat24list = await chat(s24c.id, "v24pluginlist", { onApproval: () => { listApprovals24 += 1; return true; } });
+      const listRes24 = toolRes24(chat24list, "plugin_list");
+      const readRes24 = toolRes24(chat24list, "plugin_read");
+      const listOut24 = listRes24 ? String(listRes24.payload.output) : "";
+      const readOut24 = readRes24 ? String(readRes24.payload.output) : "";
+      check("v24 plugin_list/plugin_read are read-only (no approval) and return tools/domains/source/secret-configured without values", listApprovals24 === 0 && !!listRes24 && listRes24.payload.ok === true && listOut24.includes("\"id\":\"v24-weather\"") && listOut24.includes("\"source\":\"local\"") && listOut24.includes("\"enabled\":true") && listOut24.includes("\"tool_count\":2") && listOut24.includes("plugin__v24-weather__lookup") && listOut24.includes("127.0.0.1") && listOut24.includes("\"key\":\"API_KEY\"") && listOut24.includes("\"configured\":false") && !!readRes24 && readRes24.payload.ok === true && readOut24.includes("\"manifest\"") && readOut24.includes("\"tools\"") && readOut24.includes("\"history\"") && readOut24.includes("\"current\":true") && readOut24.includes("\"configured\":false"), JSON.stringify({ list: listOut24.slice(0, 500), read: readOut24.slice(0, 300) }));
+
+      const secVal24 = "v24-local-plugin-secret-20261226";
+      await req("POST", "/api/extensions/plugins/v24-weather/secrets", { secrets: { API_KEY: secVal24 } });
+      const detSec24 = await req("GET", "/api/extensions/plugins/v24-weather");
+      const bk24 = await tryReq24("GET", "/api/backup");
+      check("v24 plugin secret is stored locally, never echoed by detail/extensions file/backup", detSec24.secrets[0].configured === true && !JSON.stringify(detSec24).includes(secVal24) && !JSON.stringify(await req("GET", "/api/extensions")).includes(secVal24) && !fs.readFileSync(path.join(DATA, "extensions.json"), "utf8").includes(secVal24) && bk24.ok && !bk24.text.includes(secVal24), JSON.stringify(detSec24.secrets));
+      const chat24list2 = await chat(s24c.id, "v24pluginlist", { onApproval: () => { listApprovals24 += 1; return true; } });
+      const listOut24b = String((toolRes24(chat24list2, "plugin_list") || { payload: {} }).payload.output || "");
+      const readOut24b = String((toolRes24(chat24list2, "plugin_read") || { payload: {} }).payload.output || "");
+      check("v24 plugin_list/plugin_read never expose configured secret values and show configured=true", listApprovals24 === 0 && listOut24b.includes("\"configured\":true") && readOut24b.includes("\"configured\":true") && !listOut24b.includes(secVal24) && !readOut24b.includes(secVal24) && !chat24list2.events.some((e) => e.name === "approval_request"), listOut24b.slice(0, 240) + " | " + readOut24b.slice(0, 200));
+
+      const s24e = await req("POST", "/api/sessions", { title: "v24 plugin echo secret" });
+      const chat24echo = await chat(s24e.id, "v24pluginecho", { onApproval: () => true });
+      const echoRes24 = toolRes24(chat24echo, "plugin__v24-weather__lookup");
+      const s24eAfter = await req("GET", "/api/sessions/" + s24e.id);
+      check("v24 plugin dynamic GET sends configured secret and redacts it from tool output/session", !!echoRes24 && echoRes24.payload.ok === true && String(echoRes24.payload.output).includes("外部插件返回") && String(echoRes24.payload.output).includes("杭州") && String(echoRes24.payload.output).includes("[已隐藏]") && !String(echoRes24.payload.output).includes(secVal24) && !String(echoRes24.payload.output).includes("Bearer " + secVal24) && !JSON.stringify(s24eAfter).includes(secVal24), JSON.stringify(echoRes24 && echoRes24.payload).slice(0, 650));
+
+      const s24d = await req("POST", "/api/sessions", { title: "v24 plugin update" });
+      const beforeUpd24 = recs24().length;
+      const updAppr24 = [];
+      const chat24upd = await chat(s24d.id, "v24pluginupdate", { onApproval: (p) => { updAppr24.push({ name: p.name, args: String(p.args || "") }); return true; } });
+      const updRes24 = toolRes24(chat24upd, "plugin_update");
+      const lookup2Res24 = toolRes24(chat24upd, "plugin__v24-weather__lookup2");
+      const recsUpd24 = recs24().slice(beforeUpd24);
+      const extAfterUpd24 = await req("GET", "/api/extensions");
+      const p24v2 = extAfterUpd24.plugins.find((p) => p.id === "v24-weather");
+      check("v24 plugin_update needs approval, updates only local plugin, keeps old snapshot, retains configured secret, keeps local source", updAppr24.length >= 1 && updAppr24[0].name === "plugin_update" && updAppr24[0].args.includes("v24-weather") && updAppr24[0].args.includes("1.1.0") && !!updRes24 && updRes24.payload.ok === true && String(updRes24.payload.output).includes("已更新本地插件") && String(updRes24.payload.output).includes("1.1.0") && String(updRes24.payload.output).includes("旧版本快照") && !!p24v2 && p24v2.version === "1.1.0" && p24v2.description.includes("v1.1") && p24v2.source === "local" && p24v2.official === false && p24v2.signature_status === "local_unverified" && p24v2.enabled === true && p24v2.history.length === 2 && p24v2.current_rev !== p24v1.current_rev && p24v2.history.filter((h) => h.current).length === 1 && p24v2.tools.length === 3 && p24v2.tools.some((x) => x.exposed_name === "plugin__v24-weather__lookup2") && p24v2.secrets[0].configured === true && fs.existsSync(path.join(DATA, "plugin_history", "v24-weather", p24v1.current_rev, "plugin.json")) && fs.readFileSync(path.join(DATA, "plugin_history", "v24-weather", p24v1.current_rev, "plugin.json"), "utf8").includes("1.0.0") && fs.readFileSync(path.join(DATA, "plugins", "v24-weather", "plugin.json"), "utf8").includes("1.1.0"), JSON.stringify(p24v2).slice(0, 950));
+      const updToolReq24 = recsUpd24.find((r) => r.toolNames.includes("plugin__v24-weather__lookup2")) || {};
+      check("v24 plugin_update refreshes dynamic tools on next model request (new lookup2 callable)", !!lookup2Res24 && lookup2Res24.payload.ok === true && String(lookup2Res24.payload.output).includes("北京") && String(lookup2Res24.payload.output).includes("echo_plugin") && (updToolReq24.toolNames || []).includes("plugin__v24-weather__lookup2") && (updToolReq24.toolNames || []).includes("plugin__v24-weather__note"), JSON.stringify({ lookup2: lookup2Res24 && lookup2Res24.payload.output.slice(0, 200), tools: (updToolReq24.toolNames || []).filter((n) => n.includes("v24-weather")) }).slice(0, 500));
+
+      const updDenyAppr24 = [];
+      const chat24updDeny = await chat(s24d.id, "v24pluginupdatedeny", { onApproval: (p) => { updDenyAppr24.push(p.name); return false; } });
+      const updDenyRes24 = toolRes24(chat24updDeny, "plugin_update");
+      const p24AfterDeny = await req("GET", "/api/extensions/plugins/v24-weather");
+      check("v24 plugin_update denial leaves plugin/version/snapshot unchanged", updDenyAppr24.length === 1 && updDenyAppr24[0] === "plugin_update" && !!updDenyRes24 && updDenyRes24.payload.ok === false && String(updDenyRes24.payload.output).includes("用户拒绝") && p24AfterDeny.version === "1.1.0" && p24AfterDeny.history.length === 2 && p24AfterDeny.current_rev === p24v2.current_rev && p24AfterDeny.description === p24v2.description, JSON.stringify(updDenyRes24 && updDenyRes24.payload).slice(0, 300));
+
+      const s24f = await req("POST", "/api/sessions", { title: "v24 plugin rollback" });
+      const rbAppr24 = [];
+      const chat24rb = await chat(s24f.id, "v24pluginrollback", { onApproval: (p) => { rbAppr24.push(p.name); return true; } });
+      const rbRes24 = toolRes24(chat24rb, "plugin_rollback");
+      const p24rb = await req("GET", "/api/extensions/plugins/v24-weather");
+      check("v24 plugin_rollback needs approval and restores previous local manifest/tools while keeping history", rbAppr24.length === 1 && rbAppr24[0] === "plugin_rollback" && !!rbRes24 && rbRes24.payload.ok === true && String(rbRes24.payload.output).includes("已回滚本地插件") && String(rbRes24.payload.output).includes("1.0.0") && p24rb.version === "1.0.0" && p24rb.current_rev === p24v1.current_rev && p24rb.history.length === 2 && p24rb.history.filter((h) => h.current).map((h) => h.rev).join(",") === p24v1.current_rev && p24rb.source === "local" && p24rb.official === false && p24rb.enabled === true && p24rb.tools.length === 2 && p24rb.tools.some((x) => x.exposed_name === "plugin__v24-weather__lookup") && !p24rb.tools.some((x) => x.exposed_name === "plugin__v24-weather__lookup2") && p24rb.secrets[0].configured === true && fs.readFileSync(path.join(DATA, "plugins", "v24-weather", "plugin.json"), "utf8").includes("1.0.0") && fs.readFileSync(path.join(DATA, "plugins", "v24-weather", "plugin.json"), "utf8").includes("v24-plugin-echo"), JSON.stringify(p24rb).slice(0, 900));
+
+      const rbNoConf24 = await tryReq24("POST", "/api/extensions/plugins/v24-weather/rollback", { rev: p24v2.current_rev });
+      const rbApi24 = await req("POST", "/api/extensions/plugins/v24-weather/rollback", { rev: p24v2.current_rev, confirm: true });
+      const p24v2back = await req("GET", "/api/extensions/plugins/v24-weather");
+      check("v24 plugin rollback API requires confirm and can restore forward saved snapshot", rbNoConf24.status === 400 && rbNoConf24.text.includes("确认") && rbApi24.ok === true && rbApi24.version === "1.1.0" && p24v2back.version === "1.1.0" && p24v2back.current_rev === p24v2.current_rev && p24v2back.history.length === 2 && p24v2back.source === "local", JSON.stringify({ noConf: rbNoConf24.status, api: rbApi24 }).slice(0, 400));
+
+      const s24g = await req("POST", "/api/sessions", { title: "v24 plugin write approval" });
+      const wrAppr24 = [];
+      const chat24wr = await chat(s24g.id, "v24pluginwrite", { onApproval: (p) => { wrAppr24.push({ name: p.name, args: String(p.args || "") }); return true; } });
+      const wrRes24 = toolRes24(chat24wr, "plugin__v24-weather__note");
+      check("v24 declarative POST tool always requires approval and executes only after allow", wrAppr24.length === 1 && wrAppr24[0].name === "plugin__v24-weather__note" && wrAppr24[0].args.includes("上海") && !!wrRes24 && wrRes24.payload.ok === true && String(wrRes24.payload.output).includes("外部插件返回") && String(wrRes24.payload.output).includes("POST") && String(wrRes24.payload.output).includes("上海") && String(wrRes24.payload.output).includes("不可信外部资料"), JSON.stringify({ appr: wrAppr24, res: wrRes24 && wrRes24.payload }).slice(0, 600));
+
+      const del24 = await req("DELETE", "/api/extensions/plugins/v24-weather?confirm=1");
+      const delDet24 = await tryReq24("GET", "/api/extensions/plugins/v24-weather");
+      check("v24 cleanup deletes local plugin, snapshot history and local secret store entry", del24.ok === true && delDet24.status === 404 && !fs.existsSync(path.join(DATA, "plugins", "v24-weather")) && !fs.existsSync(path.join(DATA, "plugin_history", "v24-weather")) && !(await req("GET", "/api/extensions")).plugins.some((p) => p.id === "v24-weather") && !JSON.stringify(await req("GET", "/api/extensions")).includes(secVal24), JSON.stringify(del24).slice(0, 200));
+    }
+
     // --- 7c. v21 manual, verified, user-confirmed self-update ---
     {
       const manifestSrc21 = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
@@ -2293,12 +2400,17 @@ function check(name, cond, detail) {
       const ui21 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
       const storeSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
       const serverSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
-      check("v23 version bumped to 0.23.0 / versionCode 23 across core+android", manifestSrc21.includes('android:versionCode="23"') && manifestSrc21.includes('android:versionName="0.23.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.23.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 23"));
+      check("v24 version bumped to 0.24.0 / versionCode 24 across core+android", manifestSrc21.includes('android:versionCode="24"') && manifestSrc21.includes('android:versionName="0.24.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.24.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 24"));
       const extSrc22 = fs.readFileSync(path.join(ROOT, "core", "src", "extensions.rs"), "utf8");
       check("v22 default update/registry sources point to Holin2020/qingzhou with jsDelivr mirrors and ghproxy prefixes", extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json") && extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && extSrc22.includes("https://gh-proxy.com/") && extSrc22.includes("LEGACY_REGISTRY_URL") && extSrc22.includes("LEGACY_UPDATE_URL"));
       check("v22 store migrates only legacy placeholder sources and preserves customized URLs", storeSrc21.includes("sources_migrated_v22") && storeSrc21.includes("LEGACY_REGISTRY_URL") && storeSrc21.includes("LEGACY_UPDATE_URL") && storeSrc21.includes("config.registry_mirror_urls.is_empty()") && storeSrc21.includes("config.update_mirror_urls.is_empty()"));
       check("v23 smart follow: rAF-coalesced bottom following with touch/wheel upward release and no forced scroll writes in streaming", ui21.includes("CHAT_FOLLOW_GAP = 72") && ui21.includes("requestAnimationFrame") && ui21.includes("touchmove") && ui21.includes("deltaY < -0.5") && ui21.includes("stopChatFollow") && ui21.includes("pinChatBottom") && !/chat\.scrollTop\s*=\s*chat\.scrollHeight/.test(ui21) && ui21.includes("scheduleChatFollow()"));
       check("v23 smart follow does not yank reader on soft keyboard or approval", ui21.includes("function keepInputVisible(){\n  // Soft keyboard/viewport changes follow only while reading at bottom; never yank a reader who scrolled up.\n  try { scheduleChatFollow(); }") && !/st\.root\.scrollIntoView/.test(ui21));
+      const toolsSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "tools.rs"), "utf8"); const agentSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "agent.rs"), "utf8");
+      const toolSpecSeg21 = (name) => { const at = toolsSrc21.indexOf('name: "' + name + '"'); if (at < 0) return ""; const rest = toolsSrc21.slice(at); const next = rest.indexOf("        ToolSpec {"); return next >= 0 ? rest.slice(0, next) : rest; };
+      check("v24 model tools expose plugin_list/read/create/update/rollback/delete with write tools mutating and read tools read-only", ["plugin_list", "plugin_read", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete"].every((n) => toolSpecSeg21(n).length > 0) && ["plugin_list", "plugin_read"].every((n) => toolSpecSeg21(n).includes("network: false") && toolSpecSeg21(n).includes("effect: Effect::ReadOnly")) && ["plugin_create", "plugin_update", "plugin_rollback", "plugin_delete"].every((n) => toolSpecSeg21(n).includes("effect: Effect::Mutating")), "v24 tool spec contract mismatch");
+      check("v24 local plugin safety contract: declarative-only, no code/plaintext secrets, local source, update/rollback local-only", extSrc22.includes("MAX_PLUGINS") && extSrc22.includes("MAX_MANIFEST_BYTES") && extSrc22.includes("validate_local_manifest_shape") && extSrc22.includes("validate_local_plugin_manifest") && extSrc22.includes("plugin_update 只能编辑本地/模型创建（未验证）的插件") && extSrc22.includes("plugin_current_rev") && extSrc22.includes("不能写密钥值字段") && extSrc22.includes("不能写明文密钥") && extSrc22.includes("本地插件只能是「本地/模型创建（未验证）」") && extSrc22.includes("不能含脚本、代码、本地命令") && agentSrc21.includes("plugin_create") && agentSrc21.includes("plugin_list、plugin_read") && agentSrc21.includes("plugin_create/plugin_update/plugin_rollback/plugin_delete"), "v24 static safety mismatch");
+      check("v24 UI local plugin badges/history rollback/approval summary and admin API route present", ui21.includes("本地/模型创建（未验证）") && ui21.includes("模型起草 · 经用户批准") && ui21.includes("恢复此版本") && ui21.includes("rollbackPluginExt") && ui21.includes("approvalDetailText") && ui21.includes("approvalSanitizePluginArgs") && ui21.includes("plugin_update") && ui21.includes("plugin_rollback") && ui21.includes("/api/extensions/plugins/") && serverSrc21.includes("/api/extensions/plugins/{id}/rollback") && serverSrc21.includes("api_extension_plugin_rollback") && serverSrc21.includes("回滚本地插件需要确认"));
       check("v21 Android manifest declares install permission and private read-only update provider", manifestSrc21.includes("android.permission.REQUEST_INSTALL_PACKAGES") && manifestSrc21.includes('android:name=".FileProvider"') && manifestSrc21.includes('android:authorities="com.qingzhou.app.fileprovider"') && /android:exported="false"[\s\S]{0,120}android:grantUriPermissions="true"/.test(manifestSrc21) && manifestSrc21.includes("android.support.FILE_PROVIDER_PATHS") && manifestSrc21.includes("@xml/update_paths") && !manifestSrc21.includes("android:exported=\"true\"\n            android:grantUriPermissions"), "provider config mismatch");
       check("v21 Android verifies SHA-256/packageName/versionCode/signing certs with PackageManager", updateNative21.includes("PackageManager.GET_SIGNING_CERTIFICATES") && updateNative21.includes("getPackageArchiveInfo") && updateNative21.includes("getApkContentsSigners") && updateNative21.includes("com.qingzhou.app") && updateNative21.includes("versionCode") && updateNative21.includes("sha256File") && updateNative21.includes("currentSigners.equals(archiveSigners)") && updateNative21.includes("bad.delete()"), "native verify contract");
       check("v21 Android install flow checks unknown-app permission and opens system installer with content URI", mainAct21.includes("canRequestPackageInstalls") && mainAct21.includes("ACTION_MANAGE_UNKNOWN_APP_SOURCES") && mainAct21.includes("ACTION_INSTALL_PACKAGE") && mainAct21.includes("Intent.ACTION_VIEW") && mainAct21.includes("FLAG_GRANT_READ_URI_PERMISSION") && mainAct21.includes("FileProvider.getUriForFile") && !/Runtime\.getRuntime\(\)\.exec|pm install|su -c|silentInstall/i.test(mainAct21 + updateNative21), "install bridge contract");
@@ -2315,8 +2427,8 @@ function check(name, cond, detail) {
       let apkMode21 = "good";
       const makeManifest21 = (over = {}) => Object.assign({
         format: "qingzhou-update",
-        versionCode: 24,
-        versionName: "0.24.0-test",
+        versionCode: 25,
+        versionName: "0.25.0-test",
         apk_url: "",
         mirror_urls: [],
         sha256: goodSha21,
@@ -2376,7 +2488,7 @@ function check(name, cond, detail) {
 
         const cfgStart21 = await req("GET", "/api/config");
         const defaultPrefixes21 = Array.isArray(cfgStart21.update_mirror_prefixes) ? cfgStart21.update_mirror_prefixes.slice() : [];
-        check("v23 config exposes version 23 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 23 && cfgStart21.app_version_name === "0.23.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
+        check("v24 config exposes version 24 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 24 && cfgStart21.app_version_name === "0.24.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
         const stStart21 = await req("GET", "/api/update/status");
         check("v22 fresh startup is idle with new default source configured and does NOT auto-fetch update.json", stStart21.state === "idle" && stStart21.configured === true && stStart21.busy === false && String(stStart21.manifest_url).includes("Holin2020/qingzhou/main/update.json") && fixReqs21.length === 0, JSON.stringify({ state: stStart21.state, configured: stStart21.configured, url: stStart21.manifest_url, reqs: fixReqs21.slice() }));
         // Explicitly switch to the old placeholder to verify the unconfigured/retryable error path without network.
@@ -2399,14 +2511,14 @@ function check(name, cond, detail) {
         check("v21 status configured but still no fetch until explicit check", stCfg21.configured === true && stCfg21.state === "idle" && !JSON.stringify(stCfg21).includes(secTok21) && fixReqs21.length === 0, JSON.stringify({ state: stCfg21.state, configured: stCfg21.configured, reqs: fixReqs21.slice() }));
 
         const checked21 = await tryReq21("POST", "/api/update/check", {});
-        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 24 && checked21.data.manifest.versionName === "0.24.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
+        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 25 && checked21.data.manifest.versionName === "0.25.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
         check("v21 update status never echoes source token or raw APK query", !JSON.stringify(checked21.data).includes(secTok21) && !JSON.stringify(await req("GET", "/api/update/status")).includes(secTok21));
 
         const dlStart21 = await req("POST", "/api/update/download", {});
         check("v21 start download returns downloading state rather than blocking", dlStart21.state === "downloading" || dlStart21.state === "verifying" || dlStart21.state === "installable", "state=" + dlStart21.state);
         const dlDone21 = await waitUpdate21(["installable", "error", "verify_failed"], 10000);
-        const updFile21 = path.join(DATA, "updates", "update-24.apk");
-        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-24.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
+        const updFile21 = path.join(DATA, "updates", "update-25.apk");
+        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-25.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
         check("v21 downloaded file lives under app-owned updates directory and no part residue", fs.existsSync(updFile21) && fs.readdirSync(path.join(DATA, "updates")).filter((f) => f.endsWith(".part")).length === 0, JSON.stringify(fs.existsSync(path.join(DATA, "updates")) ? fs.readdirSync(path.join(DATA, "updates")) : []));
 
         const rejected21 = await req("POST", "/api/update/reject", { reason: "模拟签名证书不一致" });
@@ -2414,30 +2526,30 @@ function check(name, cond, detail) {
         const rejectAgain21 = await tryReq21("POST", "/api/update/reject", { reason: "x" });
         check("v21 reject endpoint refuses when nothing is awaiting verification", rejectAgain21.status === 400, String(rejectAgain21.status));
 
-        const badSha21 = makeManifest21({ versionCode: 25, versionName: "0.25.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
+        const badSha21 = makeManifest21({ versionCode: 26, versionName: "0.26.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
         const chkBad21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(badSha21) });
-        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 25, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
+        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 26, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
         const reqsBeforeBadDl21 = fixReqs21.length;
         await req("POST", "/api/update/download", {});
         const badDone21 = await waitUpdate21(["verify_failed", "error", "installable"], 10000);
-        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-25.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
+        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-27.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
 
-        const sizeBad21 = makeManifest21({ versionCode: 26, versionName: "0.26.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
+        const sizeBad21 = makeManifest21({ versionCode: 27, versionName: "0.27.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
         await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sizeBad21) });
         await req("POST", "/api/update/download", {});
         const sizeDone21 = await waitUpdate21(["error", "verify_failed", "installable"], 10000);
         check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-26.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
 
-        const sameVer21 = makeManifest21({ versionCode: 23, versionName: "0.23.0", apk_url: fixBase21 + "/good.apk" });
+        const sameVer21 = makeManifest21({ versionCode: 24, versionName: "0.24.0", apk_url: fixBase21 + "/good.apk" });
         const sameChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sameVer21) });
         const sameDl21 = await tryReq21("POST", "/api/update/download", {});
         check("v21 same/older version is latest and cannot download or show install", sameChk21.state === "latest" && sameDl21.status === 400, JSON.stringify({ state: sameChk21.state, dl: sameDl21.status }));
-        const olderVer21 = makeManifest21({ versionCode: 22, versionName: "0.22.0", apk_url: fixBase21 + "/good.apk" });
+        const olderVer21 = makeManifest21({ versionCode: 23, versionName: "0.23.0", apk_url: fixBase21 + "/good.apk" });
         const olderChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(olderVer21) });
         check("v21 older manifest code is also reported latest", olderChk21.state === "latest", olderChk21.state);
-        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 27, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
+        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 28, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
         check("v21 invalid manifest schema rejected", badSchema21.status === 400 && /format/.test(badSchema21.text), badSchema21.status + " " + badSchema21.text.slice(0, 120));
-        const highMin21 = makeManifest21({ versionCode: 28, versionName: "0.28.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
+        const highMin21 = makeManifest21({ versionCode: 29, versionName: "0.29.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
         const highMinChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(highMin21) });
         check("v21 min_version above current app refuses update with clear error", highMinChk21.state === "error" && String(highMinChk21.error).includes("最低版本"), JSON.stringify({ state: highMinChk21.state, error: highMinChk21.error }));
         const cancelIdle21 = await tryReq21("POST", "/api/update/cancel", {});

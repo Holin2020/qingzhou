@@ -1,6 +1,6 @@
 [package]
 name = "qingzhou-core"
-version = "0.23.0"
+version = "0.24.0"
 edition = "2021"
 description = "Qingzhou: a light Android/desktop agent core (Rust) with local HTTP+SSE UI"
 

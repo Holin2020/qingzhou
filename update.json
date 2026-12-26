@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 23,
-  "versionName": "0.23.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v23/qingzhou-v23.apk",
+  "versionCode": 24,
+  "versionName": "0.24.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v24/qingzhou-v24.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v23/qingzhou-v23.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v23/qingzhou-v23.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v24/qingzhou-v24.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v24/qingzhou-v24.apk"
   ],
-  "sha256": "d83ac3ffb6dcce2b3b4e64b0f0b35172ef25ad254154d32d453db0c6fc1a314c",
-  "size": 2615424,
-  "notes": "轻舟 v23 已签名更新\n- 修复生成文字时上滑查看历史被反复拉回底部/抖动：只有原本在底部附近且未上滑时才跟到底；一旦上滑离开底部，新文字、思考与工具步骤都不会再抢滚动；滚回底部附近或自己发送新消息/打开会话/新会话才重新吸附。\n- 自动滚动用 requestAnimationFrame 合并，触屏惯性滚动与软键盘/审批卡片也不抢用户的历史阅读位置。\n- 更新源与扩展注册表继续用公开 GitHub 源与 jsDelivr/ghproxy 回退；同一开发证书签名，仍由你手动检查、下载校验并在 Android 系统安装器确认安装。",
+  "sha256": "bdb38f98d882977e1d553977cce68fab08937f928acef1c40bc43f17d4f2c563",
+  "size": 2640000,
+  "notes": "轻舟 v24 已签名更新\n- 新增模型自写本地声明式 HTTP 插件链路：可用 plugin_list / plugin_read 查看已装插件，用 plugin_create 起草并安装本地插件（来源标为本地/模型创建（未验证）），用 plugin_update 原地更新并保留旧版本快照，用 plugin_rollback 回滚，用 plugin_delete 删除本地插件。\n- 写类插件工具必须经你点「允许」才落库；创建/更新后下一轮模型请求即可看到并调用新动态 HTTP 工具；GET 仍受域名 allowlist 与联网审批开关限制，POST/PUT/PATCH/DELETE 逐次审批。\n- 插件只支持声明式 HTTP 工具，不执行脚本/代码/本地命令；manifest 含 script/code/exec 等字段、明文密钥值、危险 scheme（file/javascript/data）、域名缺失或工具名冲突会被拒绝；密钥只声明名称，之后由你在 设置→扩展→插件 里填写；清单/详情/审批/工具输出均不回显密钥值。\n- 扩展页显示本地/模型创建（未验证）徽标、版本历史与回滚，并修复扩展页长注册表提示 URL 在窄屏溢出；v23 的 smart-follow 滚动、手动画布验证更新与星星折叠不回归。\n- 更新源与扩展注册表继续使用公开 GitHub 源与 jsDelivr/ghproxy 回退；同一开发证书签名，仍由你手动检查、下载校验并在 Android 系统安装器确认安装。",
   "published_at": "2026-12-26",
   "min_version": "0.20.0"
 }

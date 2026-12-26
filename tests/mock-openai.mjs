@@ -45,6 +45,12 @@ const server = http.createServer((req, res) => {
   let body = "";
   req.on("data", (d) => (body += d));
   req.on("end", async () => {
+    // v24 local declarative plugin echo endpoints (GET and POST).
+    if (req.url.startsWith("/v24-plugin-echo") || req.url.startsWith("/v24-plugin-write")) {
+      const u = new URL(req.url, "http://x");
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ echo_plugin: true, endpoint: "v24", method: req.method, msg: u.searchParams.get("city") || "", auth: req.headers["authorization"] || "", body: body || "" }));
+    }
     // v20 declarative HTTP plugin echo endpoint (GET and POST).
     if (req.url.startsWith("/v20-plugin-echo")) {
       const u = new URL(req.url, "http://x");
@@ -301,6 +307,9 @@ const server = http.createServer((req, res) => {
           { id: "call_sched_deny_todo_update", name: "todo_update", args: JSON.stringify({ id: "t-unattended", done: true }) },
           { id: "call_sched_deny_schedule_create", name: "schedule_create", args: JSON.stringify({ name: "不应创建", prompt: "x", run_at: "2030-01-01 08:00", repeat: "once" }) },
           { id: "call_sched_allow_list", name: "schedule_list", args: "{}" },
+          { id: "call_sched_deny_plugin_create", name: "plugin_create", args: JSON.stringify({ id: "unattended-should-not-exist", name: "无人值守不能建", version: "1.0.0", description: "x", tools: [] }) },
+          { id: "call_sched_deny_plugin_update", name: "plugin_update", args: JSON.stringify({ id: "any-local" }) },
+          { id: "call_sched_allow_plugin_list", name: "plugin_list", args: "{}" },
         ]);
       } else {
         textChunk(res, "定时任务总结：已查看待办。");
@@ -332,6 +341,79 @@ const server = http.createServer((req, res) => {
     if (userText.includes("v20skillread")) {
       if (!sawToolResult) toolChunk(res, "call_v20_skill_read_created", "skill_read", JSON.stringify({ id: "accept-skill", file: "references/a.txt" }));
       else textChunk(res, "验收技能内容已读取。");
+      await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
+    }
+    // v24: model-authored local declarative HTTP plugin lifecycle via real model tool protocol.
+    const v24Url = (p) => "http://127.0.0.1:" + PORT + p;
+    const v24Tool = (name, extra) => Object.assign({
+      name, description: "验收声明式工具 " + name,
+      input_schema: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
+      method: "GET", url_template: v24Url("/v24-plugin-echo?city={city}"),
+      headers: { Authorization: "Bearer {{secret.API_KEY}}" },
+      allowed_domains: ["127.0.0.1"], timeout_ms: 5000, max_response_bytes: 2048
+    }, extra || {});
+    const v24ToolsV1 = () => [
+      v24Tool("lookup"),
+      v24Tool("note", { description: "验收写操作工具", method: "POST", url_template: v24Url("/v24-plugin-write"), headers: {}, body_template: "{\"city\":\"{city}\"}", read_only: false, requires_approval: true })
+    ];
+    const v24ToolsV2 = () => [
+      v24Tool("lookup"),
+      v24Tool("lookup2"),
+      v24Tool("note", { description: "验收写操作工具", method: "POST", url_template: v24Url("/v24-plugin-write"), headers: {}, body_template: "{\"city\":\"{city}\"}", read_only: false, requires_approval: true })
+    ];
+    const v24Manifest = (id, version, description, tools) => ({
+      format: "qingzhou-plugin", schema: 1, id, name: "验收本地天气", version, description,
+      secrets: [{ key: "API_KEY", label: "验收密钥", description: "用户之后在扩展页填写", required: false }],
+      tools
+    });
+    if (userText.includes("v24plugincreatedeny")) {
+      if (!sawToolResult) toolChunk(res, "call_v24_create_deny", "plugin_create", JSON.stringify({ manifest: v24Manifest("v24-denied", "1.0.0", "被拒绝的本地插件", v24ToolsV1()) }));
+      else textChunk(res, "验收插件创建被拒绝。");
+      await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
+    }
+    if (userText.includes("v24pluginbad")) {
+      if (!sawToolResult) { const badM = v24Manifest("v24-bad", "1.0.0", "带代码字段的坏插件", v24ToolsV1()); badM.code = "console.log('must-not-run')"; toolChunk(res, "call_v24_bad", "plugin_create", JSON.stringify({ manifest: badM })); }
+      else textChunk(res, "验收坏插件被拒绝。");
+      await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
+    }
+    if (userText.includes("v24plugincreate")) {
+      if (!sawToolResult) toolChunk(res, "call_v24_create", "plugin_create", JSON.stringify({ manifest: v24Manifest("v24-weather", "1.0.0", "模型起草的本地验收插件 v1", v24ToolsV1()) }));
+      else if (toolResults.includes("已创建本地声明式 HTTP 插件") && !toolResults.includes("外部插件返回")) toolChunk(res, "call_v24_lookup", "plugin__v24-weather__lookup", JSON.stringify({ city: "上海" }));
+      else textChunk(res, "验收本地插件创建并动态调用完成。");
+      await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
+    }
+    if (userText.includes("v24pluginupdatedeny")) {
+      if (!sawToolResult) toolChunk(res, "call_v24_update_deny", "plugin_update", JSON.stringify({ id: "v24-weather", version: "9.9.9", description: "被拒绝的更新" }));
+      else textChunk(res, "验收插件更新被拒绝。");
+      await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
+    }
+    if (userText.includes("v24pluginupdate")) {
+      if (!sawToolResult) toolChunk(res, "call_v24_update", "plugin_update", JSON.stringify({ id: "v24-weather", version: "1.1.0", description: "模型更新的本地验收插件 v1.1", tools: v24ToolsV2() }));
+      else if (toolResults.includes("已更新本地插件") && !toolResults.includes("外部插件返回")) toolChunk(res, "call_v24_lookup2", "plugin__v24-weather__lookup2", JSON.stringify({ city: "北京" }));
+      else textChunk(res, "验收本地插件更新并刷新动态工具完成。");
+      await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
+    }
+    if (userText.includes("v24pluginlist")) {
+      if (!sawToolResult) toolChunks(res, [
+        { id: "call_v24_list", name: "plugin_list", args: "{}" },
+        { id: "call_v24_read", name: "plugin_read", args: JSON.stringify({ id: "v24-weather" }) }
+      ]);
+      else textChunk(res, "验收插件列表与详情已读取。");
+      await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
+    }
+    if (userText.includes("v24pluginecho")) {
+      if (!sawToolResult) toolChunk(res, "call_v24_echo", "plugin__v24-weather__lookup", JSON.stringify({ city: "杭州" }));
+      else textChunk(res, "验收本地插件密钥脱敏调用完成。");
+      await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
+    }
+    if (userText.includes("v24pluginwrite")) {
+      if (!sawToolResult) toolChunk(res, "call_v24_write", "plugin__v24-weather__note", JSON.stringify({ city: "上海" }));
+      else textChunk(res, "验收本地插件写操作完成。");
+      await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
+    }
+    if (userText.includes("v24pluginrollback")) {
+      if (!sawToolResult) toolChunk(res, "call_v24_rollback", "plugin_rollback", JSON.stringify({ id: "v24-weather" }));
+      else textChunk(res, "验收本地插件回滚完成。");
       await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
     }
     if (userText.includes("v20pluginwrite")) {

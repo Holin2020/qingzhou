@@ -315,6 +315,7 @@ html[data-theme="light"]{--accent-soft:rgba(43,138,156,.10);--accent-line:rgba(4
 #settings .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;letter-spacing:.02em}
 #settings .field input,#settings .field select,#settings .input-row input,#settings .model-tools input{width:100%;min-height:44px;padding:10px 12px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;font-size:14px;line-height:1.4}
 #settings .hintline{font-size:11.5px;line-height:1.55;color:var(--faint);margin-top:5px}
+#settings .hintline,#settings .status{overflow-wrap:anywhere;word-break:break-word}
 #settings .field .label-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 #settings .field .label-row label{margin:0}
 .link-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 8px;border-radius:9px;color:var(--accent);font-size:12px;white-space:nowrap;flex:none}
@@ -993,7 +994,7 @@ header #btnSettings span{white-space:nowrap;flex:none}
       <div class="group" id="groupUpdate">
         <div class="group-head"><span class="group-title">应用更新</span><span class="group-note">手动检查 · 不自动查</span></div>
         <div class="update-box">
-          <div class="update-head-row"><span id="updateCurrent" class="update-current">当前版本 v0.23.0</span><span id="updateBadge" class="update-badge">尚未检查</span></div>
+          <div class="update-head-row"><span id="updateCurrent" class="update-current">当前版本 v0.24.0</span><span id="updateBadge" class="update-badge">尚未检查</span></div>
           <div id="updateMessage" class="update-msg" role="status" aria-live="polite">尚未检查。点击「检查更新」才会读取 update.json；不自动检查、不后台轮询。</div>
           <div class="update-progress" id="updateProgress" hidden><div class="update-progress-fill" id="updateProgressFill"></div></div>
           <div class="update-meta" id="updateMeta" hidden></div>
@@ -1024,7 +1025,7 @@ header #btnSettings span{white-space:nowrap;flex:none}
       </div>
       <div class="group">
         <div class="group-head"><span class="group-title">技能</span><span class="group-note">全局 · 版本可回滚</span></div>
-        <div class="hintline">系统提示只放紧凑技能索引（名称/何时用），正文和参考文件由模型按需用 <code>skill_read(id, file?)</code> 读取。技能只是说明，不能授予新工具或绕过审批；创建/修改技能工具需要你的批准。</div>
+        <div class="hintline">系统提示只放紧凑技能索引（名称/何时用），正文和参考文件由模型按需用 <code>skill_read(id, file?)</code> 读取。技能只是说明，不能授予新工具或绕过审批；创建/修改技能工具需要你的批准。HTTP 插件也可以由模型用 <code>plugin_create</code> 起草（本地/模型创建，未验证），经你审批后才保存；只支持声明式 HTTP 工具，不执行代码，密钥值之后由你在这里填写。</div>
         <div class="btn-row"><button class="btn" id="btnInstallSkillZip" type="button">从本地 .zip 安装技能</button><input id="extSkillFile" type="file" accept=".zip,application/zip" hidden></div>
         <div id="extSkillList" class="ext-list"></div>
       </div>
@@ -2405,11 +2406,85 @@ function renderNote(text){
   const d = document.createElement("div"); d.className = "hintline"; d.textContent = text;
   chat.appendChild(d); scheduleChatFollow();
 }
+function approvalSanitizePluginArgs(v){
+  if (Array.isArray(v)) return v.map(approvalSanitizePluginArgs);
+  if (!v || typeof v !== "object") return v;
+  const out = {};
+  Object.keys(v).forEach(function(k){
+    const lk = String(k).toLowerCase();
+    const val = v[k];
+    const alwaysHide = ["value","values","secret_value","secret_values","password","private_key","key_value","api_key","apikey","plain","plaintext","default_value"].indexOf(lk) >= 0;
+    const authLike = ["authorization","proxy-authorization","x-api-key","api-key","x-auth-token","x-access-token","x-goog-api-key","cookie","token","access_token","auth_token"].indexOf(lk) >= 0;
+    if (alwaysHide && typeof val !== "object"){ out[k] = "[不显示：插件 manifest 不能携带明文密钥值]"; return; }
+    if (authLike && typeof val === "string" && val.indexOf("secret.") < 0){ out[k] = "[不显示：认证值只能用 {{secret.KEY}} 引用]"; return; }
+    out[k] = approvalSanitizePluginArgs(val);
+  });
+  return out;
+}
+function approvalPluginManifest(a){
+  let m = (a && a.manifest && typeof a.manifest === "object") ? a.manifest : null;
+  if (a && typeof a.manifest === "string"){ try { const q = JSON.parse(a.manifest); if (q && typeof q === "object") m = q; } catch(e){} }
+  if (!m) m = {};
+  if (a && typeof a === "object" && a.manifest === undefined){
+    m = Object.assign({}, a);
+  } else if (a && typeof a === "object"){
+    ["id","name","version","description","format","schema","secrets","tools","allowed_domains","domains"].forEach(function(k){ if (a[k] !== undefined && (m[k] === undefined || a[k] !== undefined)) m[k] = a[k]; });
+  }
+  return m;
+}
+function approvalDetailText(name, raw){
+  const pretty = prettyArgs(raw);
+  if (["plugin_create","plugin_update","plugin_rollback","plugin_delete"].indexOf(String(name || "")) < 0) return String(raw == null ? "" : raw);
+  let a = {};
+  try { a = JSON.parse(String(raw || "{}")); } catch(e){ return pretty; }
+  const safeArgs = approvalSanitizePluginArgs(a);
+  const safePretty = JSON.stringify(safeArgs, null, 2);
+  const clean = approvalSanitizePluginArgs(a);
+  const lines = [];
+  if (name === "plugin_create" || name === "plugin_update"){
+    const m = approvalPluginManifest(clean);
+    lines.push(name === "plugin_create" ? "本地声明式 HTTP 插件 · 模型起草（未验证）" : "更新本地声明式 HTTP 插件（仅本地未验证插件可改）");
+    if (m.id) lines.push("插件 id：" + m.id + (m.name ? " · 名称：" + m.name : "") + (m.version ? " · 版本：" + m.version : ""));
+    lines.push("来源：本地/模型创建（未验证）· 不会执行脚本/代码/本地命令 · 不保存任何明文密钥值");
+    if (m.secrets !== undefined){
+      const names = Array.isArray(m.secrets) ? m.secrets.map(function(s){ return typeof s === "string" ? s : (s && (s.key || s.name)) || "?"; }).filter(Boolean) : [];
+      lines.push("密钥声明（仅名称，之后由用户在扩展设置里填写）：" + (names.length ? names.join(", ") : "无"));
+    } else if (name === "plugin_update"){
+      lines.push("密钥声明：本次未替换，沿用原声明（已保存的密钥值不显示、不修改）");
+    }
+    if (m.tools !== undefined && Array.isArray(m.tools)){
+      lines.push("工具（" + m.tools.length + " 个）：");
+      m.tools.forEach(function(t, i){
+        if (!t || typeof t !== "object") return;
+        const method = String(t.method || "GET").toUpperCase();
+        const domains = t.allowed_domains || t.domains || m.allowed_domains || m.domains || [];
+        const write = method !== "GET" || t.read_only === false || t.requires_approval === true;
+        lines.push("  " + (i + 1) + ". " + (t.name || "?") + " · " + method + " " + (t.url_template || t.url || "?") + "\n     允许域名：" + (Array.isArray(domains) ? domains.join(", ") : "—") + " · " + (write ? "写操作/需逐次审批" : "GET 只读（仍受 allowlist/联网审批限制）"));
+      });
+      const doms = Array.isArray(m.allowed_domains) ? m.allowed_domains : (Array.isArray(m.domains) ? m.domains : []);
+      if (doms.length) lines.push("默认允许域名：" + doms.join(", "));
+    } else if (name === "plugin_update"){
+      lines.push("本次未替换 tools：保留原工具列表（仅应用上方列出的字段变更）");
+    }
+    lines.push(name === "plugin_create" ? "批准后：保存到本机 plugins/<id> 并启用，新动态工具下一轮模型请求可见。" : "批准后：原地更新并保留旧版本快照，可在扩展页或 plugin_rollback 回滚。");
+  } else if (name === "plugin_rollback"){
+    lines.push("回滚本地声明式插件（仅本地未验证插件可回滚）");
+    lines.push("插件 id：" + (clean.id || "?") + " · 目标版本：" + (clean.rev || "上一本地版本（自动选择）"));
+    lines.push("不会执行代码；恢复该历史快照的 manifest/工具/域名声明，并清理未声明密钥。");
+  } else if (name === "plugin_delete"){
+    lines.push("删除本地声明式插件（仅本地未验证插件可删除）");
+    lines.push("插件 id：" + (clean.id || "?") + " · 会同时删除本机密钥与版本历史，动态工具从模型工具列表移除。");
+  } else {
+    lines.push("插件管理操作：" + name);
+  }
+  lines.push("", "原始参数（仅展示；敏感值字段已遮蔽）：", safePretty);
+  return lines.join("\n");
+}
 function showApproval(p, ensureTrace){
   const tr = ensureTrace ? ensureTrace() : activeTrace;
   if (!tr) return;
   const st = addStep(tr, {
-    kind: "approval", label: "审批", peek: "需要确认：" + (p.name || ""), detail: p.args || "", mono: true,
+    kind: "approval", label: "审批", peek: "需要确认：" + (p.name || ""), detail: approvalDetailText(p.name, p.args), mono: true,
     tag: "等待确认", tagClass: "warn", open: true, className: "approve"
   });
   st.root.id = "ap-" + p.id;
@@ -3681,7 +3756,7 @@ function renderPluginCard(p){
   tags.appendChild(extTag(p.enabled ? "已启用" : "已停用", p.enabled ? "official" : "off"));
   tags.appendChild(extTag(p.source_label, extSourceClass(p.source)));
   if (p.official) tags.appendChild(extTag("Ed25519 校验通过", "official"));
-  else if (p.source === "local") tags.appendChild(extTag("本地未验证", "local"));
+  else if (p.source === "local"){ tags.appendChild(extTag("本地/未验证", "local")); tags.appendChild(extTag("本地/模型创建（未验证）", "local")); if (String(p.author || "").indexOf("模型起草") >= 0) tags.appendChild(extTag("模型起草 · 经用户批准", "local")); }
   else if (p.source === "third_party") tags.appendChild(extTag("第三方/未验证", "third"));
   if (p.history && p.history.length > 1) tags.appendChild(extTag(p.history.length + " 个版本"));
   card.appendChild(tags);
@@ -3716,6 +3791,17 @@ function renderPluginCard(p){
     sec.appendChild(secActions);
     card.appendChild(sec);
   }
+  if (p.source === "local" && p.history && p.history.length > 1){
+    card.appendChild(extEl("div", "ext-meta", "版本历史（仅本地/未验证插件可回滚；旧快照保留在本机）"));
+    const histBox = extEl("div", "ext-history");
+    p.history.forEach(function(h){
+      const row = extEl("div", "ext-history-row");
+      row.appendChild(extEl("div", "", "v" + h.version + (h.current ? " · 当前" : "") + " · " + (h.note || "版本") + " · " + extDate(h.created_at) + " · " + (h.source_label || h.source || "")));
+      if (!h.current){ const rb = extButton("恢复此版本", "", function(){ rollbackPluginExt(p.id, h.rev, h.version); }); row.appendChild(rb); }
+      histBox.appendChild(row);
+    });
+    card.appendChild(histBox);
+  }
   const actions = extEl("div", "ext-actions");
   const enableBtn = extButton(p.enabled ? "停用" : "启用", "", function(){ togglePluginExt(p.id, !p.enabled); });
   const manifestBtn = extButton("查看 Manifest", "", function(){ showPluginManifestExt(p); });
@@ -3735,6 +3821,15 @@ async function toggleSkillExt(id, enabled){
 async function togglePluginExt(id, enabled){
   try { await api("/api/extensions/plugins/" + encodeURIComponent(id) + "/toggle", { method: "POST", headers: J, body: JSON.stringify({ enabled: !!enabled }) }); showToast(enabled ? "已启用插件" : "已停用插件", "ok"); await loadExtensions(); }
   catch(e){ showToast("切换插件失败：" + e.message, "bad"); }
+}
+async function rollbackPluginExt(id, rev, version){
+  const ok = await uiConfirm({ title: "回滚本地插件到 v" + version + "？", message: "会把这个本地/未验证插件的历史快照恢复为当前版本（其他版本仍保留，可再次切换）；不会执行代码，不会改变工具审批规则；未在新旧 manifest 声明的密钥值会被清理。", confirmText: "恢复此版本" });
+  if (!ok) return;
+  try {
+    await api("/api/extensions/plugins/" + encodeURIComponent(id) + "/rollback", { method: "POST", headers: J, body: JSON.stringify({ rev: rev, confirm: true }) });
+    showToast("已回滚本地插件到 v" + version, "ok");
+    await loadExtensions();
+  } catch(e){ showToast("回滚插件失败：" + e.message, "bad"); }
 }
 async function deleteSkillExt(id, name){
   const ok = await uiConfirm({ title: "删除技能？", message: "确定删除技能「" + (name || id) + "」及其本地版本历史吗？此操作不可撤销；模型也不会再看到它。", confirmText: "删除", danger: true });

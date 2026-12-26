@@ -319,6 +319,73 @@ pub fn all_tools() -> Vec<ToolSpec> {
             network: false,
         },
         ToolSpec {
+            name: "plugin_list",
+            description: "List installed declarative HTTP plugins (id, name, version, enabled, source/source_label, author, description, tools names/methods/domains/approval flags, declared secret names and whether configured). Never returns secret values. Read-only; safe for unattended tasks. Local/model-authored plugins show as local/unverified; official/registry plugins retain their source labels.",
+            parameters: params(json!({}), &[]),
+            effect: Effect::ReadOnly,
+            network: false,
+        },
+        ToolSpec {
+            name: "plugin_read",
+            description: "Read one installed declarative HTTP plugin by id: manifest summary, source/signature status, author, enabled, allowed domains, tools schema/templates, declared secret names and configured booleans (never secret values), and version history/current rev. Read-only; only enabled/local plugin editing is for write tools.",
+            parameters: params(json!({
+                "id": {"type":"string","description":"Plugin id from plugin_list or settings"}
+            }), &["id"]),
+            effect: Effect::ReadOnly,
+            network: false,
+        },
+        ToolSpec {
+            name: "plugin_create",
+            description: "Draft and install a NEW local declarative HTTP plugin (model-authored, marked local/unverified, never official/signed). Requires user approval before anything is written. Provide a manifest object or top-level fields: id (lowercase slug, unique, not official-/builtin- reserved), name, version (1-32 chars), description, optional author/homepage/min_app_version, secrets declarations (key/label/description/required ONLY — never values/plaintext keys), and tools (at least 1, max 20: name/description/input_schema/method GET|POST|PUT|PATCH|DELETE/url_template or url starting http(s)/allowed_domains/headers/query/body_template/timeout_ms/max_response_bytes/read_only/requires_approval). Manifest is declarative data only: script/code/exec/shell/command/runtime/module fields are rejected; never include plaintext secrets (declare secret names, user fills them later in Settings→Extensions). Auth headers/query must reference {{secret.KEY}}. Each tool's URL host must be in its allowed_domains; non-GET or read_only=false requires approval per call, redirects re-checked. On success the plugin is stored under app data plugins/<id>, enabled, and its plugin__<id>__<tool> dynamic tools are visible on the next model round. Use for requests like 'add a tool to query an API / make me a plugin / connect this HTTP service'.",
+            parameters: params(json!({
+                "manifest": {"type":"object","description":"Optional full plugin.json object (format qingzhou-plugin, schema 1, id,name,version,description,author,homepage,min_app_version,secrets,tools,allowed_domains). No scripts/code/exec fields or plaintext keys. May also be a JSON string."},
+                "id": {"type":"string","description":"Plugin id: lowercase letters/digits/_/-, starts alphanumeric, max 40; unique; official-/builtin- reserved"},
+                "format": {"type":"string","description":"Optional, must be qingzhou-plugin"},
+                "schema": {"type":"integer","description":"Optional, must be 1"},
+                "name": {"type":"string"}, "version": {"type":"string"}, "description": {"type":"string"},
+                "author": {"type":"string"}, "homepage": {"type":"string"}, "min_app_version": {"type":"string"},
+                "secrets": {"type":"array","items":{"type":"object"},"description":"Declarations only: {key,label?,description?,required?}; never value/plaintext"},
+                "tools": {"type":"array","items":{"type":"object"},"description":"Declarative HTTP tools: {name,description,input_schema,method,url_template/url,allowed_domains,headers?,query?,body_template?,timeout_ms?,max_response_bytes?,read_only?,requires_approval?}"},
+                "allowed_domains": {"type":"array","items":{"type":"string"},"description":"Manifest-wide default domain allowlist; required per tool or here"},
+                "domains": {"type":"array","items":{"type":"string"},"description":"Alias of allowed_domains"}
+            }), &[]),
+            effect: Effect::Mutating,
+            network: false,
+        },
+        ToolSpec {
+            name: "plugin_update",
+            description: "Update an existing LOCAL/model-authored unverified declarative HTTP plugin in place (source must be local; official/third-party/registry plugins are refused). Requires user approval. Supply id plus either a full manifest object or changed top-level fields (name/version/description/author/homepage/min_app_version/secrets/tools/allowed_domains/domains); cannot change plugin id. Same declarative-only safety rules as plugin_create: no scripts/code/exec/plaintext secrets, secret declarations only, built-in tool name conflicts rejected, domains allowlisted. Old version snapshot is kept in history; roll back via plugin_rollback or Settings→Extensions. Secrets for keys still declared are retained locally; removed keys are pruned. Changes refresh dynamic tools.",
+            parameters: params(json!({
+                "id": {"type":"string","description":"Existing local plugin id (required)"},
+                "manifest": {"type":"object","description":"Optional full replacement plugin.json; its id must equal id. May also be a JSON string."},
+                "format": {"type":"string"}, "schema": {"type":"integer"},
+                "name": {"type":"string"}, "version": {"type":"string"}, "description": {"type":"string"},
+                "author": {"type":"string"}, "homepage": {"type":"string"}, "min_app_version": {"type":"string"},
+                "secrets": {"type":"array","items":{"type":"object"},"description":"Replacement declarations only (no values)"},
+                "tools": {"type":"array","items":{"type":"object"},"description":"Replacement declarative HTTP tools"},
+                "allowed_domains": {"type":"array","items":{"type":"string"}}, "domains": {"type":"array","items":{"type":"string"}}
+            }), &["id"]),
+            effect: Effect::Mutating,
+            network: false,
+        },
+        ToolSpec {
+            name: "plugin_rollback",
+            description: "Roll back a LOCAL/model-authored unverified plugin to a previous snapshot kept in its history. Requires user approval. Only local plugins can be rolled back; id must match the snapshot. If rev is omitted, restores the latest previous local revision. Current manifest, tools and declared secrets are restored; undeclared secret values are pruned. Does not touch official/registry plugins.",
+            parameters: params(json!({
+                "id": {"type":"string","description":"Existing local plugin id"},
+                "rev": {"type":"string","description":"Optional revision id from plugin_read/plugin_list history; omitted picks the latest previous local version"}
+            }), &["id"]),
+            effect: Effect::Mutating,
+            network: false,
+        },
+        ToolSpec {
+            name: "plugin_delete",
+            description: "Delete a LOCAL/model-authored unverified plugin and its local secrets and version history. Requires user approval. Official/registry/third-party plugins are refused (manage those in Settings→Extensions/registry UI).",
+            parameters: params(json!({"id": {"type":"string","description":"Existing local plugin id"}}), &["id"]),
+            effect: Effect::Mutating,
+            network: false,
+        },
+        ToolSpec {
             name: "skill_update",
             description: "Update an existing declarative skill by id, creating a new version snapshot while keeping old versions for rollback. Only supplied fields change (references replaces all references when given). Requires user approval; never changes permissions or approvals.",
             parameters: params(json!({
@@ -1905,6 +1972,42 @@ pub async fn run_tool_in(store: &Store, workspace_id: &str, name: &str, args: &V
         "skill_update" => {
             let rec = crate::extensions::update_skill_from_args(store, args)?;
             Ok(format!("已更新技能 {}「{}」v{}，生成新版本 {}（旧版本保留在历史中，可在设置→扩展中回滚）。技能仍只是说明，不改变工具审批。", rec.id, rec.name, rec.version, rec.current_rev))
+        }
+        "plugin_list" => Ok(crate::extensions::plugin_list_payload(store).to_string()),
+        "plugin_read" => {
+            let id = arg_str(args, "id")?;
+            let detail = crate::extensions::plugin_detail(store, &id)?;
+            Ok(detail.to_string())
+        }
+        "plugin_create" => {
+            let rec = crate::extensions::create_plugin_from_args(store, args)?;
+            let domains: Vec<String> = { let mut ds = Vec::new(); for t in &rec.manifest.tools { for d in &t.allowed_domains { if !ds.contains(d) { ds.push(d.clone()); } } } ds };
+            let tool_names: Vec<String> = rec.manifest.tools.iter().map(|t| format!("{}({})", crate::extensions::exposed_plugin_tool_name(&rec.id, &t.name), t.method)).collect();
+            let secret_names: Vec<String> = rec.manifest.secrets.iter().map(|s| s.key.clone()).collect();
+            Ok(format!("已创建本地声明式 HTTP 插件 {}「{}」v{}（来源：本地/模型创建（未验证），official=false，signature_status=local_unverified；不执行代码）。已启用；工具 {} 个：{}。允许域名：{}。密钥声明：{}（未保存明文值；需要时请用户之后在 设置→扩展→插件 里填写）。新动态工具已注册，下一轮模型请求可见并可调用；写操作或非只读调用仍需审批。", rec.id, rec.name, rec.version, rec.manifest.tools.len(), tool_names.join(", "), domains.join(", "), if secret_names.is_empty() { "无".to_string() } else { secret_names.join(", ") }))
+        }
+        "plugin_update" => {
+            let rec = crate::extensions::update_plugin_from_args(store, args)?;
+            Ok(format!("已更新本地插件 {}「{}」到 v{}，新版本 {}（旧版本快照已保留在历史中，可在 设置→扩展→插件 或 plugin_rollback 回滚；来源仍为本地/模型创建（未验证），未执行代码）。动态工具已刷新。", rec.id, rec.name, rec.version, crate::extensions::plugin_current_rev(&rec)))
+        }
+        "plugin_rollback" => {
+            let id = arg_str(args, "id")?;
+            let rev = args.get("rev").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let rec = crate::extensions::rollback_plugin(store, &id, &rev)?;
+            Ok(format!("已回滚本地插件 {}「{}」到 v{}（当前版本 {}；来源仍为本地/模型创建（未验证）；历史版本未删除，可再次切换；动态工具已刷新）。", rec.id, rec.name, rec.version, crate::extensions::plugin_current_rev(&rec)))
+        }
+        "plugin_delete" => {
+            let id = arg_str(args, "id")?;
+            let detail = crate::extensions::plugin_detail(store, &id)?;
+            if detail.get("source").and_then(|v| v.as_str()) != Some("local") || detail.get("official").and_then(|v| v.as_bool()) == Some(true) {
+                return Err(format!("plugin_delete 只能删除本地/未验证插件；{} 不是本地插件（官方/注册表插件请在设置→扩展里管理）", id));
+            }
+            let name = detail.get("name").and_then(|v| v.as_str()).unwrap_or(&id).to_string();
+            if crate::extensions::delete_plugin(store, &id)? {
+                Ok(format!("已删除本地插件 {}「{}」及其本机密钥与版本历史；动态工具已移除。", id, name))
+            } else {
+                Err(format!("插件 {} 不存在", id))
+            }
         }
         other if other.starts_with("plugin__") => crate::extensions::execute_plugin_tool(store, other, args).await,
         other => Err(format!("unknown tool: {}", other)),

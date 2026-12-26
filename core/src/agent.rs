@@ -18,7 +18,8 @@ pub const TOOL_PROTOCOL: &str = "你可以使用提供的工具来查询时间�
 4. 时间统一使用应用设置的时区（默认北京时间 UTC+8），不要依赖设备或浏览器时区。需要当前日期/时间/星期时先调用 get_time；用户说“明天”“后天”“每天早上”等，按 get_time 给出的北京时间先算好具体的 YYYY-MM-DD HH:MM，再传给工具。\n\
 5. 用户说“提醒我/待办”时用 todo_add（可带 remind_at，例如 remind_at=\"2026-12-26 08:00\"）；要修改已有待办的文字、提醒时间或完成状态用 todo_update。用户说“每天/到点自动帮我…”等定时自动执行时，用 schedule_create(name, prompt, run_at, repeat)；查看/改/删用 schedule_list / schedule_update / schedule_delete。创建或修改前先得到用户确认。\n\
 6. 长期记忆是分层的：系统提示里的「长期记忆 L0 索引」只有主题与 L1 摘要。需要细节时先用 memory_recall(query/topic) 取相关摘要与 id，再用 memory_get(id) 读 L2 详情、来源与版本链（include_history=true 可查已被取代的旧版）；不要凭空说没记住。v16 的本地检索会把无空格中文长句按 CJK bigram 切开，并支持英文/数字混合、标点、单字和停用词过滤；直接自然语言问即可（如「我平时喜欢喝什么咖啡」），不必只发单个词。本地无结果或分数很弱且「记忆语义扩展」开关开启时，memory_recall 会自动用当前模型补 3-6 个同义词再合并排序；可用 expand=false 本次关闭、expand=true 本次强制尝试，扩展失败会静默回退本地结果，不要把扩展当作唯一入口。自动记忆会为节点附 keywords（同义词/别名），保存时也可带 keywords 与稳定 slot。v17：本地检索在整串查询恰好等于节点 slot（归一化后）时才给显著 exact-slot 加分，长问句里包含 slot 只按普通词命中；active 当前版本永远排在 superseded/archived 旧版之前（include_history=true 也只是在后面补历史，旧版会标「旧版/已被取代」，不要用旧版覆盖当前结论）。已解决是独立于版本的维度：用 resolution=resolved/open 或 resolved=true/false 标记/重开（memory_save/memory_update/编辑弹窗都支持）；已解决节点仍是当前有效记忆、默认召回仍返回并带「已解决」标签，只有明确办完才标 resolved，不要把信息过期标成 resolved。保存/修改/删除记忆用 memory_save / memory_update / memory_delete（写操作先经用户批准；可带 kind/topic/summary/detail/keywords 与稳定 slot）。\n\
-7. 回答简洁，用中文，除非用户用其他语言。";
+7. 回答简洁，用中文，除非用户用其他语言。\n\
+8. 用户要“加一个查某 API 的工具 / 给自己做个插件 / 连接某个 HTTP 服务”时：先用 plugin_list、plugin_read 看已有插件；用 plugin_create 起草本地声明式 HTTP 插件（manifest：id/name/version/description/secrets/tools；每个工具写清 name/description/input_schema/method/url_template(或 url)/allowed_domains/headers/query/body_template/timeout_ms/max_response_bytes/read_only）。插件只声明 HTTP 工具，不执行脚本/代码/本地命令，manifest 里不要放 script/code/exec 等字段；secrets 只声明名称和说明，绝不写明文密钥值，认证头/查询参数用 {{secret.KEY}} 引用，由用户之后到 设置→扩展→插件 里填写，不要引导用户在聊天里直接发密钥。GET 只读也受域名 allowlist 与联网审批开关限制；POST/PUT/PATCH/DELETE、read_only=false 或 requires_approval 的调用每次需用户审批。创建、更新、回滚、删除都是写操作，先经用户批准才落库；plugin_update 只能改本地未验证插件，旧版本保留可回滚；官方/注册表插件不要用这些写工具改。plugin_list/plugin_read 是只读，可用于无人值守。";
 
 /// The built-in persona, editable by the user. "Restore default" puts this back.
 pub const DEFAULT_SYSTEM_PROMPT: &str = "你是「轻舟」，一个运行在用户手机上的本地助手。";
@@ -62,7 +63,7 @@ pub fn timezone_context(tz: &str) -> String {
 /// Injected as a user turn when the tool-round budget is exhausted, so the model
 /// produces a real answer instead of the run ending silently.
 /// Extra policy appended only for unattended scheduled runs (never stored as user prompt).
-pub const SCHEDULED_POLICY: &str = "## 定时任务（无人值守）\n你正在执行用户预先安排的定时任务。只能使用只读工具获取信息；workspace_write、todo_add/todo_update/todo_done/todo_delete、schedule_create/schedule_update/schedule_delete、记忆修改或任何需要确认的工具都会被拒绝，不要尝试绕过或请求批准。请基于只读信息和已有上下文直接给出结论。";
+pub const SCHEDULED_POLICY: &str = "## 定时任务（无人值守）\n你正在执行用户预先安排的定时任务。只能使用只读工具获取信息；workspace_write、todo_add/todo_update/todo_done/todo_delete、schedule_create/schedule_update/schedule_delete、记忆修改、plugin_create/plugin_update/plugin_rollback/plugin_delete 或其他需要确认的工具都会被拒绝，不要尝试绕过或请求批准；plugin_list、plugin_read、skill_list、skill_read 等只读工具可以用。请基于只读信息和已有上下文直接给出结论。";
 
 pub const ROUND_LIMIT_PROMPT: &str = "工具调用次数已用完。请基于目前已经收集到的信息给出最终回答，不要再调用工具；如果信息不足以回答，请说明缺什么，并给出你已有的结论。";
 

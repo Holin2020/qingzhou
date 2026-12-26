@@ -9,6 +9,7 @@
 - v21 起支持**手动、可验证的应用内更新**（设置 → 扩展 → 应用更新）：只有点按钮才查 update.json、不自动检查/下载；APK 经 SHA-256、大小、包名、versionCode 与当前签名证书校验后，由你点击「安装」交给 Android 系统安装器确认，绝不静默安装
 - v22 起默认更新源 [update.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json) 与扩展注册表 [registry.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json) 指向公开仓库 [Holin2020/qingzhou](https://github.com/Holin2020/qingzhou)，并配 jsDelivr/ghproxy 回退；旧版占位默认源自动迁移一次，不覆盖自定义源。配套钟摆插件在公开仓库 [Holin2020/dsh-pendulum](https://github.com/Holin2020/dsh-pendulum)（npm：[dsh-pendulum](https://www.npmjs.com/package/dsh-pendulum)）。
 - v23 修复手机流式阅读体验：**smart follow / sticky bottom** —— 在底部才跟随新文字/步骤/图片，上滑看历史后新 token、步骤详情、审批与软键盘都不再把页面拉回底部；回到底部/发送/打开会话才重新吸附。星星同款修复与思考+工具折叠见下文「星星 v23」。
+- v24 起模型可以**自己起草并管理本地声明式 HTTP 插件**：`plugin_list` / `plugin_read` 只读，`plugin_create` / `plugin_update` / `plugin_rollback` / `plugin_delete` 写类工具先经用户审批；仅声明式 HTTP 工具，不执行脚本/代码/本地命令，也绝不接收明文密钥；本地/模型创建标「未验证」，扩展页可看历史并回滚。详见下文「v24」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -28,7 +29,7 @@
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v23 更新清单（指向 GitHub Release 的 qingzhou-v23.apk）
+    update.json            v24 更新清单（指向 GitHub Release 的 qingzhou-v24.apk）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -42,9 +43,9 @@
 
 ## 测试
 
-    cd core && cargo test                      # 192 个单测（v23）
-    node tests/acceptance.mjs                  # 端到端验收 469 项（v23；用假模型，不碰真 key）
-    node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互与 v23 smart-follow 仿真）
+    cd core && cargo test                      # 194 个单测（v24）
+    node tests/acceptance.mjs                  # 端到端验收 490 项（v24；用假模型，不碰真 key）
+    node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow 与 v24 模型自写本地插件/审批/回滚仿真）
 
 验收覆盖：纯文本流式、reasoning 流、只读工具调用（calc → 42 → 最终回答）、
 写文件审批的拒绝与允许各一次、生成中途取消、会话落盘、token 鉴权、key 打码、路径穿越拒绝、
@@ -205,6 +206,56 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 6. **未保存保护**：表单改过后顶部显示「未保存」、对应页签出现圆点；点「完成」/遮罩/
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
+
+## v24 改动（2026-12-26）：模型自写本地声明式 HTTP 插件链路
+
+先备份 v23 到 `.backup/before-v24-20261226`；同包名 `com.qingzhou.app`、同一开发 keystore 签名，保留 v1–v23 APK，版本升到 versionCode 24 / versionName 0.24.0（Cargo 0.24.0）。默认更新源、镜像与扩展注册表 URL 不变；根目录 [update.json](update.json) 更新为指向 Release v24。v23 的 smart-follow、v20 的声明式技能/插件/既有注册表与官方 Ed25519 签名边界全部保留；`extensions/` 未重签、未改动。
+
+### A. 新内置工具（模型可调用）
+
+| 工具 | 读/写 | 行为与边界 |
+|---|---|---|
+| `plugin_list` | 只读（可自动 / 无人值守可用） | 列出已装插件：id/name/version/enabled/source/source_label/official/signature_status/author/description/current_rev/history_count、工具数、每个工具的 exposed_name/name/method/domains/read_only/requires_approval、密钥名与 configured 布尔；**从不返回密钥值，也不内嵌 manifest**。 |
+| `plugin_read` | 只读（可自动 / 无人值守可用） | 按 id 读公共详情、manifest 摘要/工具 schema/模板/域名/版本历史/current_rev 与密钥名/configured 布尔；不含密钥值。 |
+| `plugin_create` | 写（需用户审批） | 接受 `manifest`（对象或 JSON 字符串）或顶层字段 `id/name/version/description/author/homepage/min_app_version/secrets/tools/allowed_domains/domains/format/schema`。成功后固定 `source=local`、`official=false`、`signature_status=local_unverified`，author 为空时写「模型起草（用户批准，未验证）」；已启用并写入 `plugins/<id>/plugin.json` 与 `plugin_history/<id>/<rev>/`。**下一轮模型请求工具表立即出现 `plugin__<id>__<tool>` 并可调用**（agent 每轮调用 `tools_json_for(store)` 重读动态工具）。 |
+| `plugin_update` | 写（需用户审批） | 只允许编辑 `local / official=false / local_unverified` 插件；官方/注册表安装的插件拒绝。支持完整 manifest 或顶层增量字段（secrets/tools 等给定即替换，其余保留）；不能改 id；无变化拒绝。原地更新并把旧快照留在 `plugin_history`，刷新动态工具；保留仍声明的密钥值、清理不再声明的密钥。 |
+| `plugin_rollback` | 写（需用户审批） | 仅本地/未验证插件；按 `rev` 恢复历史快照（省略 rev 取最近一个非当前本地版本），恢复 manifest/工具/域名声明/对应 sha256；历史不删除可再次切换；清理恢复后未声明的密钥；刷新动态工具。 |
+| `plugin_delete` | 写（需用户审批） | 仅允许删本地/未验证插件；移除 `plugins/<id>`、`plugin_history/<id>` 与本机密钥条目并从模型工具表移除；官方/注册表插件由扩展页/注册表管理。 |
+
+- 六个都是内置工具：读工具 `Effect::ReadOnly`、无审批；写工具 `Effect::Mutating` 走现有自绘审批流，只有用户点「允许」才执行。无人值守定时任务拒绝 `plugin_create/plugin_update/plugin_rollback/plugin_delete` 并明确提示，仅 `plugin_list/plugin_read` 可用。
+- 系统提示第 8 条教模型：用户要「加一个查某 API 的工具 / 给自己做个插件 / 连接某个 HTTP 服务」时先 `plugin_list` / `plugin_read` 看已有插件，再起草声明式 manifest；只声明 secrets 名称（key/label/description/required），不写明文密钥，不引导用户把密钥打到聊天里；认证头/查询参数用 `{{secret.KEY}}` 引用，由用户之后在 设置→扩展→插件 里填写；写操作每次审批。定时任务策略同步明确插件写工具被拒绝。
+- 审批响应仍只返回 `{id, allow}`；执行失败不落库，错误信息不回显输入里的明文密钥。
+
+### B. 安全 / 校验（本地插件不是绕过 v20 边界）
+
+- **仅声明式 HTTP**：不执行任意 JS/DEX/原生/本地代码、不接收脚本/代码/入口。manifest 顶层与 tool 对象出现 `script/scripts/code/exec/execute/eval/shell/command/cmd/runtime/entry/entrypoint/handler/function/binary/wasm/dex/js/javascript/python/node/require/import/module` 等字段直接拒绝；伪造来源/签名声明 `source/official/signature/signature_status/verified/trust` 等拒绝；外层参数只允许白名单键，未知参数拒绝。
+- **严格校验**：id 小写字母/数字/`_`/`-`、长度≤40；`official-` / `official_` / `builtin-` / `builtin_` / `official` / `builtin` / `system` 保留禁止本地占用；重复 id 拒绝（更新走 `plugin_update`）；version 1–32 位、字母/数字开头、只含字母数字/`. _ + -`；插件总数上限 32；manifest ≤128 KiB；tools 1–20 个且名字唯一、≤40；内置工具名冲突（如 `calc`）拒绝；实际暴露名仍是 `plugin__<id>__<tool>`；非 GET/未只读工具不能声明 `read_only=true`；GET 不能带 body_template；headers 禁止改 host/content-length/transfer-encoding 等。
+- **域名与 HTTP**：每个工具必须声明非空 `allowed_domains`（最多 20 个，精确域名或 `*.` 子域），URL 模板仅 `http://`/`https://` 且 host 必须命中该工具 allowlist；拒绝 `file://`、`javascript:`、`data:` 等 scheme；域名部分不能带占位符/凭据；URL 凭据拒绝；重定向最多 5 次且逐跳校验目标 host 仍在 allowlist。SSRF/本机/局域网策略保持 v20 原样、本次未放宽：访问内网或本机服务必须在 manifest 显式列出对应域名/主机，并能在审批摘要里看到。超时（100–30000ms）与响应大小上限沿用 v20，返回标为不可信外部资料并截断。
+- **密钥只声明、不接收/不保存明文**：`secrets` 只允许字符串名或 `{key,label,description,required}`；对象出现 `value/values/secret_value/name` 等未知字段直接拒绝且错误不回显值；外层 `api_key/password/token/...` 明文键拒绝；认证类 header/query 必须含 `{{secret.KEY}}` 引用，禁止硬编码 `Bearer sk-...`；引用未声明密钥拒绝；必需密钥缺失给友好提示。密钥值只能由用户经现有 `POST /api/extensions/plugins/{id}/secrets` 在扩展页填写并保存在独立本机文件；`extensions.json`、备份、plugin_list/plugin_read、扩展 API 详情、审批摘要与动态工具输出均不出现值；动态工具输出命中已配置密钥值时替换为 `[已隐藏]`。
+- **审批卡（自绘）**：`plugin_create/update/rollback/delete` 的审批步骤由 `approvalDetailText` 渲染摘要——插件 id/名称/版本、来源=本地/模型创建（未验证）、不执行脚本/代码/本地命令、不保存任何明文密钥值、密钥声明（更新未替换时说明沿用原声明）、每个工具的方法/URL/允许域名/只读或写操作需逐次审批、创建/更新/回滚/删除后果；下方保留格式化原始参数（敏感字段以「不显示」遮蔽）；复制/历史回放不重建审批。动态 `plugin__` 工具自身的审批仍显示原始调用参数。
+- **扩展页 UI**：本地插件卡片显示「本地/未验证」「本地/模型创建（未验证）」「模型起草 · 经用户批准」徽标（官方/第三方来源标签保留）；展示工具数、允许域名、每工具暴露名/方法/只读/需审批/域名、独立密码框密钥输入（不回显值）、查看 Manifest、启停、删除；历史 >1 时展示版本历史列表和「恢复此版本」按钮，确认弹窗说明本地/未验证、不执行代码与密钥清理规则；回滚调用 `POST /api/extensions/plugins/{id}/rollback`（需 `confirm`）。同时给设置页 `.hintline/.status` 加 `overflow-wrap:anywhere`，修复长注册表 URL 在扩展面板造成的横向溢出。
+
+### C. 测试与验证（v24）
+
+- **Rust 单测 194/194**（`cd core && cargo test`）：新增两个 v24 单测，覆盖工具只读/审批分类、创建/更新/回滚/删除/动态工具刷新/HTTP allowlist/POST 回滚/密钥配置与输出脱敏/官方插件保护；以及非法 id、保留 id、重复 id、内置工具名冲突、空/超 20 工具、非法 scheme/method、POST+read_only、坏 version、坏 JSON、脚本/代码字段、冒充 official/source、明文 secret value、认证头明文、未声明密钥、超大 manifest、外层未知参数等全部拒绝且不写盘。
+- **端到端验收 490/490**（`node tests/acceptance.mjs`，假 OpenAI 走真实 tool calling 流式协议与真实 core HTTP/审批）：v24 本地插件全链路——拒绝 `plugin_create` 不落库；含 `code` 字段的 manifest 即使审批通过也拒绝；`plugin_create` 审批后为 local/未验证、启用、有历史快照；**同一回合下一轮模型请求 tools 已含新动态工具并真实调用本地 echo**；`plugin_list/plugin_read` 无审批；配置密钥后详情/`extensions.json`/备份/列表/详情均不含密钥值、动态 GET 的 auth 输出变为 `Bearer [已隐藏]`；`plugin_update` 审批后升到 1.1.0、旧快照保留、密钥保留、下一轮工具含 lookup2 且调用成功；拒绝更新不改变状态；`plugin_rollback` 审批后恢复 1.0.0 与旧工具，亦可显式 rev API 恢复 1.1.0；POST 动态工具逐次审批；删除清理插件/历史/密钥。现有 v12/v13 无人值守验收追加：拒绝 plugin_create/plugin_update、允许 plugin_list 且没有生成插件。版本/配置断言升级为 24 / 0.24.0。
+- **UI DOM harness 全过**（`node tests/ui-dom-harness.mjs core/ui/index.html <运行中URL>`）：v24 通过真实 UI 发送/审批流创建本地插件，验证审批摘要、动态 GET 在 `approve_network` 下的额外审批、扩展页本地徽标/工具数/域名/密钥密码框/启停/删除按钮、模型更新后 2 条历史与「恢复此版本」、回滚确认与卡片刷新、启停/删除；v20 扩展中心、v21 手动更新、v22 源配置、v23 smart-follow 全部回归通过。
+- **真实 Edge headless 390×844 / 360×844**：`t/v24-visual.mjs`（真实 v24 core + mock OpenAI + 真 UI）10/10 通过：创建/更新审批卡、本地插件卡徽标/工具/域名/密钥框、2 条历史+回滚按钮、回滚确认、回滚刷新；`#spaneExtensions` 在 390/360 两主题 scrollWidth 均等于 clientWidth、无横向溢出，浅色主题颜色生效，console/runtime 错误 0。证据：`tests/artifacts/v24/result.log` 与 `v24-390-approval-create.png`、`v24-390-approval-update.png`、`v24-390-plugin-local.png`、`v24-390-plugin-updated-history.png`、`v24-390-rollback-dialog.png`、`v24-390-plugin-rolledback.png`、`v24-360-light-plugin.png`。
+- 说明：自动化模型侧使用 mock OpenAI 的 function calling 驱动真实 core/UI，不消耗真 key；未实机验证真实云端模型自行选择调用这些工具，也未在真机/模拟器点 Android 安装器。
+
+### D. v24 发布物（GitHub）
+
+- 已签名 APK：[android/dist/qingzhou-v24.apk](android/dist/qingzhou-v24.apk)（本地；不提交进源码仓库），**2,640,000 字节**，SHA-256 `bdb38f98d882977e1d553977cce68fab08937f928acef1c40bc43f17d4f2c563`；package `com.qingzhou.app`，versionCode 24 / versionName 0.24.0，minSdk 26 / targetSdk 34；`apksigner verify` v2/v3 true（v1 false），证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761` 与 v1–v23 相同；v1–v23 APK 全部保留。
+- Release tag：<https://github.com/Holin2020/qingzhou/releases/tag/v24>；asset：<https://github.com/Holin2020/qingzhou/releases/download/v24/qingzhou-v24.apk>。
+- 根目录 [update.json](update.json) 更新为 versionCode 24 / 0.24.0 / 新 SHA-256 / 大小 2,640,000 / apk_url 与 mirrors 指向 Release v24（gh-proxy.com / ghfast.top）；raw：<https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json>。
+- 发布后验证：见本节后续更新（远端 update.json 字节/大小/SHA、Release asset、全新 v24 核心 raw check 当前应显示 latest、v23 用户 available→v24）。
+
+### E. 真机确认 / 已知边界
+
+- 需要手机确认：在 v23 手机点「检查更新」→「开始更新」→下载/校验通过→在 Android 系统安装器确认安装 v24；未知来源授权与覆盖安装冷启动由用户实机完成（本机无 adb/真机）。
+- 本地/模型创建插件真正联网到任意第三方 API 时的鉴权/配额/返回兼容性取决于用户填写的密钥与服务端；自动化用本机 mock HTTP 验证 GET/POST、allowlist、重定向策略与脱敏边界。
+- 插件仍是声明式 HTTP 工具，不是可执行运行时；模型不能通过插件上传/运行脚本、代码、原生库或读取本机文件；「本地/未验证」不等于官方签名。官方/第三方/本地来源与签名字段在 API/UI 始终分开展示；plugin_update/plugin_rollback/plugin_delete 对非本地插件均拒绝。
+- 网络：github.com:443/api.github.com/raw 仍可能间歇超时；发布/验证使用 API 重试 + raw 重试，扩展注册表与官方源本次未变更。
 
 ## v23 改动（2026-12-26）：手机流式 smart-follow 修复 + 星星同款体验
 

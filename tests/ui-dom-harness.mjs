@@ -1921,6 +1921,119 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
     } finally { await new Promise((resolve) => fixtureUi20.close(resolve)); }
   }
 
+  // v24: model-authored local declarative plugin UI (approval summary, local badges, update history/rollback, toggle/delete)
+  {
+    const sendAndApproveUi24 = async (text, finalNeedle) => {
+      byId.input.value = text;
+      const p = ev("send").catch(() => {});
+      const decidedUi24 = new Set();
+      const approvals = [];
+      let finalOk = false;
+      for (let k = 0; k < 220; k++) {
+        await sleep(90);
+        for (const c of byId.chat._find(".step.approve")) {
+          const acts = c._find(".actions")[0];
+          if (acts && acts.children.length && !decidedUi24.has(c.id)) {
+            decidedUi24.add(c.id);
+            approvals.push(String((c._find(".step-detail")[0] || {}).textContent || ""));
+            await click(acts.children[0]); // 允许
+          }
+        }
+        const turns = byId.chat._find(".msg.assistant");
+        const lastTurn = turns[turns.length - 1];
+        const ans = lastTurn ? lastTurn._find(".answer")[0] : null;
+        const txt = ans ? ans.textContent : "";
+        if (txt.includes(finalNeedle)) { finalOk = true; break; }
+      }
+      await p;
+      await sleep(220);
+      return { approvals, finalOk };
+    };
+    await ev("newSession");
+    await sleep(350);
+    const createUi24 = await sendAndApproveUi24("v24plugincreate", "验收本地插件创建并动态调用完成。");
+    if (!createUi24.finalOk) fail("v24 UI plugin create turn did not finish: " + JSON.stringify(createUi24.approvals.map((x) => x.slice(0, 90))));
+    const createDetailUi24 = createUi24.approvals.find((x) => x.includes("本地声明式 HTTP 插件")) || "";
+    const summaryChecks24 = {
+      title: createDetailUi24.includes("本地声明式 HTTP 插件 · 模型起草（未验证）"),
+      noCode: createDetailUi24.includes("不会执行脚本/代码/本地命令") && createDetailUi24.includes("不保存任何明文密钥值"),
+      idVersion: createDetailUi24.includes("v24-weather") && createDetailUi24.includes("版本：1.0.0"),
+      methods: createDetailUi24.includes("GET http://127.0.0.1:8901/v24-plugin-echo") && createDetailUi24.includes("POST http://127.0.0.1:8901/v24-plugin-write"),
+      domains: createDetailUi24.includes("允许域名：127.0.0.1"),
+      approvalFlags: createDetailUi24.includes("写操作/需逐次审批") && createDetailUi24.includes("GET 只读"),
+      secretNames: createDetailUi24.includes("API_KEY") && createDetailUi24.includes("仅名称"),
+      rawArgs: createDetailUi24.includes("原始参数") && createDetailUi24.includes("\"format\": \"qingzhou-plugin\""),
+    };
+    if (Object.values(summaryChecks24).some((v) => !v)) fail("v24 plugin approval summary missing: " + JSON.stringify(summaryChecks24) + " :: " + createDetailUi24.slice(0, 500));
+    if (createUi24.approvals.length < 2 || !createUi24.approvals.some((x) => x.includes("plugin__v24-weather__lookup") || x.includes("\"city\"") || x.includes("上海"))) fail("v24 UI dynamic GET after create should still ask approval when approve_network=true (or visible raw args): " + JSON.stringify(createUi24.approvals.map((x) => x.slice(0, 80))));
+
+    if (!byId.settings.classList.contains("open")) { await click(byId.btnSettings); await sleep(300); }
+    await click(byId.tabExtensions);
+    await sleep(600);
+    if (typeof ctx.loadExtensions === "function") await ctx.loadExtensions();
+    await sleep(300);
+    const localCardUi24 = () => byId.extPluginList._find(".ext-card").find((c) => c.textContent.includes("验收本地天气"));
+    let card24 = localCardUi24();
+    if (!card24) fail("v24 local plugin card missing after model create: " + byId.extPluginList.textContent.slice(0, 400));
+    const cardText24v1 = card24.textContent;
+    if (!cardText24v1.includes("本地/未验证") || !cardText24v1.includes("本地/模型创建（未验证）") || !cardText24v1.includes("模型起草 · 经用户批准")) fail("v24 local source/model badges missing: " + cardText24v1.slice(0, 420));
+    if (!cardText24v1.includes("工具 2 个") || !cardText24v1.includes("允许域名：127.0.0.1") || !cardText24v1.includes("plugin__v24-weather__lookup") || !cardText24v1.includes("plugin__v24-weather__note") || !cardText24v1.includes("只读 GET") || !cardText24v1.includes("需要审批")) fail("v24 local plugin tools/domains card render wrong: " + cardText24v1.slice(0, 520));
+    const secInp24 = card24._find("input")[0];
+    if (!secInp24 || secInp24.type !== "password" || !String(secInp24.placeholder || "").includes("验收密钥")) fail("v24 local plugin secret input missing/masked: " + JSON.stringify(secInp24 && { t: secInp24.type, p: secInp24.placeholder }));
+    const cardBtns24 = card24._find(".ext-actions").flatMap((x) => x._find("button"));
+    if (cardBtns24.every((b) => b.textContent !== "停用" && b.textContent !== "启用")) fail("v24 local card toggle button missing");
+    if (cardBtns24.every((b) => b.textContent !== "删除")) fail("v24 local card delete button missing");
+
+    await ev("newSession");
+    await sleep(300);
+    const updateUi24 = await sendAndApproveUi24("v24pluginupdate", "验收本地插件更新并刷新动态工具完成。");
+    if (!updateUi24.finalOk) fail("v24 UI plugin update turn did not finish");
+    const updateDetailUi24 = updateUi24.approvals.find((x) => x.includes("更新本地声明式 HTTP 插件")) || "";
+    if (!updateDetailUi24.includes("仅本地未验证插件可改") || !updateDetailUi24.includes("1.1.0") || !updateDetailUi24.includes("lookup2") || !updateDetailUi24.includes("旧版本快照") || !updateDetailUi24.includes("保留旧版本快照")) fail("v24 update approval summary missing: " + updateDetailUi24.slice(0, 600));
+    if (typeof ctx.loadExtensions === "function") await ctx.loadExtensions();
+    await sleep(350);
+    card24 = localCardUi24();
+    if (!card24) fail("v24 local plugin card missing after update");
+    const cardText24v2 = card24.textContent;
+    if (!cardText24v2.includes("v1.1.0") || !cardText24v2.includes("工具 3 个") || !cardText24v2.includes("2 个版本") || !cardText24v2.includes("plugin__v24-weather__lookup2")) fail("v24 updated local plugin card wrong: " + cardText24v2.slice(0, 560));
+    if (card24._find(".ext-history-row").length !== 2) fail("v24 local plugin should show 2 history rows, got " + card24._find(".ext-history-row").length + " :: " + card24.textContent.slice(-300));
+    const rollbackBtn24 = card24._find("button").find((b) => b.textContent === "恢复此版本");
+    if (!rollbackBtn24) fail("v24 local plugin history rollback button missing");
+    await click(rollbackBtn24);
+    await waitDialog();
+    if (!byId.uiDialogTitle.textContent.includes("回滚本地插件到 v1.0.0") || !byId.uiDialogMsg.textContent.includes("本地/未验证") || !byId.uiDialogMsg.textContent.includes("不会执行代码") || !byId.uiDialogMsg.textContent.includes("密钥")) fail("v24 plugin rollback dialog text wrong: " + dialogSummary());
+    await click(byId.uiDialogConfirm);
+    await sleep(700);
+    if (typeof ctx.loadExtensions === "function") await ctx.loadExtensions();
+    await sleep(350);
+    const plugRbUi24 = await ev("api", "/api/extensions/plugins/v24-weather");
+    if (plugRbUi24.version !== "1.0.0" || plugRbUi24.source !== "local" || plugRbUi24.official !== false || plugRbUi24.history.length !== 2 || plugRbUi24.tools.length !== 2) fail("v24 UI rollback API state wrong: " + JSON.stringify({ v: plugRbUi24.version, s: plugRbUi24.source, o: plugRbUi24.official, h: plugRbUi24.history.length, t: plugRbUi24.tools.length }));
+    card24 = localCardUi24();
+    if (!card24 || !card24.textContent.includes("v1.0.0") || !card24.textContent.includes("工具 2 个") || !card24.textContent.includes("2 个版本")) fail("v24 rolled-back plugin card not refreshed: " + (card24 ? card24.textContent.slice(0, 420) : "missing"));
+    if (card24._find(".ext-history-row").length !== 2) fail("v24 rolled-back plugin should still keep 2 history rows and allow forward restore");
+    // Toggle off/on via UI card buttons; confirm API + disabled class.
+    await click(card24._find("button").find((b) => b.textContent === "停用"));
+    await sleep(450);
+    if ((await ev("api", "/api/extensions/plugins/v24-weather")).enabled !== false || !localCardUi24().className.includes("disabled")) fail("v24 local plugin toggle off UI wrong");
+    card24 = localCardUi24();
+    await click(card24._find("button").find((b) => b.textContent === "启用"));
+    await sleep(450);
+    if ((await ev("api", "/api/extensions/plugins/v24-weather")).enabled !== true || localCardUi24().className.includes("disabled")) fail("v24 local plugin toggle on UI wrong");
+    // Delete local plugin via UI dialog with explicit confirmation (danger).
+    card24 = localCardUi24();
+    await click(card24._find("button").find((b) => b.textContent === "删除"));
+    await waitDialog();
+    if (!byId.uiDialogTitle.textContent.includes("删除插件") || !byId.uiDialogMsg.textContent.includes("验收本地天气")) fail("v24 plugin delete dialog text wrong: " + dialogSummary());
+    await click(byId.uiDialogConfirm);
+    await sleep(650);
+    if (typeof ctx.loadExtensions === "function") await ctx.loadExtensions();
+    await sleep(250);
+    if (localCardUi24()) fail("v24 local plugin card still shown after delete");
+    const extAfterDelUi24 = await ev("api", "/api/extensions");
+    if (extAfterDelUi24.plugins.some((p) => p.id === "v24-weather")) fail("v24 local plugin not deleted via UI");
+    console.log("v24 local plugin UI contract OK", JSON.stringify({ approvalsCreate: createUi24.approvals.length, approvalsUpdate: updateUi24.approvals.length, summaryChecks: summaryChecks24 }));
+  }
+
   // v21: manual verified app update UI + native qingzhou:// bridge simulation
   {
     const http21 = await import("node:http");
@@ -1933,7 +2046,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       const p = new URL(req.url, "http://x").pathname;
       reqUi21.push(p);
       const manifestFor = (over) => Object.assign({
-        format: "qingzhou-update", versionCode: 24, versionName: "0.24.0-ui",
+        format: "qingzhou-update", versionCode: 25, versionName: "0.25.0-ui",
         apk_url: baseUi21 + "/good.apk", mirror_urls: [],
         sha256: shaUi21, size: apkUi21.length,
         notes: "v21 UI 更新说明\n第二行", published_at: "2026-12-26", min_version: "0.20.0",
@@ -1974,7 +2087,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
     baseUi21 = "http://127.0.0.1:" + fixtureUi21.address().port;
     const cfgUi0 = await ev("api", "/api/config");
     const defaultPrefixesUi21 = Array.isArray(cfgUi0.update_mirror_prefixes) ? cfgUi0.update_mirror_prefixes.slice() : [];
-    const nativeMock21 = { available: true, android: true, update_supported: true, can_request_install: true, notification_granted: true, exact_alarm: true, ignoring_battery: true, service_running: true, sdk_int: 34, app_version_code: 23, app_version_name: "0.23.0" };
+    const nativeMock21 = { available: true, android: true, update_supported: true, can_request_install: true, notification_granted: true, exact_alarm: true, ignoring_battery: true, service_running: true, sdk_int: 34, app_version_code: 24, app_version_name: "0.24.0" };
     const originalFetchUi21 = ctx.fetch;
     ctx.fetch = (p, opts) => {
       if (String(p).includes("/api/native/status")) return Promise.resolve(new Response(JSON.stringify(nativeMock21), { status: 200, headers: { "content-type": "application/json" } }));
@@ -1989,7 +2102,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       fail("v21 UI timeout waiting for " + what + " :: " + JSON.stringify({ badge: byId.updateBadge.textContent, btn: byId.btnUpdateAction.textContent, disabled: byId.btnUpdateAction.disabled, msg: byId.updateMessage.textContent.slice(0, 260), href: String(location.href || "").slice(0, 160), statusMsg: byId.updateSourceMsg.textContent }));
     };
     const manifestForUi = (over) => Object.assign({
-      format: "qingzhou-update", versionCode: 24, versionName: "0.24.0-ui",
+      format: "qingzhou-update", versionCode: 25, versionName: "0.25.0-ui",
       apk_url: baseUi21 + "/good.apk", mirror_urls: [],
       sha256: shaUi21, size: apkUi21.length,
       notes: "本地清单说明\n第二行", published_at: "2026-12-26", min_version: "0.20.0",
@@ -2011,7 +2124,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       await click(byId.tabExtensions);
       await sleep(750);
       if (byId.spaneExtensions.hidden || byId.footExtensions.hidden) fail("v21 extensions tab not visible");
-      if (!byId.updateCurrent.textContent.includes("v0.23.0") || !byId.updateCurrent.textContent.includes("build 23")) fail("v22 current version label wrong: " + byId.updateCurrent.textContent);
+      if (!byId.updateCurrent.textContent.includes("v0.24.0") || !byId.updateCurrent.textContent.includes("build 24")) fail("v22 current version label wrong: " + byId.updateCurrent.textContent);
       if (cfgUi0.update_url !== "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" || !Array.isArray(cfgUi0.update_mirror_urls) || !cfgUi0.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json")) fail("v22 default update source/mirrors wrong: " + JSON.stringify({ update_url: cfgUi0.update_url, mirrors: cfgUi0.update_mirror_urls }));
       if (byId.updateBadge.textContent !== "尚未检查" || !byId.updateMessage.textContent.includes("尚未检查") || byId.btnUpdateAction.textContent !== "检查更新" || byId.btnUpdateAction.disabled || !byId.updateProgress.hidden || !byId.btnUpdateCancel.hidden || reqUi21.length !== 0) fail("v22 initial update UI state wrong: " + JSON.stringify({ badge: byId.updateBadge.textContent, msg: byId.updateMessage.textContent, btn: byId.btnUpdateAction.textContent, reqs: reqUi21 }));
       // Explicitly save the legacy placeholder through the UI fields to exercise the unconfigured/retry path without network.
@@ -2037,8 +2150,8 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       // Explicit check -> available card, no auto download.
       await click(byId.btnUpdateAction); await sleep(350);
       await waitUi21(() => byId.updateBadge.textContent === "发现新版", 4000, "available state");
-      if (byId.btnUpdateAction.textContent !== "开始更新" || byId.btnUpdateAction.disabled || !byId.updateMessage.textContent.includes("发现新版本 v0.24.0-ui") || !byId.updateMessage.textContent.includes("不自动下载")) fail("v21 available state wrong: " + byId.updateMessage.textContent);
-      if (byId.updateMeta.hidden || !byId.updateMeta.textContent.includes("build 24") || !byId.updateMeta.textContent.includes("发布 2026-12-26") || byId.updateNotes.hidden || !byId.updateNotes.textContent.includes("第二行")) fail("v21 manifest meta/notes render wrong: " + byId.updateMeta.textContent + " | " + byId.updateNotes.textContent);
+      if (byId.btnUpdateAction.textContent !== "开始更新" || byId.btnUpdateAction.disabled || !byId.updateMessage.textContent.includes("发现新版本 v0.25.0-ui") || !byId.updateMessage.textContent.includes("不自动下载")) fail("v21 available state wrong: " + byId.updateMessage.textContent);
+      if (byId.updateMeta.hidden || !byId.updateMeta.textContent.includes("build 25") || !byId.updateMeta.textContent.includes("发布 2026-12-26") || byId.updateNotes.hidden || !byId.updateNotes.textContent.includes("第二行")) fail("v21 manifest meta/notes render wrong: " + byId.updateMeta.textContent + " | " + byId.updateNotes.textContent);
       if (!reqUi21.includes("/update.json") || reqUi21.includes("/good.apk")) fail("v21 check should fetch manifest only, not APK: " + JSON.stringify(reqUi21));
 
       // Start update -> progress -> verified SHA installable -> UI automatically asks Android shell to verify signature.
@@ -2047,7 +2160,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       await waitUi21(() => String(location.href || "").startsWith("qingzhou://update/verify?"), 8000, "native verify link");
       const verifyUrl1 = new URL(location.href);
       const verifyRid1 = verifyUrl1.searchParams.get("rid");
-      if (verifyUrl1.searchParams.get("file") !== "update-24.apk" || verifyUrl1.searchParams.get("vc") !== "24" || verifyUrl1.searchParams.get("sha256") !== shaUi21 || verifyUrl1.searchParams.get("size") !== String(apkUi21.length) || !verifyRid1) fail("v21 native verify link params wrong: " + String(location.href).slice(0, 240));
+      if (verifyUrl1.searchParams.get("file") !== "update-25.apk" || verifyUrl1.searchParams.get("vc") !== "25" || verifyUrl1.searchParams.get("sha256") !== shaUi21 || verifyUrl1.searchParams.get("size") !== String(apkUi21.length) || !verifyRid1) fail("v21 native verify link params wrong: " + String(location.href).slice(0, 240));
       if (byId.btnUpdateAction.textContent !== "校验签名中…" || !byId.btnUpdateAction.disabled || byId.updateBadge.textContent !== "校验签名") fail("v21 verifying-native UI state wrong: " + byId.updateBadge.textContent + " / " + byId.btnUpdateAction.textContent);
       if (!reqUi21.includes("/good.apk") || byId.updateProgress.hidden || byId.updateProgressFill.style.width !== "100%") fail("v21 verify state should hide install and show completed SHA progress: " + byId.updateProgressFill.style.width);
       if (html.includes("下载并直接安装") || byId.updateMessage.textContent.includes("已经安装")) fail("v21 must not claim/offer silent install");
@@ -2078,7 +2191,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       if (!String(location.href || "").startsWith("qingzhou://update/install?")) fail("v21 install click did not send qingzhou://update/install: " + String(location.href || ""));
       const installUrl1 = new URL(location.href);
       const installRid1 = installUrl1.searchParams.get("rid");
-      if (installUrl1.searchParams.get("file") !== "update-24.apk" || installUrl1.searchParams.get("vc") !== "24" || installUrl1.searchParams.get("sha256") !== shaUi21 || !installRid1) fail("v21 native install link params wrong: " + String(location.href).slice(0, 220));
+      if (installUrl1.searchParams.get("file") !== "update-25.apk" || installUrl1.searchParams.get("vc") !== "25" || installUrl1.searchParams.get("sha256") !== shaUi21 || !installRid1) fail("v21 native install link params wrong: " + String(location.href).slice(0, 220));
       if (byId.btnUpdateAction.textContent !== "正在打开系统安装器…" || !byId.btnUpdateAction.disabled) fail("v21 install pending UI state wrong");
       ctx.qzUpdateNative(JSON.stringify({ action: "install", ok: false, needs_permission: true, rid: installRid1, error: "请先允许「安装未知应用」，授权后返回再点安装" }));
       await sleep(250);
@@ -2111,7 +2224,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       const stCancelUi21 = await ev("api", "/api/update/status");
       if (stCancelUi21.state !== "cancelled" || stCancelUi21.file_name) fail("v21 cancelled state wrong: " + JSON.stringify({ state: stCancelUi21.state, file: stCancelUi21.file_name }));
 
-      const sameM = manifestForUi({ versionCode: 23, versionName: "0.23.0", notes: "same" });
+      const sameM = manifestForUi({ versionCode: 24, versionName: "0.24.0", notes: "same" });
       await chooseLocalUi21(sameM); await sleep(200);
       if (byId.updateBadge.textContent !== "已最新" || byId.btnUpdateAction.textContent !== "检查更新" || !byId.updateMessage.textContent.includes("已是最新") || !byId.updateMeta.hidden || !byId.updateNotes.hidden) fail("v21 latest UI wrong: " + JSON.stringify({ badge: byId.updateBadge.textContent, btn: byId.btnUpdateAction.textContent, msg: byId.updateMessage.textContent, metaHidden: byId.updateMeta.hidden, notesHidden: byId.updateNotes.hidden }));
 
