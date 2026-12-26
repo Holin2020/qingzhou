@@ -1,0 +1,15 @@
+{
+  "format": "qingzhou-update",
+  "versionCode": 22,
+  "versionName": "0.22.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v22/qingzhou-v22.apk",
+  "mirror_urls": [
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v22/qingzhou-v22.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v22/qingzhou-v22.apk"
+  ],
+  "sha256": "55f8d8024290b783c30bb431f9510201281ea4a026ad95bac2a8ed93eb79ec05",
+  "size": 2611328,
+  "notes": "v22 轻舟自更新默认源上线\n- 默认更新源与扩展注册表改为公开 GitHub 仓库 Holin2020/qingzhou，并带 jsDelivr 镜像与 ghproxy 加速前缀。\n- 旧版占位默认源自动迁移一次；你自定义的更新源、注册表与镜像不会被覆盖。\n- 手动、可验证的应用内更新：只有点击检查才联网；APK 经 SHA-256、大小、包名、versionCode 与签名证书校验；下载可取消，失败删除文件；最终由 Android 系统安装器由你确认。",
+  "published_at": "2026-12-26",
+  "min_version": "0.20.0"
+}

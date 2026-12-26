@@ -1,0 +1,37 @@
+{
+  "format": "qingzhou-plugin",
+  "schema": 1,
+  "id": "official-weather",
+  "name": "官方天气示例",
+  "version": "1.0.0",
+  "description": "示例声明式 HTTP 插件：通过 wttr.in 查询当前天气（只读 GET，不执行本地代码）",
+  "author": "轻舟示例",
+  "homepage": "https://wttr.in",
+  "min_app_version": "0.20.0",
+  "secrets": [],
+  "tools": [
+    {
+      "name": "weather",
+      "description": "查询某地当前天气（wttr.in 文本）",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "城市名，如 Shanghai"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      },
+      "method": "GET",
+      "url_template": "https://wttr.in/{city}?format=3",
+      "allowed_domains": [
+        "wttr.in"
+      ],
+      "timeout_ms": 10000,
+      "max_response_bytes": 4096
+    }
+  ]
+}

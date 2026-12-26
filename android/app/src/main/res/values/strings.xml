@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">轻舟</string>
+    <string name="starting">正在启动本地核心…</string>
+    <string name="failed">启动失败</string>
+</resources>

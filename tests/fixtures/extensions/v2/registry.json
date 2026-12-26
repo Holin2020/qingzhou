@@ -1,0 +1,69 @@
+{
+  "format": "qingzhou-registry",
+  "version": 1,
+  "entries": [
+    {
+      "id": "fixture-skill",
+      "name": "Fixture Skill",
+      "type": "skill",
+      "version": "1.1.0",
+      "description": "Fixture skill v2 (official signed)",
+      "author": "Fixture Author",
+      "official": true,
+      "min_app_version": "0.20.0",
+      "download_url": "http://127.0.0.1:8902/v2/fixture-skill-1.1.0.zip",
+      "mirrors": [],
+      "sha256": "840916579f04bb7b7bccef188d2369b064e920de40ea133eaa0b16150f9c5c87",
+      "size": 412,
+      "signature": "fEUOvRH32Av63ZEt+Jdn7BvmSLfODiR0hTEEwuh1aA1TeNq4gcHZ19MV/csO1TeFdeDEpDyXMhkALt3kJM0MDw==",
+      "permissions": {
+        "files": [
+          "SKILL.md",
+          "references/note.txt"
+        ],
+        "tools": [],
+        "secrets": []
+      }
+    },
+    {
+      "id": "fixture-plugin",
+      "name": "Fixture Plugin",
+      "type": "plugin",
+      "version": "1.0.0",
+      "description": "Fixture plugin (official signed)",
+      "author": "Fixture Author",
+      "official": true,
+      "min_app_version": "0.20.0",
+      "download_url": "http://127.0.0.1:8902/v2/fixture-plugin-1.0.0.zip",
+      "mirrors": [],
+      "sha256": "f7f79af063b4a9f19ab06fab0a50b8798592df33d6b4839ffa35c2e1ef568aa0",
+      "size": 687,
+      "signature": "S65IKxwv3dtTXGPK9FPHs4oLHD4HygOX1akANfjkmZghopgGmtZIt2bteGCpHi0dtkwpYvCDNqiPabJohfc/BQ==",
+      "permissions": {
+        "domains": [
+          "example.com"
+        ],
+        "tools": [
+          "ping"
+        ],
+        "secrets": [
+          "TOKEN"
+        ]
+      }
+    },
+    {
+      "id": "third-skill",
+      "name": "Third Party Fixture",
+      "type": "skill",
+      "version": "1.0.0",
+      "description": "Third party fixture (unsigned)",
+      "author": "Third Party",
+      "official": false,
+      "min_app_version": "0.20.0",
+      "download_url": "http://127.0.0.1:8902/v2/third-skill-1.0.0.zip",
+      "mirrors": [],
+      "sha256": "323251566243c4ee7ee3e8d24ebe4560c9afc1bd28677f19a964203d15505288",
+      "size": 280
+    }
+  ]
+}

@@ -1,0 +1,919 @@
+# 轻舟 Qingzhou
+
+一个单人本地使用的手机端 Agent：Rust 写的核心 + 单文件 Web UI + 极薄的 Android 壳。
+
+- 接云端 OpenAI 兼容大模型，原生流式 + 原生 tool calling
+- 工具只能读写应用内工作区、记忆、待办，或抓公开网页
+- 有副作用的工具一律先问用户，用户点「允许」才执行
+- v20 起支持**声明式扩展**：全局技能包（Markdown + 文本参考）和声明式 HTTP 插件（只发 allowlist 域名请求，不执行第三方代码）
+- v21 起支持**手动、可验证的应用内更新**（设置 → 扩展 → 应用更新）：只有点按钮才查 update.json、不自动检查/下载；APK 经 SHA-256、大小、包名、versionCode 与当前签名证书校验后，由你点击「安装」交给 Android 系统安装器确认，绝不静默安装
+- v22 起默认更新源 [update.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json) 与扩展注册表 [registry.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json) 指向公开仓库 [Holin2020/qingzhou](https://github.com/Holin2020/qingzhou)，并配 jsDelivr/ghproxy 回退；旧版占位默认源自动迁移一次，不覆盖自定义源。配套钟摆插件在公开仓库 [Holin2020/dsh-pendulum](https://github.com/Holin2020/dsh-pendulum)（npm：[dsh-pendulum](https://www.npmjs.com/package/dsh-pendulum)）。
+- 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
+
+## 目录
+
+    core/                  Rust 核心（cargo 项目）
+      src/store.rs         JSON 存储：config / workspaces / sessions / memory / todos / workspace 文件
+      src/extensions.rs    v20 声明式技能/插件：解析/版本/注册表/Ed25519/ZIP 解包/密钥隔离
+      src/update.rs        v21 手动自更新：清单/URL 白名单、流式下载/镜像回退/取消、SHA-256、状态机
+      src/tools.rs         工具实现、算术解析、SSRF 校验、HTML 转文本
+      src/context.rs       上下文预算裁剪
+      src/sse.rs           上游 SSE 解析与 tool_calls 增量聚合
+      src/agent.rs         工具循环、审批流、取消
+      src/server.rs        本机回环 HTTP + SSE 服务与 token 鉴权
+      ui/index.html        内置单文件 UI（编译期嵌入）
+    android/               Android 壳（Java，无 Gradle）
+      app/src/main/        Manifest、MainActivity、UpdateNative/FileProvider（v21）、网络安全配置
+      build-tools/build-apk.ps1   构建脚本
+    extensions-src/        官方示例扩展源（技能 + HTTP 插件）
+    extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
+    update.json            v22 更新清单（指向 GitHub Release 的 qingzhou-v22.apk）
+    tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
+    dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
+    tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
+
+## 桌面运行（最快的验证方式）
+
+    cd core
+    cargo run -- --data-dir ./qz-data
+
+终端会打印 http://127.0.0.1:PORT/?token=... ，用浏览器打开。
+
+## 测试
+
+    cd core && cargo test                      # 192 个单测（v22）
+    node tests/acceptance.mjs                  # 端到端验收 467 项（v22；用假模型，不碰真 key）
+    node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心与 v22 更新交互）
+
+验收覆盖：纯文本流式、reasoning 流、只读工具调用（calc → 42 → 最终回答）、
+写文件审批的拒绝与允许各一次、生成中途取消、会话落盘、token 鉴权、key 打码、路径穿越拒绝、
+传输失败自动重试（0.8s/1.8s 两次退避后友好报错、用户消息只落一次）、
+三层提示词（全局/工作区/会话）注入与恢复默认、会话置顶/归档/取消归档/删除及归档筛选。
+
+v8 验收追加：旧数据迁移、工作区 CRUD/激活/计数、会话/记忆/待办/文件按工作区隔离与越权 id 拒绝、
+非默认工作区实际提示词与工具写入、全工作区备份且脱敏、默认不可删/未确认不可删、级联删除与 active 回退、
+重启持久化 active_workspace；UI DOM 冒烟追加：顶部切换器/侧栏入口/管理面板/删除弹窗结构、新建/切换、
+当前工作区提示词保存与恢复默认、重命名校验、取消删除、运行中切换与删除拦截、删除当前/非当前工作区后的回退。
+
+v9 追加：原生 alert/confirm/prompt 静态扫描与运行时禁调；Enter 只换行不发送、按钮发送多行；自绘单行/多行/危险确认/取消/返回键/dirty 离开确认/清除 Key 取消确认。
+
+v10 追加：模型页 Provider 卡片/展开列表、新建并切换、/models 不支持提示与手动模型名、保存、切换、dirty 切换确认、生成中阻止切换、删除激活回退与最后禁用。
+
+v11 追加：一条助手气泡内嵌 details.trace + answer 的折叠结构与无卡片 CSS 契约、折叠/展开、流式半途同一气泡、同回合多段文本合并、审批步骤自动展开/按钮/允许拒绝状态、历史回放重建审批与多段正文；view_image 正常读图（data URL image_url 只在该轮跟随 tool result 发送）、多图同条 user 消息、历史/下一轮不重发、缺参/非图/路径穿越/缺失/超 4MB 拒绝、非视觉模型 400 给出切换提示。
+
+UI 冒烟脚本把 index.html 的内联脚本放进一个极简 DOM 桩里跑（不是像素渲染），
+验证：启动能连上核心、空会话反复打开不再报 appendChild、工具 trace 折叠/审批按钮与状态流转（v11）及图片气泡/待办提醒/定时任务/后台设置（v12）、
+模型拉取（成功/失败/空 Base URL）、会话 ⋯ 菜单（重命名/提示词/置顶/归档/删除）、
+归档区恢复与删除、三层提示词保存与恢复默认、备份不含 key、复制、返回键先关抽屉、设置面板不泄露 key。
+v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可滚动主体的 CSS 契约、未保存 chip/返回键离开确认、
+页签切换保留正在编辑的值、模型列表筛选与选中后收起/展开、模型与对话分项保存、提示词 dirty 清理、备份隐私提示不再出现 `**` 原文。
+本机 Edge headless 390×844 双主题真实浏览器检查过四页与模型列表/选中摘要/备份输出状态：无横向溢出、无 console error。
+
+## v2 改动（2026-12-23）
+
+- 修复启动报错：空会话占位元素 `#empty` 移出 `#chat`，清空聊天区不会再把它删掉，
+  也不再出现 `appendChild(...): parameter 1 is not of type 'Node'`。
+  连接失败与渲染异常分开上报，渲染错误不再伪装成「无法连接到本地服务」。
+  打开会话失败时不再覆盖当前会话 id。
+- 新增 `POST /api/models`：用请求体里的 Base URL / Key 拉模型列表（兼容 `https://host` 与 `https://host/v1` 两种写法，
+  先试 `{base}/models` 再试另一个形状），**保存前也能用**；返回 `data[].id` / `name`，不回显 key。
+  `/api/config/test` 同样支持用未保存的表单值测试。
+- 设置面板新增「拉取模型」与「测试连接」：显示加载中、失败原因、空列表；点列表项回填模型名。
+- 键盘适配：Manifest `windowSoftInputMode="adjustResize"`；页面用 `100dvh` + `visualViewport` 动态写入 `--kb`，
+  键盘弹出时把输入框滚到可见处，收起后恢复。
+- 返回键：Java `onBackPressed` 先问页面 `window.qzHandleBack()`，抽屉/设置打开时只关闭它；
+  否则走 WebView 历史；再否则 `moveTaskToBack` 退到后台，不再直接退出。
+- 去掉点击蓝框：全局 `-webkit-tap-highlight-color: transparent`，自定义 `:focus-visible`，按钮用 `:active` 反馈。
+- 改版：青墨（深）/ 雾蓝（浅）两套配色，内联 SVG 小舟帆标，空白页「一叶轻舟」插画，
+  按钮最小 44px，输入框 auto-grow，动效遵守 `prefers-reduced-motion`。仍是单个 index.html，无外部资源。
+- **覆盖安装 v2 后配置保留**（同包名、同签名证书，数据在 filesDir）。
+
+## v3 修复（2026-12-23）：OpenCode Zen 兼容
+
+- 根因：聊天请求只拼 `{base}/chat/completions` 一种形状。base 填 `https://opencode.ai/zen/go` 时拼出的路径不存在（405），
+  而 `https://opencode.ai/zen/go/v1/chat/completions` 才是对的。
+- 新增 `core/src/endpoint.rs`，聊天、配置测试、模型列表三处共用同一套推导：
+  - base 以 `/v1`、`/v2` 这类版本段结尾 → `{base}/chat/completions`（不再拼出 `/v1/v1`）
+  - 其他情况（裸 host、厂商前缀如 `/zen/go`）→ 先 `{base}/v1/chat/completions`，再 `{base}/chat/completions`
+  - base 本身就是完整的 `.../chat/completions` → 原样使用，不叠加
+- 聊天与配置测试按候选依次尝试，**只有 404/405 这种「路径不对」才换下一个**；
+  400/401/403/429/5xx 直接把状态码、实际 endpoint 和响应体前几百字返回 UI，不盲目重试。
+  流式响应开始后不再换 URL。错误信息里带实际试过的地址。
+- 聊天与配置测试都带 `x-opencode-session`（按会话 id 派生的稳定值，对普通 provider 无害）和 `User-Agent: qingzhou/<version>`。
+- 自更新仍不在本版范围。
+
+## v4 改动（2026-12-23）
+
+1. **思考档位**：配置新增 `reasoning_effort`（`""` / none / low / medium / high，白名单校验）；
+   只有非空才在聊天请求体里加该字段，模型列表和配置测试不受影响。设置里有分段选择器。
+2. **上下文用量**：新增 `GET /api/context?session=<id>`，用和真正发送窗口相同的估算逻辑返回
+   `{used, budget, percent}`；默认预算从 7000 改为 **16000**（上限仍 200000）。
+   输入框下方有一条细进度条，发送完 / 切换会话 / 改预算后刷新，超过 80% 变提醒色。
+3. **一次对话折叠成一个区域**：同一个用户回合里的思考、工具调用、工具结果、审批卡片
+   合并进一个顶层可折叠的「思考与工具 · N 步」（带进行中 / 已完成 / 有失败状态），
+   展开后里面是二级折叠的步骤；最终回答仍是普通气泡。历史消息按同样的分组还原。
+   审批卡片嵌在 trace 里时会自动展开并滚到可见处。
+4. **搜索/抓取可用性**：
+   - `search_web` 默认引擎换成 Bing 中国（cn.bing.com，带浏览器 UA 和 Accept-Language: zh-CN），
+     解析结果块的标题/URL/摘要（最多 8 条）；解析不到再退到 www.bing.com 和 DuckDuckGo；
+     全部失败时返回清楚的错误（试过哪些引擎、什么状态），**不再把整页 HTML 当结果回给模型**。
+   - `fetch_url` 用浏览器 UA + Accept + Accept-Language；按 Content-Type 或 meta charset 解码
+     （GBK / GB18030 中文站不再乱码）；超时 15s→20s；直连被拒（401/403/406/429/451/5xx）或网络失败时
+     再试阅读代理（默认 `https://r.jina.ai/`，可在设置里改前缀或留空）。
+     SSRF 防线不变：每一跳和 DNS 解析结果都校验，代理地址同样校验。
+5. **工具轮数**：默认 8 → **16**，上限 8 → **32**。
+   - **升级兼容迁移**：v1–v3 的默认值就是 8，所以读到存的值**恰好是 8** 时会一次性迁移到 16；
+     8 以外的值（0 / 4 / 12 …）一律原样保留，不会覆盖用户自己设的。
+     迁移只做一次（配置里记 `rounds_migrated`），之后用户再主动选 8 也不会被改回去。
+   到达上限后不再沉默结束，而是再发一次**不带 tools** 的请求让模型基于已有信息给出最终回答；
+   UI 提示「工具轮数已用完，正在整理回答…」。
+6. **顶栏与模型列表**：主题切换移进设置（「外观：青墨 / 雾蓝」），顶栏只留一个带文字的「设置」在最右；
+   模型列表每行只显示模型 id（单行省略，title 提示完整名），去掉了第二行。
+
+## 路线图（后续版本，不在 v4 范围）
+
+已做（v5）：附件/图片上传、会话重命名、导出备份（不含 key）。
+已做（v11）：view_image 让模型查看工作区/已上传的图片（视觉模型）。
+已做（v12）：聊天气泡图片缩略图/lightbox、待办本地提醒、定时只读 Agent 任务、通知/后台前台服务/精确闹钟/开机恢复、后台与通知设置区。
+已做（v13）：统一北京时间（可切 UTC）时区设置、待办/定时任务 Agent 工具（todo_update、schedule_create/list/update/delete）、Seedream 帆船启动图标与通知小图标。
+已做（v18）：滚动上下文摘要/自动与手动压缩（原文保留、失败回退）、备份覆盖导入（旧版兼容、严格校验、现有 key 保留、导入前回滚点）。
+已做（v19）：记忆元数据/状态原地更新与内容新版本分流、同 slot 唯一 active 迁移修复；设置→数据记忆折叠为统计卡片 + 全屏「管理记忆」；消息级复制按钮；文字选区仅限消息正文并收敛；360/390px 顶栏不换行/长标题省略。
+**后续候选**：Android `screenshot` 工具（MediaProjection 系统录屏授权 + 前台服务 type + 真机验证，v19 仍未实现）、语音输入与播报、安全的应用内更新检查。
+自更新仍按本文档的边界：外部 keystore 签名，交系统安装器并由用户确认。
+
+### 记忆升级方向（下次讨论记忆时按此设计）
+
+用户明确要求：以后做记忆 / 自动抽取时，参考 DSH 这边 soul 的结构，**不做扁平的 memory_save 列表**。
+要点：
+
+- 分层索引：L0 索引 → L1 摘要 → L2 原文/来源，召回时按需逐层展开，而不是一次把全部记忆塞进上下文
+- 按主题组织，而不是一条条孤立的事实
+- 节点带来源与时间，能追到这条记忆是从哪次会话、哪句话来的
+- 可取代 / 历史回查：新事实能取代旧事实，旧版本仍可查
+- 召回按需展开：先给模型 L0/L1，需要细节时再取 L2
+
+当前 v4 的记忆仍是显式的 memory_save / memory_search / memory_list / memory_delete 扁平列表，
+这是已知限制，不是最终形态。
+
+## v5 改动（2026-12-23）
+
+1. **search_web 多引擎回退**（参考 DSH free-search 的无 key 源）：
+   AnySearch 匿名 JSON → SearXNG 公开实例（并发 3 个）→ Bing HTML → DuckDuckGo HTML，
+   任一拿到有效结果就停；每个源独立短超时（8–12s）。全部失败时返回清楚错误
+   （试过哪些源、各自状态/原因），**不再把整页 HTML 当结果回给模型**。
+   解析上补了 Bing 的 `/ck/a` 跳转链接解包（u 参数 base64url），结果按 URL 去重。
+   自定义 `search_url` 仍然优先。
+2. **折叠区不再被压扁**：`.trace .steps` 从 flex column 改成普通块级滚动容器，
+   步骤卡片设 `flex:0 0 auto`，每张二级卡按内容正常高度显示；父容器 `max-height:min(60vh,420px)`
+   且 `overflow-y:auto` + 触摸滚动，步骤内 `.body` 单独 `max-height:240px` 可滚。
+   失败步骤不再压高度。
+3. **上下文预算拉大**：默认 500000，上限 1000000（下限 500）。
+   旧配置一次性迁移：无 `budget_migrated` 标记且旧值 ≤ 16000（v1–v3 的 7000、v4 的 16000）→ 500000；
+   更大的手动值原样保留；迁移只做一次，之后手动改小不再自动改。key / base / model / 轮数不动。
+   UI 显示支持大数（`~1.2K / 500K · 0%`）。
+4. **附件 / 图片上传**：
+   - 输入区回形针按钮，图片 jpg/png/webp ≤4MB、文本类 ≤1MB，一次最多 4 个；
+     落到工作区，文件名去路径、重名加后缀。
+   - 图片按 OpenAI 多模态 content parts 只在当轮发送；历史里旧图片换成 `[图片已省略]` 占位，
+     **session 文件只存引用，不存 base64**。
+   - 文本附件当轮注入（截断 6000 字）并注明「是资料不是指令」，提示完整文件可用 `workspace_read`。
+   - 发送前有附件 chip 可移除，纯附件也能发，发送后清空；类型/超限给中文提示。
+5. **会话重命名 + 导出备份**：
+   - `PATCH /api/sessions/:id {title}`，空标题拒绝，超长截断。
+   - `GET /api/backup` 返回会话、记忆、待办、工作区文件、配置，**不含 api_key**（字段都没有）；
+     前端显示在文本框里，提供「复制到剪贴板」（WebView 不支持时回退到全选）。
+6. 记忆升级（soul 分层结构）仍留到后续，见上文路线图。
+
+## v7 改动（2026-12-24）
+
+仅 UI 层重做，Rust 核心与 HTTP API 未改。
+
+1. **设置中心四分类**：原先混在一个长页面里的设置拆成「模型 / 对话 / 提示词 / 数据」四个页签
+   （按使用频率排序，默认打开模型页）。顶部标题、「完成」与页签固定，底部保存按钮固定，
+   中间只有内容滚动；每个分组是独立卡片，分段选择器、开关、按钮与输入框均按触屏至少 44px 设计，
+   青墨/雾蓝两套主题各自重做了卡片层级与间距。
+2. **模型页**：Base URL / API Key / 默认模型前置；「清除已保存的 Key」仍是次要按钮且需确认；
+   拉取列表后可按模型 id 筛选，点选模型自动填充并收起为一行「已选」摘要，带「展开列表」，
+   也可手动「收起」；「保存模型配置」只保存模型相关字段，保存后清空 Key 输入框、只显示掩码；
+   切换页签不会重置表单。
+3. **对话页**：主题（青墨/雾蓝）即时生效；思考档位、上下文预算、工具轮数、工具总开关、
+   联网工具审批、网页阅读代理前缀、搜索端点放在同一页，由「保存对话设置」独立保存。
+4. **提示词页**：全局 → 工作区 → 当前会话三层各带层级标签与一句话说明，可保存/恢复默认。
+5. **数据页**：待办、记忆、备份、只读工作区文件放在最后；备份区原先误显示的 Markdown 原文
+   `**不含 API Key**` 改为真正的加粗强调，导出备份仍不含 key；待办/记忆列表的删除按钮改紧凑样式。
+6. **未保存保护**：表单改过后顶部显示「未保存」、对应页签出现圆点；点「完成」/遮罩/
+   Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
+7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
+
+## v22 改动（2026-12-26）：公开仓库默认源 + GitHub Release / update.json 真实自更新闭环
+
+先备份到 `.backup/before-v22`（本地开发流程）；同包名 `com.qingzhou.app`、同一开发 keystore 签名，保留 v1–v21 APK，版本升到 versionCode 22 / versionName 0.22.0（Cargo 0.22.0）。**这是发布就绪版**：公开源地址已经固化进默认配置与测试。
+
+### A. 公开仓库与发布物
+
+- 轻舟源码/文档/工具/必要测试：<https://github.com/Holin2020/qingzhou>（公开，main）。仓库不含 `.backup/`、`.toolchain/`、keystore/私钥、`core/target/`、`android/dist/`、`t/`、`tests/logs/`、`tests/artifacts/`、本地数据或个人配置；`.gitignore` 已屏蔽这些路径。
+- 钟摆插件：<https://github.com/Holin2020/dsh-pendulum>（公开，main；npm 包 [dsh-pendulum](https://www.npmjs.com/package/dsh-pendulum)）；`package.json` 已补 `repository` / `homepage` / `bugs`，README 保留 `dsh plugin --profile desktop add dsh-pendulum` 并给出 GitHub 链接。
+- 轻舟 v22 已签名 APK：[qingzhou-v22.apk](https://github.com/Holin2020/qingzhou/releases/download/v22/qingzhou-v22.apk)，**2,611,328 字节**，SHA-256 `55f8d8024290b783c30bb431f9510201281ea4a026ad95bac2a8ed93eb79ec05`，versionCode 22 / 0.22.0，同一开发证书（SHA-256 `52c35c6f...936761`）v2/v3 签名。GitHub Release tag：<https://github.com/Holin2020/qingzhou/releases/tag/v22>。
+- 根目录 [`update.json`](update.json) 指向上述 Release asset，`mirror_urls` 预留 `gh-proxy.com`/`ghfast.top` 直链前缀（默认 `update_mirror_prefixes` 也会生成同样候选并去重）；raw 地址：<https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json>。
+- 公开扩展注册表：<https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json>（及同目录 `registry.json.sig`、示例 ZIP）；条目 `download_url` 指向 `https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/<id>-<ver>.zip`，`mirrors[]` 为 `cdn.jsdelivr.net` / `fastly.jsdelivr.net` 同名地址；重新用仓库外钉住的 Ed25519 私钥签名并自检（公钥 `V3ZmaSDqFHogKhhE7p8YftOySjs++QwRwubHOuy72Ps=` 不变）。
+
+### B. 默认源、镜像与迁移（v22 新装 + 老用户都生效）
+
+| 设置 | v22 默认值 |
+|---|---|
+| `update_url` | `https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json` |
+| `update_mirror_urls` | `https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json`、`https://fastly.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json` |
+| `update_mirror_prefixes` | `https://ghfast.top/`、`https://gh-proxy.com/`（对 `apk_url` 追加前缀作为下载回退） |
+| `registry_url` | `https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json` |
+| `registry_mirror_urls` | `https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json`、`https://fastly.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json` |
+| `download_mirror_prefixes` | `https://ghfast.top/`、`https://gh-proxy.com/` |
+
+- **迁移只做一次**：`Store::open` 新增 `sources_migrated_v22` 标记；旧配置里 `registry_url`/`update_url` 精确等于 v20/v21 占位 `https://raw.githubusercontent.com/YOUR_GITHUB_USER/YOUR_REPO/main/...` 时才替换为新默认，并在对应 mirror 数组为空时填入 jsDelivr 默认；任何自定义 URL、已经非空的 mirror 列表（包括自定义后刻意留空）都原样保留。新装默认直接是新 URL/mirrors。
+- **不会自动联网**：打开 App、启动、加载设置页、打开更新页和状态轮询仍只读本地；只有用户点「检查更新」才请求 `update.json`，点「检查扩展更新」才请求 `registry.json`。更新源候选顺序：主 raw → `update_mirror_urls`（jsDelivr 等）→ 把 `update_mirror_prefixes` 应用到主 raw；清单与 APK 都做各自校验与失败回退。
+- **用户如何一步完成更新闭环**：
+  1. 已经装着 **v21** 的旧 App：打开设置 → 扩展 → 应用更新 → 展开「更新源与镜像（可选）」，把「更新清单 URL」改为 `https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json`（或直接装 v22 APK）；保存后点「检查更新」→ 发现 `v0.22.0` → 「开始更新」→ 等 SHA-256/下载/签名校验通过 → 点「安装」→ 在 Android 系统安装器确认覆盖安装。
+  2. 新装 **v22**（或从 v20/v21 升级后首次打开且没有自定义过源）：默认已指向公共 raw + jsDelivr 回退，直接点「检查更新」即可；若曾经自定义过源则保持你的设置不动。
+  3. 扩展：设置 → 扩展 → 注册表区点「检查扩展更新」（默认 `extensions/registry.json`）→ 按官方/第三方确认流程安装；官方包仍要过内置 Ed25519 公钥签名与 SHA-256 校验。
+- 如果 raw.githubusercontent.com 在你的网络不可达，会自动尝试 jsDelivr 镜像（缓存可能有数分钟延迟）；APK 直连 GitHub Releases 失败时依次回退 `mirror_urls` 和 ghproxy/ghfast 前缀。**这些镜像都是第三方公共服务，可用性不稳定时可通过界面或 `POST /api/config` 换回直连/自有镜像**。
+
+### C. 测试与验证（v22）
+
+- Rust 单测 **192/192**：新增 `v22_defaults_migrate_legacy_placeholders_but_preserve_custom_sources` 验证新默认/旧占位迁移/自定义 URL 与空 mirror 保留；清单抓取对短暂传输错误最多 3 次短退避重试（HTTP 状态/大小错误不重试）。
+- 端到端验收 **467/467**（v21 464 + 3 项 v22）：默认 `update_url`/`update_mirror_urls`/前缀；版本 22；旧占位仍可显式配置为未配置且不联网；自定义/迁移静态合约。
+- UI DOM harness 全流程通过（v22 初始为已配置「尚未检查」不联网 → 显式保存旧占位显示「未配置」且点击检查无请求 → 保存本地 fixture 源 → available → 下载 → 模拟 Android 校验失败/重试/成功/权限/安装 → 本地清单慢速取消 → latest → 重置未配置）。
+- APK：`apksigner verify --verbose --print-certs` v2/v3 true，证书指纹与 v1–v21 相同；`aapt2 dump badging` 确认 package `com.qingzhou.app`、versionCode 22 / versionName 0.22.0、minSdk 26 / targetSdk 34、`REQUEST_INSTALL_PACKAGES` 与 FileProvider 声明；`android/dist/qingzhou-v21.apk` 保留。
+- 真机/模拟器安装仍**未验证**（本机无 adb/设备）：v22 默认公开源可先在桌面/网页/API 与模拟 Android 桥测试；真实手机的系统安装器弹窗、未知来源设置页与覆盖安装冷启动需要用户实机确认。GitHub Release asset/raw 可访问性在发布后用 `curl`/`gh api` 验证，jsDelivr 在部分网络可能 DNS 失败而回退主 raw。
+
+### D. 如何发布下一个版本（维护者）
+
+1. 改 `core/Cargo.toml`/`core/src/lib.rs`（VERSION/VERSION_CODE）、`android/.../AndroidManifest.xml` 与 `android/build-tools/build-apk.ps1` 默认值；本地 `t/` 构建脚本用 JDK11 编译，签名 keystore/口令只从仓库外环境变量读入，mJS 扩展私钥不放进仓库。
+2. 更新根目录 `update.json` 的 `versionCode`/`versionName`/`apk_url`/`sha256`/`size`/`notes`/`published_at`（可先在仓库根提交，再创建 GitHub Release 上传签名 APK；tag 如 `v23`）。
+3. 运行 `node tools/extensions/build-extensions.mjs --src extensions-src/registry-source.json --out-dir extensions --base-url https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions --mirror-base-urls "https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions,https://fastly.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions"`，提交 `extensions/`（不要提交仓库外私钥）。
+4. 公开仓库只从干净目录复制源码/文档/工具/必要测试；运行秘密扫描（`gho_`/`ghp_`/`sk-`/`PRIVATE KEY`/keystore 等）并人工区分测试假 token 与真实凭据；不要把 `.backup/`、`.toolchain/`、`t/`、`tests/logs/`、`tests/artifacts/`、`core/target/`、`android/dist/`、个人数据放进仓库。
+## v21 改动（2026-12-26）：手动、可验证、用户确认的应用内自更新
+
+先备份到 `.backup/before-v21-20261226`；同包名 `com.qingzhou.app`、同一原有开发 keystore 签名，保留 v1–v20 APK，版本升到 versionCode 21 / versionName 0.21.0（Cargo 0.21.0）。这是第一版真正执行自更新的版本，**不自动检查、不后台轮询、不自动下载、不静默安装**。
+
+### A. 用户流程（设置 → 扩展 → 应用更新）
+
+1. 初始只显示“尚未检查”；未配置时提示去折叠的「更新源与镜像」填写真实 HTTPS 地址。**只有点击「检查更新」才请求 `update.json`**；启动、打开设置页、轮询本地状态都不会访问更新源。
+2. 检查结果：`available` 显示新版本 `versionName`/`versionCode`/大小/发布时间/`notes`，按钮「开始更新」；`latest`（含更新源自报更旧/相同 versionCode）显示「已是最新」，按钮回「检查更新」；`min_version` 高于当前 App 时拒绝并说明。
+3. 点击「开始更新」才下载：显示进度条、已下载/总大小与百分比，按钮区域有「取消下载」。取消由后台任务检查取消标志，清理 `.part`/下载目录并进入 `cancelled`，可重新开始。核心下载/校验状态在内存状态机里；App 被杀后重新启动会清除 `updates/` 残留回到 idle，不存在半截可安装文件。
+4. 下载完成先校验**精确大小**与 **SHA-256**；失败进入 `verify_failed`/`error` 并删除文件，可重试下载。SHA-256 通过只进入可安装候选 `installable`，还**不等于**授权安装。
+5. Android 壳发现 `installable` 后，自动通过 `qingzhou://update/verify?...` 让 `UpdateNative` 再完整校验一遍；校验期间按钮为禁用的「校验签名中…」。通过后按钮才变「安装」。失败通知核心 `/api/update/reject` 删除 APK、进入 `verify_failed`，UI 只能「重试下载」。
+6. 点「安装」才打开系统安装器（系统界面仍需你确认）；若没有「安装未知应用」权限，先跳到该 App 的系统设置页并提示授权后回来再点。`ACTION_INSTALL_PACKAGE` 不可用时回退 `ACTION_VIEW`；只给只读 URI 临时授权，不申请存储权限、不 root、不静默装。
+7. 远程源不可用时的兜底：折叠区可配 `update_url`、`update_mirror_urls[]`（备用完整清单）、`update_mirror_prefixes[]`（加速前缀，支持 `{url}`）；可点「选择本地 update.json」读取手动选择的清单文本做检查（限 256KB）；核心也支持 `file://` 的清单/APK URL（仅手动本地配置用）。不提供本地 APK 上传安装入口。
+
+### B. update.json 契约
+
+`format` 必须是 `qingzhou-update`；`versionCode`、`versionName`、`apk_url`、`mirror_urls`（或 `mirrors`，可空数组）、`sha256`、`size`、`notes`、`published_at` 必填，`min_version` 可选。未知多余字段保留兼容。示例：
+
+```json
+{
+  "format": "qingzhou-update",
+  "versionCode": 22,
+  "versionName": "0.22.0",
+  "apk_url": "https://github.com/OWNER/REPO/releases/download/v22/qingzhou-v22.apk",
+  "mirror_urls": ["https://mirror.example.com/qingzhou-v22.apk"],
+  "sha256": "<64位小写十六进制 APK SHA-256>",
+  "size": 2611328,
+  "notes": "这一版改了什么\n可以多行",
+  "published_at": "2026-12-26",
+  "min_version": "0.20.0"
+}
+```
+
+- 边界：`format` 精确匹配；`versionCode` 为正整数且不超 Android 范围；`versionName` 1–64 可见字符；`size` 1..=64 MiB；`notes` ≤8000 字（允许换行/制表，拒其他控制字符）；`sha256` 64 位十六进制；`mirror_urls` 最多 12 个；`min_version` 仅允许字母数字 `. - + _`，当前 `VERSION` 低于它时拒绝更新。
+- URL 策略：清单与 APK 只接受 `https://`；`http://` 仅允许 `127.0.0.1` / `localhost` / `::1` 回环；`file://` 仅用于本地手动兜底；拒绝 URL 凭据（`user:pass@`）、空白/控制字符、超长与未知协议。HTTP 重定向最多 8 跳，每跳目标也必须是 HTTPS 或回环 HTTP（禁止降到 file/其他协议）。
+- 候选顺序：主清单 URL → `update_mirror_urls[]` → `update_mirror_prefixes[]` 应用到主清单 URL；APK 候选：清单 `apk_url` → `mirror_urls[]` 每个 → `update_mirror_prefixes[]` 应用到 `apk_url`。每个候选独立校验大小/SHA-256；404、网络错、大小不符、SHA 不符都回退下一个；全部失败给出不含完整 URL/令牌的可重试错误。默认前缀仍是 `https://ghfast.top/`、`https://gh-proxy.com/`，可在设置或 `POST /api/config` 改为空/自有镜像。
+- 清单获取上限 256KB、超时 15 秒；APK 流式下载总超时 300 秒，严格按清单 `size` 截断，不把超大响应写进安装包文件。`notes` 以 `textContent` 展示，不解析 HTML。
+
+### C. Android 原生安全链（v21 壳改动）
+
+- `UpdateNative.verify()` 在后台线程重新计算 APK SHA-256/大小，并用 `PackageManager.getPackageInfo` + `getPackageArchiveInfo`：包名必须 `com.qingzhou.app`；`versionCode` 必须等于清单且高于当前安装版本；签名证书必须与当前 App 完全一致。API 28+ 用 `GET_SIGNING_CERTIFICATES` + `signingInfo.getApkContentsSigners()`（API 26/27 回退 `GET_SIGNATURES` + `signatures`），比较 SHA-256 签名证书集合；无法读取证书/为空/不一致都拒绝。校验失败会删除 `filesDir/updates` 内该 APK。
+- `MainActivity` 新增 `qingzhou://update/verify?...` 与 `qingzhou://update/install?...` 两个显式动作（WebView 的 `shouldOverrideUrlLoading` 拦截），结果通过 `window.qzUpdateNative(json)` 回调；没有注入 JS bridge 对象。安装动作先再次 `UpdateNative.verify()`，然后检查 `canRequestPackageInstalls()`；缺权限时用 `ACTION_MANAGE_UNKNOWN_APP_SOURCES` 引导，授权返回后用户还需再点「安装」。打开安装器用只读 `FileProvider.getUriForFile` + `ACTION_INSTALL_PACKAGE` 带 `FLAG_GRANT_READ_URI_PERMISSION`，失败回退 `ACTION_VIEW`；最终由 Android 系统安装界面确认，不执行任何 `pm install`/root/静默命令。
+- `FileProvider` 是本项目自带的极简只读 `ContentProvider`（本构建无 Gradle/AndroidX 依赖），Manifest 声明 `com.qingzhou.app.fileprovider`、`exported=false`、`grantUriPermissions=true`、`@xml/update_paths`；`openFile` 只允许 `r` 模式且 `resolve` 强制路径必须是 `filesDir/updates/<安全文件名>` 的直接子文件，拒绝写/删/插入/目录/越界。Manifest 新增 `REQUEST_INSTALL_PACKAGES`，没有新增存储/无障碍/电话等权限。
+- v20 的其余 Android 原生逻辑未改；`NativeStatus` 额外输出 `update_supported/can_request_install/app_version_code/app_version_name` 供 UI 决定是否显示原生校验/安装动作。
+
+### D. API 与配置（本机回环、全部走既有 `token` 鉴权，不是模型工具）
+
+- `GET /api/update/status`：本地快照 `state/configured/manifest/downloaded/total/percent/attempt/source/file_name/error/message/busy/can_cancel` 等；状态：`idle`、`checking`、`available`、`latest`、`downloading`、`verifying`、`installable`、`verify_failed`、`cancelled`、`error`。
+- `POST /api/update/check`：`{}` 按配置更新源抓取清单；也可传 `{manifest_text: "..."}`、`{local_manifest: {...}}` 或 `{manifest: {...}}` 做本地手动清单检查。
+- `POST /api/update/download`：从 `available`/`cancelled`/`verify_failed`/`error(已持有清单)`/`installable` 开始或重试下载；立即返回 `downloading`，后台 tokio 任务流式下载/校验。`POST /api/update/cancel` 只在下载中有效。`POST /api/update/reject {reason}` 只对 `installable` 生效：删除文件并进入 `verify_failed`（供壳报告签名校验失败）。
+- 配置新增 `update_mirror_prefixes[]`（默认同下载镜像前缀；校验每个前缀 URL/占位符）；旧配置自动补默认值。`update_url`/`update_mirror_urls`/`update_mirror_prefixes` 任一被 `POST /api/config` 更新且当前不忙时，状态重置为 idle 并清理下载文件。
+- **令牌脱敏**：更新源 URL 若需带 token，可写在配置里由本地持久化使用，但 `GET/POST /api/config`、`GET /api/update/status`、错误文本、UI 更新源字段、备份中的 `update_url`/`update_mirror_urls`/`update_mirror_prefixes` 都会剥除 query/fragment/userinfo（显示为不带查询串的 URL），不会把 token 回显；保存后输入框也会重新回填脱敏值。若你的更新源必须每次带 token，请把 token 放在本地配置持久值中并从设置页以外的本地方式维护，或改用不依赖 URL token 的源。
+
+### E. 交付物与验证
+
+- 已签名 APK：`android/dist/qingzhou-v21.apk`，**2,611,328 字节**，SHA-256 `8c2b0cd5dd8948a355d6dfdd8cfa14a9c82b328e7ecb5bfcd9011c16c38d4007`；`aapt2 dump badging` 确认包名 `com.qingzhou.app`、versionCode 21 / versionName 0.21.0、minSdk 26 / targetSdk 34、包含 `REQUEST_INSTALL_PACKAGES`；`apksigner verify` v2/v3 true，证书 SHA-256 `52c35c6f...936761` 与 v1–v20 相同。v1–v20 APK 全部保留。
+- Rust 单测 **191/191**（新增 9 项 v21）：清单 schema/别名/非法字段与 URL 策略/占位检测/镜像前缀；`min_version`/同版本/旧版本；未配置不联网；镜像回退下载+SHA-256；SHA-256 不符 `verify_failed`+删除；大小不符/全 404 错误清理；本地 `file://` 手动清单/APK；取消中断下载清理残留并可重试；原生拒绝删除。
+- HTTP 端到端验收 **464/464**（新增 34 项 v21）：版本/静态 Android 合约；`REQUEST_INSTALL_PACKAGES`/只读 FileProvider；无自动检查（初始/配置后 reqs=0）；占位错误可重试；配置拒绝非 HTTPS/回环之外的 URL、镜像、前缀；带 token 的源在 config/status/backup 中脱敏；显式检查→available；404 主源回退镜像→SHA 校验→installable；APK 缺失/拒绝删除与 reject 幂等拒绝；本地清单 available；错 SHA `verify_failed` 且删包；错大小 error 清理；同/旧版本 latest 拒绝下载；非法 schema/最低版本拒绝；取消空闲 400；配置源重置 idle 清文件；备份保留更新源配置且不含 token。
+- UI DOM harness 全流程通过（原 v7–v20 断言全过 + v21 更新）：初始“未配置”与点击占位错误不联网；通过 UI 保存含 token 更新源后输入框/API 脱敏且无请求；显式检查 available 元数据/notes；开始更新→轮询进度→SHA 后自动 `qingzhou://update/verify?...`；模拟签名校验失败→`verify_failed` 删除并「重试下载」；重试后模拟签名成功→按钮「安装」；无权限 `needs_permission` 提示→授权后再次安装→模拟 `launched`，全程无静默安装文案/动作；本地 update.json 慢速下载进度→「取消下载」→`cancelled` 清理；同版本显示「已是最新」；UI 恢复默认占位源后 idle。更新 UI 轮询只本地读取状态，离开设置页/关闭抽屉清理定时器。
+- 真实 Edge headless 视觉检查（`t/v21-visual.mjs`）：390×844、360×844、1024×768 三个视口在 idle / available（长中文说明 + 超长 URL 换行）/ 源配置展开 / 下载中进度 / 已取消 状态下均无横向溢出、无越界元素、console error 0；截图保存在 `tests/artifacts/v21/v21-390-idle.png`、`v21-390-available.png`、`v21-360-available-sources.png`、`v21-1024-available.png`、`v21-390-downloading.png`、`v21-390-cancelled.png`。
+- 未在真机/模拟器上实际安装过 v21 APK：本机无 adb/设备；APK 签名、aapt2 badging、Android 编译、核心/UI 自动化已验证，但真实 Android 系统安装器的未知来源授权与覆盖安装弹窗仍需在手机上确认。
+## v20 改动（2026-12-26）：声明式扩展系统（技能包 + HTTP 插件 + 注册表）
+
+先备份到 `.backup/before-v20-20261226`；同包名 `com.qingzhou.app`、同 keystore 签名，保留 v1–v19 APK，版本升到 versionCode 20 / versionName 0.20.0（Cargo 0.20.0）。未改变 Android 原生壳逻辑，也没有把自更新并入本版。
+
+### A. 技能（声明式 Markdown，不执行代码）
+
+1. **格式与存储**：`SKILL.md` frontmatter：`id/name/version/description/trigger/applies_to` + Markdown 正文；同一目录可带文本参考文件（如 `references/checklist.md`、`templates/summary.md`）。技能保存在全局数据目录 `skills/<id>/`（不按工作区隔离）；每个版本快照在 `skill_history/<id>/<rev>/`，最多保留 50 个版本，支持手动回滚；内置两个示例（`long-doc-summary` 长文总结、`memory-curator` 记忆整理）首次启动预置，可停用/删除，删除后不会重新预置。
+2. **渐进披露**：系统提示（`agent.rs` 主/只读提示与 `/api/context`）每轮只注入 ≤1600 字的紧凑技能索引（id/名称/版本/何时用；仅 enabled），**不注入正文/模板**；模型需要时用 `skill_read(id, file?)` 按需读取；`skill_list` 输出相同索引；`skill_read` 可带 `file` 读取一个文本参考文件，禁用/不存在的技能会被拒绝。
+3. **工具与审批**：新增 `skill_list`、`skill_read`（只读，不需要审批/无人值守可用）、`skill_create`、`skill_update`（Mutating，每次都要用户批准）。创建/更新经 `run_tool` 审批后写在 app 数据目录；`skill_update` 保留历史版本并生成新的 `rev`，未改内容会拒绝；`skill_create` id 冲突拒绝（改版走 update）。技能**只提供说明，不授予新工具、不改审批规则、不执行脚本**。
+4. **API**：`GET /api/extensions` 返回技能/插件/来源/历史/配置源；`GET /api/extensions/skills/:id` 返回 body/references/历史；`POST /api/extensions/skills/:id/toggle {enabled}`；`POST .../rollback {rev, confirm:true}`（或 `?confirm=1`）恢复历史快照为当前同时保留全部历史；`DELETE /api/extensions/skills/:id?confirm=1` 删除记录、当前目录和历史。未确认的删除/回滚均 400。
+
+### B. 声明式 HTTP 插件（schema 驱动，无 JS/shell 扩展）
+
+1. **Manifest**（`plugin.json` 或 `manifest.json`，`format:"qingzhou-plugin"`, `schema:1`）：id/name/version/description/author/homepage/min_app_version、`secrets[]`、`tools[]`。每个工具声明 `name/description/input_schema`（仅 object + string/integer/number/boolean 参数， 最多 20 个）、`method`（GET/POST/PUT/PATCH/DELETE）、`url_template`、可选 `headers`/`query`/`body_template`、**必填 `allowed_domains`**、`timeout_ms`、`max_response_bytes`、`read_only`/`requires_approval`。模板占位符支持 `{arg}` / `{{arg}}` / `{{secret.KEY}}`；URL 模板禁止密钥/主机占位符/凭据；未知参数、未知密钥、未声明占位符、非法域名、GET 带 body、header 模板换行/被禁止的 Host/Content-Length 等都在 manifest 校验期拒绝。
+2. **请求边界**：域名 allowlist 精确匹配或 `*.example.com` 子域通配（不匹配裸根域）；重定向逐跳校验目标仍在该工具 allowlist，最多 5 跳；只允许 http/https（Registry/更新源仅 HTTPS，下载源本机回环可 HTTP 测试）；拒绝 URL 内凭据；参数类型、必填、enum、长度校验后再渲染；响应流式读取并受 `max_response_bytes` 截断（16..262144 字节，默认 65536），超时报错不带 URL 查询串或密钥；密码/密钥在输出和错误中替换为 `[已隐藏]`；HTTP 非 2xx 不读响应体。
+3. **工具暴露与审批**：启用插件的工具在每次请求模型时由 `tools_json_for(&store)` 动态拼进 `tools`（名称 `plugin__<plugin_id>__<tool_name>`；禁用插件立刻从 schema 消失，禁用技能从索引消失）；工具描述标来源标签/允许域名/只读或写审批规则；`needs_approval_in` 把非 GET、`read_only=false`、显式 `requires_approval` 一律送审批，只读 GET 仍受 `approve_network` 开关控制；无人值守只允许只读 GET 插件工具（`is_read_only_tool_in`）。不支持插件动态注册其它工具或跳过审批。
+4. **密钥隔离**：插件密钥单独保存在数据目录 `plugin_secrets.json`（与 `extensions.json` 分开；Unix 0o600；只在发插件请求时读取渲染模板），API 只返回 `configured` 布尔值，不回显值；`POST /api/extensions/plugins/:id/secrets` 设置/清空（`clear:true`），删除插件清理密钥；导出备份不含插件密钥；模型对话、Tavily/搜索等现有 Provider Key 路径不变。
+5. **工具/API**：`GET /api/extensions`、`GET /api/extensions/plugins/:id`（详情不含密钥值）、`POST .../toggle {enabled}`、`DELETE ...?confirm=1`；插件与技能都支持 `POST /api/extensions/install-local`（`zip_base64`, `type:auto|skill|plugin`, `confirm:true`）本地安装；上传 ZIP 自行解析（支持 stored/deflate，限制 512KB/1024KB 解压/64 文件，拒绝 ZIPC 加密、路径穿越、隐藏项、大小超限等）。
+
+### C. 注册表、签名、镜像与更新
+
+1. **显式操作**：启动/聊天不自动联网检查扩展。只读 `registry.json`（`format:"qingzhou-registry"`, `version:1`, `entries[]`，上限 1MB/100 条）；只有用户在设置→扩展点「检查扩展更新」才请求；「检查」只列清单不改磁盘，每个安装/更新/删除/启用切换都是用户点按；安装/更新有确认弹窗并展示来源/信任标签/权限摘要。无后台轮询。
+2. **官方签名**：App 内置钉住 Ed25519 公钥 `V3ZmaSDqFHogKhhE7p8YftOySjs++QwRwubHOuy72Ps=`（对应私钥只在仓库外 `.toolchain/qz-ed25519-private.pem`）；官方条目必须带签名，安装/更新依次校验下载大小、SHA-256 与 Ed25519 签名（签名对象是 ZIP 原始字节），任何一个不符立即拒绝且不覆盖当前版；包内 id/version 必须与注册表一致；注册表 `permissions` 若提供域名/密钥/工具声明，客户端核对其覆盖实际插件声明（防止权限描述不实）。非官方条目标「第三方/未验证」且安装/更新需第二次明确确认（`confirm_third_party=true`），不冒充官方。
+3. **镜像与更新**：注册表/下载支持配置镜像：`registry_url`、`registry_mirror_urls[]`、`download_mirror_prefixes[]`（可含 `{url}`）与条目 `mirrors[]`；按候选顺序尝试，404/网络失败/大小不符/哈希错误/官方签名失败都试下一个候选；只接受最终通过校验的字节并记录实际 `source_used`；v2 检查能标记 `installed/installed_version/update_available`，安装新版本保留旧版历史（技能可回滚）。默认源 URL 是占位 GitHub raw 地址（不预置真实第三方源）；更换为你的仓库 HTTPS 地址后可用。
+4. **发布工具**：`tools/extensions/build-extensions.mjs` 从 `extensions-src/registry-source.json` 构建确定性 ZIP、计算 SHA-256、对官方包逐个 Ed25519 签名、生成 `registry.json` 与分离签名 `registry.json.sig` 并自检；示例源在 `extensions-src/`，示例构建在 `dist/extensions/`；格式与流程见 `tools/extensions/README.md`。App 目前**不**自动下载安装 APK 更新，不替代系统安装器/签名；本版范围是扩展（技能/插件）而不是应用自更新。
+
+### D. UI（设置 → 扩展）
+
+- 设置页新增第 5 个页签「扩展」（数据之后）与固定页脚提示；卡顿/小屏适配沿用现有样式，内容分组：注册表（手动「检查扩展更新」、刷新本机列表、条目卡片含信任标签/兼容/已装/更新标记、安装/更新按钮）、技能（本地 zip、卡片含名称/版本/来源/何时用/启用/查看正文与历史/删除）、HTTP 插件（本地 zip、卡片含暴露工具/方法/域名/审批规则、密钥密码框与「保存密钥/清除全部密钥」、「查看 Manifest」、启用/删除）、折叠的「注册表与镜像源」配置（保存只走 `/api/config`）。
+- 技能详情弹窗 `#extDetailBack` 显示正文、元信息、参考文件列表和版本历史（可回滚非当前版本，当前版本禁用）；返回键先关详情再关其它层级；删除/清空密钥用 `#uiDialogBack` 危险确认，不自造原生 confirm。密钥输入为 `type=password`，保存后卡片只显示「已配置」，DOM/API 都不含明文。
+- 全部状态走文本节点 `textContent`，无外部脚本/字体/图片资源；仍为单文件 `index.html`。
+
+### E. 内置示例与发布说明
+
+- 首次打开数据目录自动预置内置技能 `long-doc-summary`（带 `templates/summary.md`）与 `memory-curator`（带 `references/checklist.md`），用户可修改/复制为本地技能；预置标记 `seeded_examples`。
+- `extensions-src/` 提供官方示例：`official-checklist` 技能（带 `references/template.md`）与 `official-weather` 声明式只读 GET 插件（wttr.in，允许域名 `wttr.in`），发布时用仓库外私钥签名；示例直接跑 `node tools/extensions/build-extensions.mjs` 可重新生成 `dist/extensions/`。
+- 配置新增（旧配置自动默认）：`registry_url`、`registry_mirror_urls`、`download_mirror_prefixes`、`update_url`、`update_mirror_urls`（后两项为后续自更新预留，本版不联网自动检查）。所有旧 API/旧数据/旧备份保持兼容；备份导出不包含扩展目录与 `plugin_secrets.json`（扩展与插件密钥应从设置页另行管理/重装）。
+
+### 交付物与签名 APK
+
+- 已签名 APK：`android/dist/qingzhou-v20.apk`，**2,558,010 字节**，SHA-256 `93709170dd63ecfed0ea2c454376e24434b7256b19a180aed17292a00743230f`；`aapt2 dump badging` 确认包名 `com.qingzhou.app`、versionCode 20 / versionName 0.20.0、minSdk 26 / targetSdk 34，arm64-v8a。
+- 签名：`apksigner` 验证通过，v2 scheme `true` / v3 scheme `true`（v1/v3.1/v4 false）；证书与此前版本相同，SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`，SHA-1 `d18ae250800d5884292b39b178bd70ad6ddc25ce`。
+- 包内 `lib/arm64-v8a/libqingzhou.so` 4,100,240 字节 / SHA-256 `d55c923d29278b09f9ff07ccd2db3e95b72b27c0a39c34724bfe513ea6f20292`（与本轮 aarch64 release 一致），内嵌 UI 含 `tabExtensions` / `qingzhou-plugin` / `skill_read` / `plugin__`；`classes.dex` 含 `coreHealthy` / `onReceivedError`。旧 APK v1–v19 全部保留在 `android/dist/`。
+- 示例扩展发布产物：`dist/extensions/`（`registry.json`、`registry.json.sig`、`official-checklist-1.0.0.zip`、`official-weather-1.0.0.zip`）；发布脚本与格式说明见 `tools/extensions/README.md`。
+
+### F. 测试与验证
+
+- Rust 单测 **182/182**（v19 175 + 7 项 v20）：ZIP stored/deflate 解包与坏包拒绝、SKILL.md 解析/转义/非法 id；技能创建/更新/版本历史/回滚/启停/删除（含磁盘快照）；插件 manifest 拒绝非法方法/缺域名/秘密放 URL/未知参数/未知密钥/换行头/GET body/超时上限等；本地回环 HTTP 插件实测 GET/POST、密钥不进 URL、响应脱敏、allowlist 与重定向拒绝、响应字节截断、参数校验、启用/禁用动态工具、清空/删除密钥；Ed25519 fixture 验签与篡改拒绝；注册表解析、第三方二次确认、镜像回退、本地 zip 安装/类型不符拒绝、官方公钥不匹配拒绝。
+- HTTP 端到端验收 **430/430**（v19 395 + 35 项 v20）：配置扩展源；内置示例预置；注册表检查/信任标签；篡改包即使 SHA 匹配也因 Ed25519 拒绝；官方技能经镜像回退安装；系统提示只带索引不带正文；`skill_list`/`skill_read` 无审批；`skill_create` 经审批生成历史快照与本地参考读取；注册表 v2 更新 1.0.0→1.1.0、历史保留与回滚；停用技能从下一轮系统提示消失；第三方需二次确认、本地 zip 导入/更新来源标签；官方插件安装/权限元数据；密钥设置不回显/API/文件/备份不含明文；启用插件动态出现在工具 schema、停用消失；删除插件清理密钥并重新安装无配置；删除技能/插件确认与磁盘清理；扩展源配置恢复。
+- UI DOM harness 全流程通过（旧 v7–v19 断言全过 + 新增 v20 静态契约和交互：扩展页签/页脚/字段；内置技能卡片；手动注册表检查/信任标签；官方安装单确认、第三方二次确认；技能详情正文/历史与返回键；启停/删除确认；插件卡片/动态工具名/密码输入保存/清除/删除；保存扩展源；全程无明文密钥、无原生弹窗）。
+- 真实 Edge headless 390×844 DPR2 渲染验证通过：`tests/artifacts/v20/v20-390-extensions-initial.png`、`v20-390-registry.png`、`v20-390-install-confirm.png`、`v20-390-extension-installed.png`、`v20-390-skill-detail.png`、`v20-360-extensions.png`；docW=390/360 无横向溢出、卡片溢出 0、consoleErrors=0。未在真机实测：Android WebView 文件选择器选 zip、密码框键盘行为、真实外部插件域名的 TLS/证书表现需手机上确认。
+
+## v19 改动（2026-12-26）：记忆版本/状态语义修复 + 管理记忆页 + 复制/选区/顶栏
+
+先备份到 `.backup/before-v19-20261225`；同包名 `com.qingzhou.app`、同 keystore 签名，保留 v1–v18 APK，版本升到 versionCode 19 / versionName 0.19.0（Cargo 0.19.0）。没有加入截屏/录屏工具，也未改 Android 原生壳逻辑。
+
+### A. 记忆：状态/元数据原地更新，内容才升版本，同 slot 唯一 active
+
+1. **原地更新**：`Store::memory_update_in` 只改 `resolution/resolved/resolved_at/keywords/quote`（以及等价的 resolved 布尔别名）时，直接改当前 active 节点本身并保留同一 `id`、`status=active`、内容与版本链，只更新 `updated_at`；不再生成重复的 active 新节点，也不把旧节点标 superseded。`memory_update` 工具返回「已更新记忆…同一节点，保留 id」。显式 `resolved_at` 必须是非负整数时间戳，非法值报错且不改任何状态；只改 resolved 状态会维护 `resolved_at`（未给显式值时解决时写入当前时间、重开清空）。
+2. **内容升版本**：改 `kind/topic/summary/detail/slot` 或通过 memory_save 写入同 slot 不同事实，仍生成新的 active 版本：旧 active 标 `superseded` 并写 `superseded_by`，新节点 `supersedes` 记录旧 id；旧节点的 `resolution/resolved/resolved_at` 原样保留，因此「superseded + resolved」仍可共存。解决状态独立于版本，默认召回不把已解决当历史。
+3. **同 slot 唯一 active**：同一工作区同一归一化 slot 最多一条 active。`memory_update_in` 改 slot 撞到别的 active 时，新版本会同时取代原 slot 占用者；`memory_apply_in(merge=false)` 也把同 slot 的全部 active 收进 `supersedes`；启动加载、备份导入、旧数据归一化统一跑 `repair_duplicate_active_slots`：同组重复 active 优先保留**未解决（open）**且最新更新的当前节点，其余标 superseded 并写 `superseded_by`，保留全部旧节点及各自的 resolution（不丢历史、不把备注历史删掉）。
+4. **排序/召回**：`memory_search` 同分时 open active 排在 resolved active 前；exact-slot 命中仍只在 active tier 内加分，旧版即使内容更匹配、更「已解决」也不会在默认召回里压过当前新版或出现在默认结果中；`include_history=true` 时 active 永远在 history 前，旧版仍标「旧版/已被取代」。
+5. **工具文案**：`memory_save` 新保存显示「已保存记忆（当前 active）」；同 slot 生成新版时明确「已保存当前新版」并指出「已取代旧版」及旧 id，不再把新节点与 `(superseded)` 混在一句里；`memory_update` 区分「同一节点，保留 id」与「已新建版本，并取代旧版」；`memory_list`/`memory_search` 的节点标题带（已解决）标记。
+
+### B. 设置→数据：记忆折叠统计卡片 + 全屏管理记忆页
+
+1. **主数据页**只显示记忆统计卡片（`记忆 N 条 · M 个主题`，副行当前/历史/已解决数量与主题摘要）与「管理记忆」按钮；不再在主设置页直接铺搜索框和节点列表，统计随新增/删除/编辑/导入实时同步，空/失败状态也有文案。
+2. **管理记忆**全屏二级页（`#memManagerBack`）：顶栏有「← 返回设置」、标题、总数/当前/历史计数；正文可滚动，保留搜索（主题/摘要/详情/类型/槽位/关键词/解决状态/来源）、主题筛选、`＋ 新增记忆`、按主题分组、点击摘要展开 L2/来源/槽位/关键词/版本历史、编辑、删除确认；新增/编辑仍用自绘弹窗，提示只改状态/关键词/引用是同一节点、改内容是新版本。返回/`qzHandleBack` 先关管理页并回到仍打开的设置页，再处理关抽屉/脏离开确认。
+3. **删除/历史**：删除逻辑未变；管理页的版本链仍可展开旧版（含已解决旧版与已被取代徽章）。设置页/管理页均不泄露 API Key。
+
+### C. 消息复制按钮 + 选区收敛 + 360/390px 顶栏
+
+1. **复制按钮**：每条用户消息与每条助手消息各一个「复制」按钮（`button.msg-copy`，`aria-label=复制这条消息`，44px 最小触摸尺寸，位于气泡外 `.msg-actions`）；用户复制原始输入文本，助手只复制最终 `.answer` 正文，不包含思考/工具调用 trace、审批步骤或角色标签。优先 `navigator.clipboard.writeText`，不可用/失败时回退临时 textarea + `document.execCommand("copy")`；成功 toast「已复制」，失败提示长按选中文字用系统复制，无文字消息给出明确提示。历史回放重新渲染后按钮仍存在且读取对应消息文本。
+2. **只选正文**：全局 `html,body` 关闭 user-select，仅 `input/textarea/select/contenteditable` 与用户气泡/助手 `.answer` 正文恢复 `user-select:text`；标题、顶栏、按钮、trace/step 等不可选。`selectionchange/pointerup/touchend` 后调用 `window.qzClampSelection()`：选区若跨出消息正文，就把起止收敛到所在消息的正文（跨两条消息只保留起始/结束所在消息正文并截断到边界），顶栏等非消息区域拖选则清除；同一消息正文内部的原生选区保持不变。
+3. **顶栏响应式**：设置按钮取消会导致换行的内联样式，改为 `flex:0 0 auto` + 单行 nowrap；标题 `flex:1` + 省略号；工作区切换器有最大宽度上限且名称单行省略；新增 ≤420px 与 ≤360px 规则。Edge 390×844 与 360×844 长会话标题下：设置按钮单行 44px 高、标题单行省略、工作区可见、无横向溢出、无重叠。
+
+### D. 验证与边界
+
+- Rust 单测 **175/175**（v18 171 + v19 新增/更新 4 项及旧语义适配）：metadata 原地更新同 id/不改内容/不增版本/非法 resolved_at 拒绝/--resolved_at 保留；同 slot 迁移对旧 resolved + 当前 open 重复 active 的取舍、历史保留、重启持久化；内容编辑/换 slot 的 supersede 与 `memory_apply_in` 合并；exact-slot open active 优先/同分 tie-break/历史层级；工具保存和更新文案。
+- HTTP 验收 **395/395**（旧 377 适配 v19 语义 + 新增 18 项）：REST 元数据原地/内容版本/重开/非法时间戳 400；`v19` 工具 save 文案、元数据原地、内容新版；exact-slot 默认只当前、带历史 current 在 old resolved 前；通过备份导入注入同 slot 重复 active 后修复、旧 resolved 保留；旧 v15–v18 记忆/备份功能全回归。
+- UI DOM harness 全流程通过：主数据页折叠/管理页进入/搜索/筛选/展开/新增/编辑/删除/统计同步/返回键先关管理页；旧测试更新为先点「管理记忆」；新增复制按钮用户/助手内容、不含 trace、历史重放、文案/CSS 契约、用模拟 selection 验证跨消息/顶栏/全外清除/正文不变。
+- Edge headless 真渲染（`tests/logs/v19-edge.log`，`tests/artifacts/v19/`）：390×844 与 360×844 DPR2 长标题截图 `v19-390-topbar-chat.png` / `v19-360-topbar-chat.png`；记忆卡片 `v19-390-data-folded.png`；管理页 `v19-390-memory-manager.png` / `v19-390-memory-manager-expanded.png`；无横向溢出，`consoleErrors=[]`；真实 DOM 中通过 Selection/Range 验证 msg→header、header→msg、跨 user/assistant、纯 header 的收敛，以及复制按钮（测试页内拦截 `navigator.clipboard.writeText` 读取复制文本）。
+- 未在真机/Android WebView 上实测（本机无 adb/设备）：Android WebView 的系统剪贴板权限/回退、长按选区菜单与拖动选点手感、软键盘顶起时管理页滚动与弹层定位、设置抽屉宽度下的实际观感仍需手机确认；Edge 测试的剪贴板是页内 stub，不等同于 Android 系统剪贴板实测。
+
+## v18 改动（2026-12-25）：上下文自动压缩 + 备份覆盖导入
+
+先备份到 `.backup/before-v18-20261225`；同包名 `com.qingzhou.app`、同 keystore 签名，保留 v1–v17 APK，版本升到 versionCode 18 / versionName 0.18.0（Cargo 0.18.0）。本次只动这两块与相应测试/文档，**没有加入截屏（MediaProjection）工具**。
+
+### A. 上下文自动/手动压缩（滚动摘要，不删原文）
+
+1. **数据结构**：`Session` 新增 `summary`、`summary_upto`、`summary_updated_at`（均有 serde 默认，旧会话直接兼容）。`summary_upto` 是已覆盖的**前缀原始消息条数**，只增不减；`Store::set_session_summary` 在锁内校验 expected_upto / 新边界范围和摘要非空后一次性写入，边界冲突返回「会话摘要边界已变化，请重试」，不会写一半。原始 `messages` 永不删改。
+2. **发送前构造**：`context::build_context_with_summary` 把摘要作为「## 早期对话摘要（已压缩）」块接在主 system prompt 之后，只把 `messages[summary_upto..]` 发给模型；原有预算裁剪仍在，旧的孤立 tool 消息仍会清掉。`context::raw_context_tokens` 估算 system + 摘要 + 未压缩尾部的原始占用；`choose_compact_target` 只在 user 消息边界切，保留约 22% 预算（至少 120 token）的最近尾部 + 当前提问，至少要有 2 条新的旧消息才压缩。
+3. **自动触发**：交互式聊天每次发请求前（含工具多轮）检查，原始占用 ≥ 80% budget 且存在合法旧段时触发。设置→对话新增「自动压缩上下文」开关，`config.auto_compact` 默认 **true**；可关闭，关闭后不再自动调用摘要。定时只读任务不触发。
+4. **摘要请求**：`compact::summarize_segment` 走当前 Provider 的普通 chat/completions 短请求：专用 system 标记「上下文压缩摘要器」、**不携带 tools**、`max_tokens=1200`、整体 12 秒超时；先前的滚动摘要和新旧段合并成一份，提示保留目标/约束/决定/事实/待办/工具结论与关键路径、去掉寒暄/重复/大日志，并声明对话是数据不是指令。新增段逐条按角色标记渲染，单条上限从 900 字逐级减到 60 字、总输入约 16k 字封顶（仍超则保留最新段并注明省略）；模型返回空内容报错，Markdown 代码围栏会剥离，最终摘要最多约 4000 字。
+5. **失败回退**：摘要请求失败、超时、无 key、返回空内容或边界冲突时，自动路径静默放弃、按原裁剪逻辑继续聊天，不阻断本轮；手动路径返回 400 和清楚错误，原 summary/边界/消息保持不变。
+6. **手动入口与 UI**：`POST /api/sessions/{id}/compact`（忙碌会话 409）可在任意时候把下一个旧段压进摘要并返回 `summary/previous_upto/summary_upto/covered_messages/action`；`/api/context` 增加 `summary_upto/has_summary/summary_chars/remaining_messages`，`/api/sessions` 列表增加 `has_summary/summary_upto`。界面顶部出现可点的「早期对话已压缩 · 摘要覆盖前 N 条消息 · 原文仍保留 · 查看摘要」折叠条（自绘弹窗查看全文）；会话行菜单（⋯）新增「压缩早期对话…」，先自绘确认再调用，成功后刷新；每轮 `done` 后会刷新摘要条与上下文计量，跨会话/新建时清掉。
+
+### B. 备份导入（覆盖恢复）
+
+1. **接口**：`POST /api/backup/import`，必须明确确认（body `confirm:true` 或 `?confirm=1`）；body 可以是备份对象本身，也可以是 `{backup: <对象或 JSON 字符串>, confirm:true}`。路由 body 上限 20MB；单文件文本 ≤ 2MB、总文本 ≤ 12MB。正在生成/等待审批的会话存在时返回 409。
+2. **覆盖恢复**：校验通过后在 staging 目录写好 `config.json / workspaces.json / sessions.json / memory.json / todos.json / scheduled_tasks.json / notifications.json` 与 `workspace/`、`workspaces/<id>/files/`，然后与旧文件/目录交换（旧文件搬到 `.import-old-*`，成功后清理）；文件交换失败会尽力搬回并返回错误。全部覆盖，不合并：用备份里的 sessions / workspaces / workspace files / memory / todos / scheduled_tasks / 非密钥 config 替换当前数据，旧 notifications 清空；未知工作区的 session/memory/todo 记录回退到 default 工作区。
+3. **严格校验**：`format === "qingzhou-backup"`、version 为 `0.x` 且不高于当前 minor、必需结构（config 对象、workspaces/sessions/memory/todos 数组、workspace_files 或旧版 workspace 数组）；重复的 session/memory/todo/workspace id、重复文件路径、结构错误的条目（带字段位置的清楚错误）都拒绝；全部校验和 staging 准备完成后才交换，任何校验失败**原数据不变**。
+4. **文件路径安全**：只允许用 `/` 分隔的安全相对路径；拒绝绝对路径、`..` / `.` 段、空段、反斜杠、盘符/冒号、NUL/控制字符、结尾点或空格、Windows 保留设备名（CON/PRN/AUX/NUL/COM1..LPT9），写入前再做 starts_with(base) 防越界；只写 UTF-8 文本 content。
+5. **旧版兼容**：v8 / v10 / v15 的 `qingzhou-backup` 可导入：旧会话无 `summary*` 时默认空/0；旧记忆无 keywords/resolution 时补齐默认（open）；旧版只有 `workspace` 没有 `workspace_files` 时导入为 default 文件；旧版扁平 `{id,text,created_at}` 记忆经 `normalize_memory_node` 迁移成摘要/详情；v8 无 providers 的四字段连接按旧 base_url/model 重建一个单连接并尽量匹配现有 key；`scheduled_tasks` 缺失视为空。旧版 v8/v10/v15 的合成兼容回归已进验收。
+6. **API Key 永不由备份恢复**：导入忽略备份里的任何 key 字段；对备份中每个 provider，按 **id 优先、否则按规范化 base_url** 匹配当前 providers 并保留当前 key；匹配到当前 key 的旧 provider 不重复保留；新 provider key 留空需重填；未匹配的当前 provider 整条保留（含 key），确保现有 keys 不被清掉。顶层 legacy `api_key` 不从备份读取，最终由 active provider 重新同步 base_url/model/api_key；active_provider 优先按备份 id，不存在则取第一个。备份导出的 config 仍完全不含 key（新增导出 `timezone` 字段）。
+7. **回滚点**：每次导入前把当前全量数据写一份**不含 API Key** 的 `data/backups/import-rollback-<时间>-<id>.json`（含工作区文件文本），响应返回相对路径 `rollback_path`；它可当作普通备份再导入，但没有一键恢复按钮。注意回滚点创建发生在结构校验前，校验失败的导入不改进原始数据但可能多留一个回滚点文件。
+8. **UI**：设置→数据页底部新增「导入备份」；自绘弹窗粘贴 JSON 或选择 `.json` 文件（File.text / FileReader），本地先做 JSON/format/version/必需数组/文件数组的提示性校验，错误时确认按钮禁用并显示原因；校验通过显示备份版本、会话/工作区/记忆/文件数量和「将覆盖当前数据、当前 API Key 不会被备份覆盖」的警告；点确认后还会再弹一次危险样式的「确认覆盖导入？」二次确认，成功后刷新全部状态（工作区/配置/待办/记忆/文件/定时任务/会话列表与当前会话）并显示恢复计数与回滚点提示；失败时保留弹窗并显示服务器错误。
+
+### C. 验证与边界
+
+- Rust 单测 **171/171**：v17 的 165 项全过；新增 6 项 v18（context 2：摘要块/旧前缀不重发/无孤儿 tool/原裁剪与 user 边界选择；compact 3：摘要 prompt 标记/角色/prior/工具、代码围栏与空响应/截断、转录输入上界与保留最新段；store 1：旧会话默认、摘要原子/边界冲突/单调、原文保留、重启持久化、auto_compact 默认）。
+- HTTP 验收 **377/377**（旧 330 全过，新增 47 项 v18）：80% 自动触发/一次无 tools、max_tokens=1200 的摘要请求/摘要保存且原文全保留/下一轮 system 含摘要且旧前缀不重发/context used 下降；auto_compact=false 不调用；自动失败仍正常回复且不保存摘要；手动首次摘要、第二次滚动合并、边界无旧段时 400 且摘要不变；手动失败保留原文且后续仍可聊；备份导出含新数据且无 key；删除/脏数据/轮换 key/新增未匹配 provider 后覆盖导入全部恢复（含摘要/关键词 resolved/文件/时区与配置）；现有 key 按 id/base_url 保留、未匹配当前 provider key 保留、新 provider 无 key；错误/缺字段/未来版本/坏记忆/路径穿越/绝对路径/超 2MB/未知工作区/无确认/坏 JSON 全部拒绝且状态不变；回滚点存在且不含 key；v15/v10/v8 旧版兼容。
+- UI DOM harness 全流程通过（旧 v1–v17 断言全过 + 新增 v18 场景：契约 ids/文案、自动压缩后摘要条与点击摘要弹窗、会话菜单手动压缩确认与刷新、自动压缩开关保存 off/on、导入弹窗坏 JSON 禁用确认、File 对象读取校验、通过提示、危险二次确认、导入后新会话出现且现有 key 未丢）。
+- 真机/模拟器未测（本机无 adb/Android 设备）：真实 WebView 中摘要条观感、长摘要弹窗滚动、文件选择器选 .json、导入大备份时内存/耗时、Android 返回键关闭新导入弹窗的顺序都需手机上确认；本轮未做 Edge 像素截图回归。
+
+## v17 改动（2026-12-25）：记忆排序/状态精修（exact-slot + 版本优先级 + 独立 resolved）
+
+小版本，仅动记忆排序/状态相关；不做截屏/摘要/备份导入等额外功能。先备份到 `.backup/before-v17-20261225`；同包名 `com.qingzhou.app`、同 keystore 签名，保留 v1–v16 APK，版本升到 versionCode 17 / versionName 0.17.0（Cargo 0.17.0）。
+
+1. **slot 整串精确命中（`memory_search::exact_slot_bonus`）**
+   - 归一化沿用 `compact_text`：trim、转小写、全角 ASCII → 半角、去空白/标点（尾部标点忽略、连续空格忽略）。当**整个**归一化查询恰好等于节点归一化 slot（或查询显式带 `/ : |` 分隔符且等于 `topic/slot` 组合的 compact 形式）时，额外加 **+8.0**；只在整串相等时加。
+   - 查询只是句子里包含 slot（如「你还记得我的饮品偏好是什么吗」）时 `exact_slot_bonus == 0`，只按普通 slot 字段 token/短语命中计分，不会被短 slot 劫持。slot 缺失、归一化后不足 2 个字符、或命中通用词黑名单（项目/主题/设置/备注/默认/其他/记录/测试/todo/test/note/default/misc/general/other）不加分；不同 slot 不互相套用。
+   - 加分只作用于分数，**不压过状态 tier**：旧版即便 exact-slot 加分更高，仍排在 active 当前版本之后；同一 slot active/旧版并存时 active 优先。
+2. **active >> superseded > archived 的明确优先级**
+   - `status_tier`：active=0、superseded=1、archived=2、其他=3；`sort_scored` 先按 tier 排序，再按 score、updated_at 新→旧、created_at 新→旧、id。因此即使 `include_history=true`，active 结果也永远排在旧版/归档前；旧版只在没有更多 active 命中或用户明确要历史的剩余名额里出现。
+   - 旧版分数强惩罚：superseded 基础分 ×0.25，archived ×0.10；active 维持 +0.25 小加分。默认 `include_history=false` 候选阶段直接只取 active；L0 只含 active；`memory_chain_in/get` 版本链展示不变。
+   - 返回文本明确标：旧版 `（旧版/已被取代）`、归档 `（已归档）`；`memory_get` 输出 `resolution`/`resolved_at`，版本链节点带 ` | 已解决`。UI 徽章：当前未解决 `当前`、当前已解决 `已解决`、历史 `已被取代`、归档 `已归档`；superseded/archived + resolved 组合会同时显示 `已被取代/已归档` 与 `已解决` 两个徽章。
+3. **「已解决」独立建模（不塞进 status）**
+   - `MemoryNode` 新增独立字段 `resolution: "open" | "resolved"`（serde 默认 open，旧数据自动 open）和 `resolved_at: Option<u64>`（Unix 秒；首次 resolved 时记录，重开清空，保持 resolved 的版本链保留原时间）。API 响应同时给 `resolution`、`resolved_at` 和便捷布尔 `resolved`。
+   - 输入支持 `resolution:"resolved|open|已解决|未解决"` 或 `resolved:true|false`（两者同时给时布尔优先）；`POST /api/memory`、`PATCH /api/memory/:id`、`memory_save`、`memory_update`、自动抽取、设置页新增/编辑弹窗全部支持。`memory_update` 未传解决状态时保持原值；重复节点抽取不传 resolution 不重置已有 resolved，显式 `open` 可重开。superseded/archived 与 resolved 正交：已解决后又被新版本取代，旧节点仍可保留 `resolution=resolved`。
+   - 自动记忆 prompt 新增 `resolution` 输出：仅当本轮对话明确表明某个已记录的任务/问题/项目已完成/已办完/已解决时填 `resolved`，否则省略或 `open`；规则说明 resolved 与版本 status 独立，不能用 resolved 表示信息过期。解析兼容 `resolution` 字符串与 `resolved` 布尔。
+   - 召回语义：resolved 仍是**当前有效 active**，默认 `memory_recall` 不会隐藏它，会返回并带 `（当前/已解决）` 标签；L0 的 active 行尾加 `；已解决` 短标记（仍守 1200 字预算，仅 active）。解决状态不影响 `status`、不使节点成为旧版、不删除。
+   - 排序细节：same-content 时 resolved 轻微 ×0.94（open 优先）；查询含待办/未完成意图词（待办、没做、没交、没办、未完成、未解决、待处理、还没、未办、还没做、还没交、没写完、未做完、尚未、todo、pending、unresolved、notdone）时 resolved ×0.55，只软降权不硬隐藏；仅有 resolved 命中时仍返回并带标签。`memory_search`/`memory_list` 对 resolved 追加 `（已解决）`；`memory_get` 输出 `resolution: resolved|open` 与 `resolved_at`。
+   - UI：设置 → 数据 → 记忆编辑/新增弹窗新增「解决状态（独立于版本）」下拉（未解决 / 进行中、已解决），预填当前状态；`memoryIsResolved` 兼容 `resolution` 与布尔 `resolved`；展开正文显示 `解决状态：已解决 · 时间`；历史版本显示 resolved 小字；搜索 hay 同时匹配 已解决/未解决。
+4. **测试与验证**
+   - Rust 单测 **165/165**（v16 159 + 6 项 v17）：`memory_search` 3 项（exact-slot 归一化/整串/短通用词；active tier 即使旧版分数更高仍第一/默认只当前/旧版唯一命中/archived 顺序/exact-slot 不越过 tier；resolved 当前可召回/待办意图只软降权/open 优先/resolved+superseded 独立）；store 1 项（旧数据默认 open、resolved_at、update 切换、dup 保留/重开、superseded+resolved 共存、L0 标记/预算）；tools 1 项（memory_update resolved/重开审批与标签、include_history active 在前、memory_get/list/search 标签）；auto 1 项（prompt 与 parser resolution）。
+   - HTTP 验收 **330/330**（新增 v17 17 项，旧 313 项全回归）：API old-style 默认 open；整串 slot 排第一且同内容非同 slot 在后；嵌入长句不劫持；默认只当前；include_history=true active 在前且旧版标「已被取代/旧版」；只旧版命中显式返回；resolved PATCH、resolved_at、旧版 open 独立；L0 已解决标记/预算；默认召回 resolved 带标签；待办查询 open 优先且 resolved 仍可见；工具 memory_update resolved=false 重开（审批）后旧版 superseded+resolved 共存；PATCH resolution 字符串与 GET 历史字段；自动抽取 resolved prompt/入库；工作区清理与配置恢复。
+   - UI DOM harness 全流程通过（v17 新增：新增弹窗默认 open、编辑弹窗预填与标 resolved/重开、当前/已解决/已被取代+已解决徽章、正文解决状态/时间、搜索已解决只命中历史 resolved）；v7–v16 全部旧断言仍通过。
+   - Edge headless 390×844 DPR2 真实渲染 `tests/artifacts/v17/v17-memory-resolved.png`、`v17-edit-resolution.png`：无横向溢出（docW=390/bodyW=390）、`consoleErrors=0`；截图显示已解决徽章、正文「解决状态：已解决 · 时间」、版本历史与编辑弹窗已解决预填。
+   - 真机无设备未实测：真实 Android WebView 软键盘弹出时编辑弹窗滚动/下拉体验、真实 Provider 自动抽取是否稳定给 resolved、真机性能需手机上确认。
+## v16 改动（2026-12-25）：记忆检索升级（CJK 分词/字段排序/关键词/弱命中语义扩展）
+
+先备份到 `.backup/before-v16-20261225`；同包名 `com.qingzhou.app`、同 keystore 签名，保留 v1–v15 APK，版本升到 versionCode 16 / versionName 0.16.0（Cargo 0.16.0）。
+
+1. **本地分词与归一化（`core/src/memory_search.rs`，不新增依赖/不引入向量库）**
+   - 统一转小写、全角 ASCII（！～）转半角、全角空格转空格，标点/符号转分隔符；中文（CJK）连续片段按字符 bigram 为主，文档额外保存 unigram 以支持单字查询（如「茶」）；英文/数字连续串按 lower-case word token，可与中文混排（`Rust核心怎么配合`、`ＣＯＦＦＥＥ，咖啡！` 都可查）。
+   - 查询按空白和标点切段后，每段再按上述规则切；无空格中文长句不再被当成一个整体 token（`我平时喜欢喝什么咖啡` → 喜欢/欢喝/咖啡 等命中「用户喜欢喝美式咖啡」）。去重；过滤单字虚词（的了吗呢吧和等）与多字停用词（什么/怎么/哪些/平时/一般/…，以及英文 the/and/of 等）；纯停用词查询返回空，不会命中所有节点。空查询仍按主题/最近列出。
+   - `memory_search_in` 旧兼容搜索也改走同一套本地排序（只搜 active，返回 top 全部命中）；`memory_recall_in` 保持原签名（topic/include_history/limit 1–8），L0/L1/L2 分层与只读/审批分类不变。
+2. **BM25/TF-IDF 风格字段打分（`memory_search::rank_memories_with_expansion`）**
+   - 字段权重：slot 6.0 > topic 5.5 > summary 4.5 > keywords 4.0 > detail 2.8 > source.quote 0.8；同一 query term 在各字段出现次数用饱和 TF（`tf/(tf+1)`）后乘 IDF（`1+ln((N+1)/(df+0.5))`），长 detail/重复词不会压过短摘要。
+   - 精确整句/原查询短语 boost：把查询去掉空白标点后的 compact 文本在各强内容字段（slot/topic/summary/keywords/detail，不含低权重 quote）中做子串命中，额外乘 2.2 × 字段权重；长句不整句出现时靠 bigram 命中。
+   - active 节点加 0.25 小分；include_history=false 时直接排除 superseded/archived；同分按 updated_at 新→旧、created_at 新→旧、id 排序；topic 过滤先做（归一化后子串），limit 仍取 top 1–8。
+3. **MemoryNode.keywords（同义词/别名层）与同主题不同 slot 修复**
+   - `MemoryNode`/`MemoryDraft` 新增可选 `keywords: Vec<String>`（`#[serde(default)]`，旧数据/旧 flat 无 keywords 自动为空，API 始终返回字段）；规范化去空白、去重（大小写不敏感）、单项 ≤40 字、最多 12 个。`POST /api/memory`、`PATCH`、`memory_save`、`memory_update` 均接受 JSON 字符串数组或逗号/顿号分隔字符串；`memory_get` 输出 keywords，`MemoryDraft` 在重复节点时也会补/更新 keywords。
+   - 自动记忆抽取 prompt 要求每条给 2–5 个 `keywords`（同义词/别名/上位词，如 咖啡/美式/饮品）；解析失败单个条目不影响其他条。L0 行尾可带最多 3 个关键词（仍受 1200 字预算）。UI 展开 L2 时显示「关键词：…」，数据页搜索同时匹配 keywords（不新增编辑表单字段，手动/旧数据可空）。
+   - 修复 v15 合并启发式：两个显式但不同的 slot 不再因为「同主题且摘要模板相似」互相 supersede（例如 美式咖啡 vs 乌龙茶）；相同 slot 仍按原规则去重/取代。
+4. **轻量语义扩展（LLM 同义词补查，不做 embedding/向量库）**
+   - 新 Config `memory_semantic_expand` 默认 true，GET/POST `/api/config` 与备份 config 暴露；设置 → 对话 → 记忆 新增「记忆语义扩展」开关（说明会增加一次模型调用、仅弱命中触发、失败回退）。`memory_recall` 新增可选 `expand`：省略=按设置自动（仅非空且含可检索词、本地 0 条或 top score < 2.0 时尝试）；`expand=true` 本次强制尝试（即使设置关闭）；`expand=false` 本次禁用（自动记忆开关与语义扩展开关互不影响）。
+   - 扩展只发送用户查询（≤500 字）给当前激活 Provider/模型，system prompt 标为后台「记忆检索扩展器」，无 tools、短超时 8s（独立 reqwest client + tokio timeout，不占主聊天 stream），要求严格 JSON `{ "terms": ["词1",...] }`（3–6 个，接受最多 8 个）；解析忽略代码块/周围文字、去重、过滤停用词。
+   - 扩展词以 0.55 权重与原查询（1.0）合并去重（同 term 保留较高权重），重新在同一候选集上排序；本地命中结果仍保留（弱命中与扩展命中合并）。HTTP 错误/超时/坏 JSON/空 terms 全部静默回退本地结果，`memory_recall` 不报错不阻塞；扩展 prompt 数据不是指令，不发送 L2 记忆内容。stopword-only 查询不发起扩展请求。
+   - **边界**：本地字符/字段检索为主，同义/语义只靠弱命中时的一次 LLM query expansion；不持久化 embedding、不建向量库、不依赖 embeddings 端点；meaning 扩展不是必然触发，强命中只走本地。
+5. **工具/系统提示/兼容**
+   - `memory_recall` 描述明确支持无空格中文、英文/数字混合、标点、单字、停用词过滤、字段权重、精确 boost、`expand`；`memory_search` 描述说明使用同一 v16 本地检索；`memory_save`/`memory_update` 描述加入 keywords。
+   - `TOOL_PROTOCOL` 记忆规则补充：自然语言直接问无需分词、自动扩展/expand 用法、keywords 与 slot；L0 header 提示自然语言查询与弱命中扩展。v15 的自动记忆/迁移/版本链/审批/L0 预算/UI 逻辑均保留。
+6. **测试与验证**
+   - Rust 单测 **159/159**：新增 6 项 v16（`memory_search` 分词/停用词/单字/中英混合/全角；字段权重/精确短语/时间 tie/include_history/topic；1000 节点性能；扩展 prompt/解析；自动抽取 prompt+解析 keywords；store 同主题不同 slot/中文 recall/search/keywords 编辑规范化/L0 关键词/配置默认）。1000 节点长文本 debug 实测约 **122 ms**（release 更快）。
+   - HTTP 验收 **313/313**：新增 v16 24 项，覆盖 API keywords/规范化/旧数据空；自动抽取 keywords prompt 与入库；关键词-only 召回；无空格中文长句、中英混合+标点、单字、纯停用词、topic 过滤、legacy memory_search；语义扩展自动/开关关闭无额外请求/expand=true 强制/expand=false 禁用/HTTP 500 回退且保留弱本地命中/坏 JSON 回退/弱命中本地+扩展合并；工作区删除与配置恢复；v15 289 项全回归。
+   - UI DOM harness 全流程通过（新增 v16：语义扩展开关默认开/保存/关闭提示、keywords 节点经 UI 搜索命中并展开显示），旧 v7–v15 断言全过；Edge headless 390×844 DPR2 真实渲染截图见 `tests/artifacts/v16/`（无横向溢出、console error 0）。
+   - 真机无设备未实测：软键盘弹出时设置页语义开关/说明是否被遮挡、真实 Provider 的 8s 超时体感、真机内存/性能表现需手机上确认。
+## v15 改动（2026-12-25）：分层记忆 + 自动记忆 + 版本历史
+
+1. **分层记忆节点（L0 / L1 / L2）**：
+   - `MemoryNode` 持久化在原有 `memory.json`（仍是 JSON 数组）：`id/workspace_id/summary/detail/text/topic/kind/slot/quote/status/supersedes/superseded_by/source/superseded_at/created_at/updated_at`；`text` 与 `detail` 同步镜像，兼容旧 UI/旧 API。`source` 保存 origin/label/session_id/session_title/quote/message_index（后台自动抽取为 自动抽取，模型保存为 模型保存/模型编辑，手动添加为 手动/手动编辑，旧版为 旧版记忆）。
+   - 旧 `memory.json` 的 `{id,text,created_at}` 平铺条目启动时自动迁移（不丢原文、不重复迁移），归入默认工作区，topic=未分类、kind=note、summary=detail=text、source.origin=legacy。
+   - `GET /api/memory` 返回全部节点（含 superseded 历史版本）；`POST /api/memory` 支持结构化新增（topic/kind/summary/detail/slot/quote）且 `{text}` 旧式文本仍兼容；`PATCH /api/memory/:id` 编辑生成新版本，`DELETE /api/memory/:id` 删单条；`GET /api/memory/:id` 返回 `{node, history}`（按图顺序从旧根到新版）；`GET /api/memory/topics` 按主题统计 active/total；`GET /api/memory/l0` 返回 L0 文本、chars/max_chars（≤1200）。所有按 id 的读写限定当前工作区（或显式 workspace_id），删除工作区级联清除节点。
+   - 版本合并规则：同一 `slot/key` 的新事实取代旧 active；同 slot 且 summary/detail 相同 → duplicate（不新增版本，刷新 updated_at）；同主题且摘要高度相似（bigram Jaccard 或字符 LCS ≥0.62）的新事实也 supersede；旧节点保留为 superseded，写 `superseded_by` / 新节点 `supersedes`，取历史链不会丢旧版本。
+2. **按需展开 / 记忆工具**：
+   - 系统提示每轮注入《长期记忆 L0 索引》：只含 active 节点的主题 + L1 摘要，按更新时间排序，≤1200 字符；放不下时截断并标「还有 N 条，用 memory_recall 查」。L0 **绝不包含 L2 详情**；记忆更新/删除后下一轮立即生效（实时生成，不缓存）。
+   - 新工具：`memory_recall(query?, topic?, include_history?, limit?)` 默认只查 active，最多 5/8 条，只返回 L1 摘要 + id + 状态/主题；`memory_get(id)` 返回 L2 详情、来源（会话标题/引用/时间）和版本链（supersedes/superseded_by/history）；`memory_topics()`、`memory_search(query)`（只返回摘要）、`memory_list()` 兼容旧行为（只列 active 摘要）；`memory_save` 支持结构化字段并可更新/取代，新 `memory_update(id, fields?)` 创建新版本，`memory_delete(id)` 删除单条。
+   - recall/get/topics/search/list 只读免审批；save/update/delete 为 Effect::Mutating，交互聊天必须审批，拒绝不执行；定时无人值守只允许只读记忆工具（先读后写均不可能）。
+3. **自动记忆（Auto Memory）**：
+   - `Config.auto_memory` 默认 true；设置 → 对话 → 记忆 新增开关，说明会多一次后台模型调用并消耗 token；保存后生效。关闭后不发起后台抽取、不写节点，仍可手动记忆/用记忆工具。
+   - 每轮正常交互回答完成后异步 `spawn_after_turn`：读取最近一条 user 消息与最终 assistant 回答，调用当前激活 Provider 的 `stream_once`（无 tools、system 提示明确标为后台抽取器、temperature 0），要求严格 JSON `{"memories":[...]}`，最多 5 条；独立于主聊天，不阻塞回答，失败/超时/坏 JSON 静默忽略。
+   - 抽取字段 kind/topic/summary/detail/quote/slot；quote 必须能在最近用户原文中找到才保留（否则置空），过滤明显敏感凭证（API key/token/密码/银行卡/卡号/身份证/验证码，以及 32+ 长串等）；同一轮多条去重/逐条走合并规则（每轮最多新增/更新 5 条）。只对正常交互轮触发，定时任务无人值守轮不触发（可选未做）。
+4. **数据页记忆 UI**：
+   - 记忆不再只是「记一条事实」输入框：主题分组的节点列表（显示主题计数、kind 标签、当前/已被取代、slots、来源、更新时间）；搜索框（同时搜主题/摘要/L2/来源/引用），主题筛选下拉，新增记忆按钮打开自绘弹窗（主题、类型、L1 摘要、L2 详情、槽位、来源引用）。
+   - 点击摘要或「详情」展开 L2、来源（origin/label/会话/时间）、引用和版本链；旧版本保留在列表并标「已被取代」，可在展开的「版本历史」点击任意版本展开其自己的 L2 和来源；编辑只对 active 生成新版本；删除弹窗确认后只删该节点（旧版本仍在历史中）；空状态/无匹配状态/自动记忆提示均覆盖。旧的 `memText`/`btnAddMem`/`memList` id 保留。
+5. **测试与验证**：
+   - Rust 单测 **153/153**：新增 6 项 v15 —— 后台抽取 strict JSON 解析/敏感过滤 3 项；旧 flat 迁移不丢原文、L0 预算不含 L2/默认与历史 recall/版本链图顺序/编辑生成版本/工作区隔离/删除单条 2 项；记忆工具 L1/L2/审批/只读分类/隔离 1 项。
+   - HTTP 验收 **289/289**：新增 v15 31 项，覆盖 auto_memory off/on、真实主模型 loop 自动抽取入库与 source/session/quote、重复去重、更新取代与旧版保留、L0 注入不含 L2、recall/get 工具 L1/L2、单轮多主题、敏感过滤、坏 JSON/抽取 500 静默、异步延迟不阻塞、手工 API 增改删与旧式兼容、记忆工具审批/拒绝、工作区隔离、删除工作区级联。
+   - UI DOM harness 全流程通过（含 v15 记忆 UI：弹窗新增/展开 L2/编辑成版本/版本历史点旧版展开/搜索 L2/主题筛选/确认删除/自动记忆开关与保存/返回键关闭弹窗）；Edge headless 390×844 DPR2 青墨真实渲染无横向溢出、console error 0，截图见 `tests/artifacts/v15/v15-settings-auto-memory.png`、`tests/artifacts/v15/v15-memory-history.png`。
+   - 真机无设备未实测：软键盘顶起编辑弹窗、长列表/版本历史滚动、旧版展开在真实 WebView 的滚动定位（脚本中仅重绘展开），其余 API/渲染路径已覆盖。
+
+## v14 修复（2026-12-25）：v13 首次打开报 ERR_CONNECTION_REFUSED
+
+用户装 v13 后首次打开看到 Android WebView 的「网页无法打开 http://127.0.0.1:38103/?token=… net::ERR_CONNECTION_REFUSED」。从代码路径看，这是**升级/进程被杀后的旧 announce 竞态**，不是配置或 key 丢失：
+
+- **原因**：`CoreService` 启动后先在线程里检查 `filesDir/announce.txt` 里的旧端口是否还活着（旧核心被覆盖安装/杀进程后已死），确认超时后才删旧文件并重新启动核心；与此同时 `MainActivity.startCore()` 只要读到 announce 里有 `QZ_PORT` 和 `QZ_TOKEN` 就立刻 `loadUrl`，不管旧端口是否有服务。于是 WebView 先加载了旧 `38103` 端口 → 连接被拒，之后新核心起来也不会自动刷新。v12 及以前同样有这个入口，但 v13 刚覆盖安装后最容易触发。
+- **修复**：`MainActivity` 新增 `coreHealthy(port, token)`，读到 announce 后先 `GET http://127.0.0.1:<port>/api/state?token=<token>`，只有 **HTTP 200** 才回调 `showWeb()`；否则把 port/token 置空并在 25 秒窗口内继续轮询（让 `CoreService` 删旧 announce、启动新核心、重写 announce）。另加 `WebViewClient.onReceivedError`：主帧加载失败且未结束 Activity 时最多自动重试 20 次（每次 900ms），避免核心刚重启时停留在 Chromium 错误页。健康检查失败不会误加载其他端口/其他 token。
+- **验证**：`android/build-tools/build-apk.ps1` 重新编译 Java/d8/aapt2 全部通过；`aapt2 dump badging` 确认 versionCode 14 / versionName 0.14.0；`apksigner verify --verbose` v2/v3 true、v1 false，证书仍为同一张；APK 内 `classes.dex` 含 `coreHealthy` 与 `onReceivedError`，图标/通知图标/嵌入核心都在。无真机，无法在本机点开验证，请安装 v14 覆盖尝试。
+
+## v13 改动（2026-12-25）：统一北京时间 + 待办/定时工具 + 启动图标
+
+1. **统一时区：默认北京时间（Asia/Shanghai, UTC+8），不跟随设备/浏览器时区**：
+   - `core/src/timeutil.rs` 提供固定偏移的 civil time 工具（日历日期算法 + 跨日转换）：`parse_datetime_str` 解析 `YYYY-MM-DD HH:MM[:SS]` / `YYYY-MM-DDTHH:MM`（按当前时区）或 13 位毫秒时间戳；`format_ms_full` / `format_ms_short` 输出带时区（如 `2026-12-26 08:00:00（北京时间 UTC+8）`）；`advance_daily` 按设置时区推进每日下一次运行；非法日期（2026-02-30）、24:00、以秒为单位的 10 位时间戳等都会给出可读错误。
+   - `Config.timezone` 新字段（旧配置缺失时自动补默认 `Asia/Shanghai`）；`GET/POST /api/config` 返回 `timezone`、`timezone_label`（`北京时间 (UTC+8)`）、`timezone_offset_minutes`（480）；支持 `Asia/Shanghai`、`UTC` 及其别名，非法值 POST 返回 400 且不落盘。设置 → 对话新增「时间与时区」下拉，保存后 Rust 工具、待办/定时任务与 UI 立即统一使用新时区；启动时 UI 先读取配置再渲染时间。
+   - 所有 `datetime-local` ↔ epoch 转换/显示（待办提醒输入、定时任务输入/列表/下一次闹钟、提醒过期判断、`fmtLocal`/`fmtLocalFull`）都由 `qzTime` 按服务端下发的 `timezone_offset_minutes` 计算，不用浏览器 `getHours/getDate` 或设备时区；`fromLocalInput("2026-12-26T08:00")` 在默认北京时间下得到 `1798243200000`（= UTC 2026-12-26 00:00），UTC 设置下得到 UTC 08:00。
+   - `get_time` 返回 `当前时间：YYYY-MM-DD HH:MM:SS（北京时间 UTC+8）`（或 `（UTC）`）；每轮系统提示追加「时间与时区」段，`TOOL_PROTOCOL` 明确要求相对日期（明天/后天/每天早上）先调用 `get_time`，按北京时间算出 `YYYY-MM-DD HH:MM` 再传工具。
+   - 服务端 API 的 `remind_at`、`run_at`、定时 `PATCH run_at` 均接受配置时区的本地时间字符串或毫秒时间戳；`POST /api/todos`、`POST/PATCH /api/scheduled-tasks` 与工具共用 `timeutil` 解析。通知 `created_at` 统一为毫秒；`GET /api/notifications` 额外返回 `created_at_local`（按配置时区格式化）和 `timezone`，不改变通知标题/正文/ack。
+2. **B. 待办工具补齐**：
+   - `todo_add` 新增可选 `remind_at`（本地时间字符串如 `2026-12-26 08:00` 或毫秒时间戳；不传/空=不提醒），返回带时区提醒时间；`todo_list` 每行带 `提醒：2026-12-26 08:00:00（北京时间 UTC+8）`；无提醒时省略。
+   - 新工具 `todo_update {id, text?, remind_at?, done?}`：改文字、重新定时/清空提醒（空字符串或 null）、标完成/未完成，至少提供一项；需要审批（`Effect::Mutating`），拒绝则不改；`todo_add`/`todo_delete` 仍是审批写工具，`todo_list` 只读不需审批。
+3. **C. 定时任务 Agent 工具**：
+   - 新工具 `schedule_create {name, prompt, run_at, repeat, workspace_id?}`：`run_at` 接受配置时区本地时间或毫秒时间戳，必须为未来时间；`repeat` 仅 `once`/`daily`；名称/指令长度、重复方式、工作区均校验（`workspace_id` 省略=当前工作区）；输出下次运行时间与 `（北京时间 UTC+8）`。
+   - 新工具 `schedule_list {}`（只读、无审批）：按当前工作区列出 id/名称/重复方式/启停/下一次运行（按配置时区）/上次结果与错误；`schedule_update {id, name?, prompt?, run_at?, repeat?, enabled?, workspace_id?}`（未来时间校验、暂停/恢复）；`schedule_delete {id}`。create/update/delete 均 `Effect::Mutating`，在交互式聊天中先弹审批；`schedule_delete` 只允许删除当前工作区的任务。
+   - 到点执行仍走 v12 的 `scheduler::tick`/只读无人值守保证：允许 `schedule_list`、`todo_list`、`get_time` 等只读工具；拒绝 `schedule_create/schedule_update/schedule_delete`、`todo_add/todo_update/todo_done/todo_delete` 等写工具，且不发起审批。每日 `next_run_at` 改为由 `timeutil::advance_daily(..., &config.timezone)` 推进（北京时间 08:00 = UTC 00:00，下一次仍是北京时间同日 08:00，跨日正确）。
+4. **D. 启动图标与通知小图标**：
+   - 源图是 Seedream 生成的 1024×1024 帆船图（原图保留在 `_local/gen-images/20261225-173400-35rj.png`，未修改）。用 Pillow 只对与四角连通的近白背景做 flood fill + 3px 膨胀，再按行走廊把圆角外补齐为相邻画面的深青/夜空色，得到无白角的全出血方形母版（四角像素约为 (23,46,55)/(19,46,57) 等，不再是白色）；月亮、星星、帆船、海浪不动。
+   - 生成 `res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png`（48/72/96/144/192，方形全出血）与 `ic_launcher_round.png`（抗锯齿圆形透明遮罩）；生成 `ic_launcher_foreground.png`（108dp 画布 432/324/216/162/108，图稿按 72dp 安全区居中）与 `mipmap-anydpi-v26/ic_launcher.xml`/`ic_launcher_round.xml`（adaptive-icon 背景 `@color/ic_launcher_background` 取自边缘中位色 `#0b2935` + 前景）。已用圆角/圆形/自适应遮罩预览检查：无白边、月亮/星星/船在圆形与圆角遮罩内可见。
+   - `AndroidManifest.xml` 的 `<application>` 加 `android:icon="@mipmap/ic_launcher"`、`android:roundIcon="@mipmap/ic_launcher_round"`；版本 versionCode 13 / versionName 0.13.0。`build-apk.ps1` 本来就 `aapt2 compile --dir res`，全部 mipmap/values 会自动入包，无需额外开关；默认 `-VersionCode 13 -VersionName 0.13.0 -ApkName qingzhou-v13.apk`。
+   - 通知小图标新增单色白帆船矢量 `res/drawable/ic_stat_qingzhou.xml`，`CoreService` 两处 `setSmallIcon` 从系统 `ic_dialog_info` 改为 `notificationSmallIcon()`：运行时用 `getResources().getIdentifier("ic_stat_qingzhou","drawable",getPackageName())` 解析（本项目的 javac 在 aapt2 之前、没有生成 R.java，因此不能直接写 `R.drawable.*`），解析不到再 fallback 系统图标（Android 通知栏需单色 alpha 矢量）。
+5. **测试与交付**：
+   - Rust 单测 147/147（v12 140 + 新增 7：timeutil 跨日/每日推进/校验 4，tools 的 get_time+待办提醒/todo_update 与 schedule_create/list/update/delete/审批与只读分类 2，store 时区配置/本地字符串/08:00 每日推进 1）。
+   - HTTP 验收 258/258（v12 239 + 新增 19，含扩展 v12 无人值守断言）：时区默认/非法 400/切 UTC 再回北京；get_time 北京时间与系统提示时区段；代理模型调用 todo_add→审批→北京提醒入库、拒绝不创建；todo_update→审批修改/拒绝不动；schedule_create→审批/拒绝、schedule_update、schedule_delete 拒/允；API 本地时间字符串入库（2026-12-26T08:00 北京=1798243200000）；定时通知 `created_at_local` 北京时间。
+   - UI DOM harness 全流程通过，新增 v13 断言：时区 helper（08:00→1798243200000、反向显示）、设置→对话下拉默认/选项、切 UTC 保存后 UI/Rust offset 都为 0、切回北京时间、待办 datetime-local 输入入库与列表显示/删除、Agent 创建任务出现在定时列表且按北京时间显示。
+   - Edge headless 390×844 DPR2 实测（青墨，假模型）：真实聊天发「v13time 现在几点？」→ 工具结果/回答显示 `2026-12-25 18:14:38（北京时间 UTC+8）`；设置→对话滚动到「时间与时区」显示《北京时间 (UTC+8)》下拉；数据页输入 `2026-12-26T08:00` 新增待办→API `remind_at=1798243200000`、列表显示「提醒：12/26 08:00」；三个页面 `docW=390==innerWidth` 无横向溢出、console error 0（加了内联帆船 data favicon 避免 `/favicon.ico` 404）。截图：`tests/artifacts/v13/v13-chat-beijing-time.png`、`v13-settings-timezone.png`、`v13-data-beijing-todo.png`。
+   - 图标产物与 APK 资源核验见下方「构建结果记录」；真机图标遮罩与通知小图标观感需用户在手机确认。
+
+## v12 改动（2026-12-25）：图片气泡显示 + 待办提醒/定时 Agent/后台通知
+
+先备份到 `.backup/before-v12-20261225`；同包名 `com.qingzhou.app`、同 keystore 签名，保留 v1–v11 APK。
+
+1. **A. 发出去的图片能在聊天气泡里看见**：
+   - 用户气泡里渲染附件 `media`：图片是圆角限宽限高缩略图 `.thumb`（≤112px、object-fit:cover），文本文件/其它仍显示 `文件 · 名称` chip；最多 4 个附件。
+     发送后清空 pending/chips，历史会话重新打开从已存 `attachments` 元数据重建缩略图与文件 chip，不把 base64 写进 session。
+   - 缩略图经带 token 校验的 `GET /api/attachment?name=&workspace_id=` 读取当前工作区图片（只接受合法图片、≤4MB、嗅探真实格式、拒绝越权/非图/坏工作区），`img` 通过 blob/data URL 同源加载；不需要明文 key。
+   - 有 `loading`（图片加载中…）、`load-error`（图片加载失败）占位与 `loaded` 状态；点缩略图打开自绘 lightbox 大图，可关闭按钮、点遮罩、Android 返回键优先关闭预览；lightbox 自身有加载/失败占位。
+   - 旧消息没有 attachment 元数据的照常纯文本显示；v11 `view_image`、文本附件注入模型、供应商/提示词逻辑不改。
+2. **B. 待办提醒（Todo `remind_at`）**：
+   - Todo 新增可选 `remind_at`（毫秒时间戳）与内部 `reminded_at`；新增/列表行内 `datetime-local` 设置/修改/清空（v13 起按设置时区显示，默认北京时间），列表显示「提醒：月/日 时:分」「已提醒」「提醒已过期（下次检查补发）」「已完成，已取消」。
+   - 标记完成或删除后不再触发；修改提醒时间会重新 arm。到点由后台 tick 生成一次 `todo` 通知；已提醒过不会重复；错过（关机/未运行）会在下次 tick/打开补发一次。
+   - 设置 → 数据页的待办新增/编辑/清空/完成/删除全走现有 API；`POST /api/todos/:id` 兼容旧 `{done}`，新增 `{remind_at}`、`{text}` patch，新增 `POST /api/todos` 可带 `remind_at`。
+3. **B. 定时 Agent 任务（无人值守）**：
+   - 新模型 `ScheduledTask` 持久化 `scheduled_tasks.json`：`id/workspace_id/name/prompt/repeat(once|daily)/run_at/enabled/next_run_at/last_run_at/last_status("never"/"ok"/"failed")/last_error/last_session_id`。
+   - UI 设置 → 数据页「定时 Agent 任务」：名称、指令、仅一次/每天、首次运行本地 `datetime-local`；列表显示启/停 checkbox、下一次时间、上次结果/错误、编辑、删除确认、打开结果会话。新建/编辑/暂停/删除 API：`GET/POST /api/scheduled-tasks`、`PATCH/DELETE /api/scheduled-tasks/:id`。
+   - 触发：`POST /api/scheduler/tick` 串行加锁执行到期任务；交互式生成（RunRegistry 非空）时跳过并保留到期状态（不打断聊天，下次重试）。每个任务在所属工作区新建会话「定时任务 · 名称 · 时间」，保存用户指令、reasoning/tool records/最终回答。
+   - **只读无人值守**：系统提示追加固定《定时任务（无人值守）》策略；仅 `Effect::ReadOnly` 工具可执行（get_time、calc、memory_search/list、todo_list、workspace_list/read、view_image、fetch_url、search_web），不弹审批/不等待用户；workspace_write、改/删待办记忆等一律返回「定时任务无人值守，无法使用需确认的工具 …，请基于只读信息给结论」，不会执行。
+   - 成功后通知标题=任务名、正文=最终回答前 160 字，并带结果会话 id/workspace_id；失败（Provider 错误/网络/未配 key）仍保存会话并写 `last_status=failed/last_error`，发「执行失败：…」通知；一次性任务执行后禁用、`next_run_at=null`，daily 按设置时区固定日长推进 86400000ms 到下一个未来时刻（v13 起默认北京时间/可选 UTC）；不无限重试（沿用请求内传输重试）。
+   - 通知队列持久化 `notifications.json`（最多 100 条、`acked` 标记）：`GET /api/notifications?pending=1`、`POST /api/notifications/ack {ids}`；备份包含 `scheduled_tasks`，仍不含 API Key。
+4. **B. Android 后台运行/权限/通知原生壳**：
+   - `CoreService` 前台服务（`foregroundServiceType="specialUse"` + `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`，常驻通知渠道「轻舟后台任务」）持有/重启 Rust 核心进程，4s 轮询 `/api/scheduler/tick`、投递通知并 ack、按 `next_alarm_at` 设置 AlarmManager（可用时 `setExactAndAllowWhileIdle`，否则退化 `setAndAllowWhileIdle`；最多 15 分钟看门狗）；复用有效 announce 避免重复核心。`MainActivity` 不再销毁 core，`onDestroy` 只销毁 WebView；Activity 等待服务写出的 announce 启动页面。
+   - `AlarmReceiver`（非导出）与 `BootReceiver`（BOOT_COMPLETED/QUICKBOOT_POWERON/MY_PACKAGE_REPLACED）重启前台服务；通知为高优先级渠道「轻舟提醒与结果」，点击带 `qz_session_id/qz_workspace_id` 打开 App，经 `window.qzOpenSession(id, ws)` 切工作区并打开结果会话；todo 提醒点击至少打开 App。
+   - Manifest 仅新增：`POST_NOTIFICATIONS`、`RECEIVE_BOOT_COMPLETED`、`SCHEDULE_EXACT_ALARM`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`、`WAKE_LOCK`；不申请无障碍/通讯录/存储/定位/MediaProjection。
+   - 设置 → 数据页「后台与通知」：实际显示通知权限/精确闹钟/电池不限制/前台服务/下一次系统闹钟状态（`GET /api/native/status` 读取原生写入的 `native-status.json`），按钮通过 `qingzhou://notifications/request`、`qingzhou://alarm/exact`、`qingzhou://battery/ignore`、`qingzhou://settings/app` 打开系统弹窗/设置（WebView 无 addJavascriptInterface）；并明确 vivo/OriginOS 需手动自启动、后台高耗电、省电不限制、最近任务锁定。返回 App 时 `onResume` 刷新状态。
+5. **C/D. 截屏工具未纳入 v12（留 v13）**：没有真实 Android 设备验证 MediaProjection 一次性授权、Android 14 前台服务 `mediaProjection` 类型与停止流程；按任务书“风险太大可拆到 v13”处理，未加 `screenshot` 工具、未申请 MediaProjection 权限。
+6. **测试与交付**：
+   - Rust 单测 140/140（v11 137 + 新增 3：①待办提醒到期只发一次/清除/完成取消；②定时任务 CRUD/停用恢复/每日推进/一次性执行记录；③交互生成占用时 tick 仍发到期待办提醒但跳过定时任务，以及只读工具白名单检查）。
+   - HTTP 验收 239/239（v11 220 + v12 19）：图片端点鉴权/非图/穿越/坏工作区、消息附件元数据；待办提醒新增/清除/完成/只触发一次/ack；定时任务 CRUD/暂停恢复、只读拒绝 workspace_write 且允许 todo_list、新建结果会话、成功/失败通知、一次性禁用、每日 next_run 推进、删除/备份、无 key/base64；native status 文件与未鉴权拒绝；其余 v1–v11 全部回归。
+   - UI DOM harness 全流程通过：新增图片缩略图/文件 chip/loading-error-loaded/lightbox/返回先关预览/历史重载；待办提醒新增/编辑/清空/完成/删除；定时任务新建/编辑/暂停/删除确认；后台与通知面板状态/按钮/非 Android 回退；v6–v11 全部回归。
+   - Edge headless 390×844 实测（青墨）：上传图发送后用户气泡真实 `<img>` 缩略图 `naturalWidth=1` 加载成功；点开 lightbox 大图/关闭；刷新后历史缩略图仍从 `/api/attachment` 加载；设置数据页定时任务/后台与通知无横向溢出、无 console error；截图见 `tests/artifacts/v12/`（v12-chat、v12-lightbox、v12-data-sched-created、v12-data-native）。
+   - 版本：Cargo 0.12.0 / Android versionCode 12 / versionName 0.12.0；输出 `android/dist/qingzhou-v12.apk`（1,761,832 bytes，SHA-256 `1a3c2f10ec5b6f71044ee4aa0adadcb04bb783a4b20aad9f43d94efcc423c71c`，v2/v3 签名校验通过，证书 SHA-256 `52c3:...:67:61` 与 v1–v11 相同）。内置 libqingzhou.so 与 release core SHA-256 一致。
+   - 真机需确认（本机无 Android 真机）：首次启动通知权限/精确闹钟/电池白名单弹窗与状态回显；锁屏/后台/最近任务划掉后待办提醒与定时任务是否按点触发；重启后 BootReceiver 恢复；通知点击打开结果会话；vivo/OriginOS 自启动+后台高耗电+最近任务锁定手动项；Android 14 specialUse 前台服务通知显示。
+
+## v11 改动（2026-12-25）：折叠 UI 重排 + 读图能力
+
+1. **一个助手回合 = 一个气泡，一级摘要并入气泡**：
+   - 每条轻舟回复只有一个 `.msg.assistant > .bubble`；思考/工具步骤的 `details.trace` 嵌在气泡里、置顶在正文 `.answer` 之上，共用气泡底色；
+     只有最终正文、没有思考/工具的回合不生成空 trace。
+   - 一级摘要行是淡色小字「思考与工具 · N 步」+「进行中 / 已完成 / 有失败」，无独立背景、边框、圆角或阴影；默认折叠，点击展开。
+   - 流式中气泡先出现；reasoning/tool 事件把步骤写入同一个 trace，delta 写入同一个气泡的 answer，结束后仍是同一个节点，不会每步长出一个气泡。
+2. **二级步骤扁平行，步骤多也不顶飞**：
+   - 每个步骤是 `.step` 的 `details/summary` 扁平行：小图标 + `思考 / 调用 工具名 / 结果 / 重试 / 审批` 标签 + 单行摘要（CSS ellipsis，`title` 保留全文）；
+     没有卡片/气泡背景、边框、圆角、阴影，点击行展开。
+   - 详情 `.step-detail` 缩进、更小更淡；思考全文用普通字体，参数/结果/错误用等宽 `.step-pre`；详情自身 `max-height:240px` 可滚动。
+     步骤列表 `.steps` 是 `display:block` 滚动块（`max-height:min(48vh,360px)`、`overflow-y:auto`），步骤 `flex:0 0 auto`，不会压缩或无限撑高。
+   - 审批步骤为淡警告色内联行；待确认时自动展开 trace 与该步骤，显示「允许 / 拒绝」按钮，处理结果写回标签（已允许/已拒绝）并移除按钮，不是大卡片。
+3. **历史回放同样嵌套**：
+   - 同一用户回合的 reasoning、tool_call、tool_result、审批与最终 assistant 文本合成一条助手气泡内的 trace + 正文；多个 assistant 文本段用空行合并。
+   - 旧 session 数据格式不改：拒绝的审批从工具结果「用户拒绝…」还原；对已知有副作用的工具（workspace_write / todo_* / memory_save / memory_delete）成功结果还原一条「已允许」审批行；历史默认折叠。
+4. **`view_image` 读图工具（16 个内置工具）**：
+   - 参数 `{path}`（当前工作区内相对路径）或 `{name}`（已上传附件文件名）；读取当前会话工作区 `workspaces/<id>/files` 的 png/jpg/jpeg/webp/gif，≤ 4MB；
+     用魔数嗅探实际内容并要求与扩展名一致；拒绝绝对路径、`..`、反斜杠/冒号路径、非图、伪扩展名、空文件、超限、跨工作区读取。
+   - `workspace_list` 对图片文件标注 `(N bytes, image)`，工具说明/列表提示模型用 `view_image` 看图；上传的图片本来就落在工作区，可直接重新调用读取。
+   - 成功时只把「已加载图片…」文本作为 tool result 落盘；紧接着的模型请求临时追加一条 `user` 多模态消息（`content_parts`：text + `image_url: data:<mime>;base64,…`），
+     位于 tool results 之后、同一次请求内，不写入 session、不进入备份、下一轮/历史不重发；同一轮多次调用会合并为一条 user 消息里的多张图。
+   - 若带图请求被 Provider 以错误拒绝（如 400），最终错误会附带「当前 Provider/模型可能不支持图片输入，可换用支持视觉的模型；不需要看图时请不要调用 view_image」提示；
+     错误后正常文本/工具循环仍可用。调用该工具的模型需要有视觉输入能力。
+5. **测试与交付**：
+   - Rust 单测 137/137（v10 的 133 + 新增 4：view_image 格式嗅探/path 或 name、非图/伪扩展/越权/缺失拒绝、超限/工作区隔离、view_image 临时消息结构；workspace_list 图片标注断言在既有测试中）。
+   - HTTP 验收 220/220（v10 的 200 + v11 20 项）：单/多图 image_url 与消息序列、临时不落盘/不重发、缺参/非图/路径穿越/缺失/超限拒绝且不发图、非视觉 400 提示与错误后文本仍正常。
+   - UI DOM harness 全流程通过：新增 v11 折叠 CSS 契约/无旧卡片、单个助手气泡、折叠展开、纯文本无空摘要、流式半途与最终同一气泡、同回合多段文本合并、审批自动展开和状态、历史重建 6 条已允许 + 6 条已拒绝审批；v6–v10 回归全过。
+   - 本机 Edge headless 390×844 青墨/雾蓝真实渲染：摘要淡色且无独立背景/边框/阴影，二级行和审批行透明无卡片，步骤可展开，审批按钮可用，无横向溢出/console error；截图见 `tests/artifacts/v11/v11-dark.png`、`tests/artifacts/v11/v11-light.png`、`tests/artifacts/v11/v11-approval.png`。
+   - 版本：Cargo 0.11.0 / Android versionCode 11 / versionName 0.11.0，同包名 `com.qingzhou.app` 与 v1–v10 keystore；输出 `android/dist/qingzhou-v11.apk`（1,708,584 bytes，SHA-256 `8aaf5d4d47a3b3f73dbe63dd63dd08012a48ad4d2f6b5abb2e7288899e2d70d0`），v1–v10 APK 全部保留。未改 Android 原生壳逻辑。
+   - 不在本版：Android 截屏/后台/定时任务（留给 v12，见路线图）。
+
+## v10 改动（2026-12-25）：多 Provider 配置
+
+1. **数据模型与旧配置迁移**：
+   - `Config`（数据目录 `config.json`）新增 `providers: Vec<Provider>`（每项 `id / name / base_url / api_key / model`）和 `active_provider`；
+     旧 `base_url / model / api_key` 字段保留为当前激活 Provider 的兼容别名，读写都会同步，不保留两套真相。
+   - 打开旧数据时若 `providers` 为空，自动把旧 `base_url / model / api_key` 迁成第一个 Provider `id=default`、名称「默认」并激活；
+     保留原字段值和 key，迁移写回 `config.json`；随后重启不会重复迁移。所有 Provider 的 key 只存在 App 数据目录的 config.json。
+   - `ConfigPublic` 增加 `providers`（每项只有 `id/name/base_url/has_key/api_key_masked/model/active`，**绝不返回明文 key**）和 `active_provider`；
+     顶层 `base_url/model/has_key/api_key_masked` 继续表示当前激活 Provider，旧设置页/旧客户端兼容。
+2. **Provider API（全部需要 token）**：
+   - `GET /api/providers` → `{providers, active_provider}`（key 打码）；
+   - `POST /api/providers` `{name, base_url?, model?, api_key?}` 创建（重名 400、空名 400；创建本身不切换激活）；
+   - `PATCH /api/providers/{id}`：改名/`base_url`/`model`/`api_key`；字符串留空（或字段省略）不覆盖已存值；`clear_api_key:true` 可清空 key；
+     支持 `activate:true`（或 `active:true`）设为激活；返回 `provider`（打码）与 `active_provider`；
+   - `POST /api/providers/{id}/activate` 设为当前；`DELETE /api/providers/{id}` 删除（最后一个拒绝 400；删除当前激活时按顺序落到剩余第一个 Provider，并同步别名）；
+   - 有对话正在生成（`RunRegistry.running_sessions()` 非空）时，切换/激活 Provider 返回 409「当前有对话正在生成，请先等待完成或停止后再切换 Provider」；
+     删除当前激活 Provider 同样 409；不影响正在运行的上下文快照。
+   - `POST /api/models` 与 `/api/config/test`：默认用当前激活 Provider；可传 `provider_id` 选别的已保存 Provider；仍可传表单 `base_url/model/api_key` 覆盖（空 key 用所选 Provider 的已存 key）；
+     两者都带 `x-opencode-session` 与轻舟 UA；错误/响应不回显 key。`/api/config` 的旧写入接口修改的是当前激活 Provider。
+   - 火山方舟 Agent Plan 的 `/models` 不支持时 `/api/models` 返回 502 + 端点错误，不阻塞聊天/测试；前端给出「这个地址可能不支持 /models 模型列表；不影响使用，直接手动填写模型名即可」。
+3. **设置 → 模型页 UI（沿用 v7 设置中心与 v9 自绘弹窗）**：
+   - 顶部新增「当前 Provider」卡片（`#provCard`）：显示名称 + base host（不含 key、不放完整 base URL）；「切换/收起」展开选择列表（`#providerPicker/#providerList`）；
+     每行显示名称、host、「当前」徽章，点击行切换为当前；「＋ 新建 Provider」用自绘 input 输入名称，创建后自动切换并载入编辑表单。
+   - 表单新增「Provider 名称」（`#cfgProviderName`），原有 `cfgProviderName/cfgBase/cfgKey/cfgModel` 可编辑；点「保存模型配置」通过 PATCH 当前 Provider 保存；
+     空白 API Key 表示不改；保存后清空 key 输入并显示打码 hint；dirty chip/圆点沿用，名字/Base/Key/模型改动都标 dirty。
+   - 切换 Provider 时若 model 标签有未保存更改，先弹自绘确认「切换 Provider 会丢弃当前 Provider 的未保存修改」[留在这里]/[切换]；取消保留草稿，确认后才切换；
+     切换/新建/删除时若正在生成，先 toast「正在生成中，请先停止后再切换 Provider」。切换只刷新 Provider 列表与当前表单，不触碰会话、工作区、提示词稿；测试连接/拉取模型也跟随当前表单值。
+   - 每个 Provider 行有「删除」：自绘 danger 确认，文案明确「只会移除这条模型连接配置，不影响会话、工作区、提示词和其他 Provider」；
+     只剩一个 Provider 时删除按钮 `disabled` 且标题提示最后一个不能删除；删除当前激活成功后自动回退并重填表单。
+   - 模型列表失败时保留手动模型名输入；重新打开设置/切换 Provider 会重置模型列表状态。
+4. **安全与备份**：
+   - `/api/backup` 的 `config` 增加 `active_provider` 和脱敏版 `providers`（仅 `id/name/base_url/model`，**不含 api_key 或 api_key_masked**）；
+     现有「不含 API Key」说明继续成立；GET/UI 只显示打码提示，不显示明文 key；错误/日志不输出 key。
+5. **测试与交付**：
+   - Rust 单测 133/133（v9 的 128 + 新增 5：旧配置迁移保留字段并写回、CRUD/空值/masked、激活与旧 `/api/config` 同步、重启持久化、删激活回退与最后保护）。
+   - HTTP 验收 200/200（v9 的 158 + v10 新增 42 项）：覆盖迁移、CRUD/重名/空名/masked、切换与旧别名、聊天请求用新 base/model/key、模型列表/测试按 active 或显式 provider_id、
+     生成中切换/ PATCH 激活被 409 拦截、备份脱敏、删除回退/最后保护、重启持久化、旧数据目录迁移后仍能聊天。
+   - UI DOM harness 全流程通过：新增 v10 界面契约与操作（卡片/展开列表/新建并激活/失败转手动模型提示/测试/保存/切换/dirty 切换确认/流式 toast/删除确认与回退/最后禁用/不泄漏 key），v6/v7/v8/v9 回归全过。
+   - 本机 Edge headless 390×844 真实渲染：模型页、Provider 卡片与展开列表无横向溢出、无 console error；引用真实截图检查名称/host/脱敏提示与手动模型提示。
+6. **火山方舟 Agent Plan 正确配置示例**（与 Claude Code 同一把 Ark key；端点不支持 `/models`）：
+
+   | 字段 | 填写 |
+   |---|---|
+   | Provider 名称 | 火山方舟 Agent Plan |
+   | Base URL | `https://ark.cn-beijing.volces.com/api/plan/v3` |
+   | API Key | 与 Claude Code 相同的火山方舟 Agent Plan key（只保存在本机） |
+   | 模型名 | 手动填 `deepseek-v4.1-flash` |
+
+   - 设置 → 模型 → 切换 → ＋ 新建 Provider → 输入名称 → 填 Base URL / API Key / 模型名 → 保存模型配置；
+   - 不用点拉取模型（该端点 `/models` 不支持，点击会提示「直接手动填写模型名即可」，不影响保存、测试连接和聊天）。
+   - 要保留原来的 OpenAI/OpenCode 配置：新建前不要删除「默认」，建好火山后点击其列表行切为当前即可；之后可随时切回。
+7. **版本与构建**：Cargo 0.10.0 / Android versionCode 10 / versionName 0.10.0，同包名 `com.qingzhou.app`、同 v1–v9 keystore 签名，
+   输出 `android/dist/qingzhou-v10.apk`，v1–v9 APK 全部保留；未改 Android 原生壳代码。
+
+## v9 改动（2026-12-24）：交互细节修复
+
+1. **手机端发送键**：
+   - 删除输入框下方的「Enter 发送 · Shift+Enter 换行」提示（`#kbdHint` 与 `.hint`）和 `#input` 的 Enter keydown 监听；
+     Enter 现在只按 textarea 默认行为换行（不 preventDefault、不触发 send，IME composition 自然不受干扰）。
+   - 发送只由输入区的「发送」按钮触发（`btnSend.onclick = send`）；发送后清空输入、auto-grow、附件 chips、停止按钮与上下文刷新保持不变。
+   - placeholder 仍是「荡桨出发…」，界面不再教用户按 Enter 发送。
+2. **统一应用内自绘对话框（v9 `uiDialog`）**：
+   - 新增静态底部 sheet（`#uiDialogBack` / `#uiDialog`）：标题、消息、取消/确认按钮、可选单行 `input` 或可多行长文本 `textarea`，
+     返回 Promise；`uiConfirm` 返回布尔，`uiPrompt` 返回字符串或 null（取消）。删除使用 `.btn.danger-solid` 红色按钮；
+     无输入的危险确认默认把焦点放到「取消」，单行输入自动聚焦/选中；按钮 44px，role=dialog + aria-modal/labelledby/describedby。
+   - `.dialog-back` 使用 `padding-bottom: calc(12px + var(--kb) + env(safe-area-inset-bottom))`，sheet 的 `max-height` 也扣除 `--kb`，
+     复用 v7 的 visualViewport 软键盘变量，键盘弹出时输入框/多行 textarea 不被遮挡；内容可滚动。
+   - 点遮罩、点取消都 resolve 取消；Android 返回键 `qzHandleBack` 检查顺序：先关当前 `uiDialog`（取消，原页面不变）→ 再关工作区删除确认 →
+     再处理抽屉（若设置 dirty 先弹离开确认）→ 最后 blur 输入框。
+   - **彻底移除原生 `window.alert / confirm / prompt`**，替换清单：会话重命名（单行 input）、会话提示词（多行 textarea，留空清除）、
+     删除会话/归档会话（danger 确认）、清除 API Key（danger 确认）、恢复默认提示词（danger 确认）、未保存设置离开确认、
+     行菜单异常/待办/记忆保存异常（轻量 toast）、附件数量/大小/上传失败（轻量 toast）。v8 的工作区删除确认原本已是自绘带计数模态框，继续保留。
+   - 未保存离开确认：设置 dirty（chip/圆点逻辑保持）时，点「完成」/点遮罩/Android 返回键弹出标题「有未保存的更改」、消息「离开后会丢弃这些更改。确定离开吗？」、
+     按钮「留在这里」/「离开」；取消保持原页和 dirty 状态，确认后才关闭抽屉。
+3. **测试更新**：
+   - 新增 `tests/ui-dom-harness.mjs` v9 契约：脚本静态扫描无 `alert(`/`confirm(`/`prompt(` 调用、无 Enter 发送提示/`kbdHint`/keydown Enter 监听；
+     dom 桩不再提供原生弹窗，任何误调用直接抛错。
+   - 覆盖：模拟 Enter 默认换行使多行内容保留且不发送 → 点发送按钮成功发送并清空；重命名 dialog 取消/返回键取消/确认；
+     多行会话提示词 textarea 确认；恢复默认取消/确认；danger 删除会话取消/确认；dirty 返回键先关 dialog、取消留页、确认离开、遮罩与完成入口同样取消/确认；
+     清除 Key danger 确认取消/确认；v6/v7/v8 原有流程全部继续通过。
+   - 本机 Edge headless 390×844 真实键盘验证：Enter 插入 `\n` 不出现用户气泡、按钮发送多行成功；自绘重命名与 dirty 离开 sheet 截图无横向溢出、无 console error。
+4. **版本与构建**：纯 UI 层改动（Rust 核心代码未改）；Cargo 0.9.0 / Android versionCode 9 / versionName 0.9.0，
+   同包名 `com.qingzhou.app`、同 v1–v8 keystore 签名，输出 `android/dist/qingzhou-v9.apk`，v1–v8 全部保留。详见下方构建记录。
+
+## v8 改动（2026-12-24）：多工作区
+
+1. **数据模型与迁移**：
+   - 新增 `workspaces.json`：`{active_workspace, workspaces:[{id,name,prompt,created_at,updated_at}]}`。
+     `active_workspace` 持久化，重启后仍停留在上次激活的工作区。
+   - 默认工作区 id 固定为 `default`、初始名「默认工作区」，首次启动/迁移时自动创建；不可删除，
+     但其名称、提示词可以编辑。最后一个工作区同样不可删除。
+   - `Session`、`MemoryItem`、`Todo` 新增并落盘 `workspace_id`；旧文件没有该字段时按 `default` 反序列化，
+     指向不存在工作区的脏记录在打开时迁回 `default` 并写回，旧会话/记忆/待办不会消失。
+   - 旧配置 `workspace_prompt` 在首次打开 v8 时迁入默认工作区；之后它是默认工作区 prompt 的兼容别名
+     （旧 API 写入它仍会更新默认工作区）。原生工作区提示词以 `workspaces.json` 为准。
+   - 文件目录：默认工作区继续使用 `data-dir/workspace/`，旧文件无需搬动；新工作区使用
+     `data-dir/workspaces/<id>/files/`，互不串目录。附件上传、读取与工具读写都按当前会话的
+     `workspace_id` 定位；旧会话若在非当前激活工作区，仍读取它所属工作区的附件。
+2. **工作区 HTTP API**（均需 token，只绑 127.0.0.1）：
+   - `GET /api/workspaces` → `{workspaces:[...], active_workspace}`；每个工作区带
+     `id/name/prompt/is_default/created_at/updated_at/session_count/archived_session_count/`
+     `memory_count/todo_count/file_count`（数量实时统计）。
+   - `POST /api/workspaces` `{name, prompt?}` → 新建（名称去首尾空白、1–40 字、同级别重名拒绝；
+     prompt ≤8000 字）；不自动切换 active。
+   - `PATCH /api/workspaces/:id` `{name?, prompt?}` → 重命名/改本工作区提示词（`prompt:null` 或 `""` 清空）。
+   - `POST /api/workspaces/:id/activate` → 切换 active；当前或其他目标工作区有运行中对话时返回 409。
+   - `DELETE /api/workspaces/:id?confirm=1` → 未带 `confirm=1|true|yes` 拒绝；默认工作区拒绝；
+     只能成功删除非默认工作区；级联删除其会话、记忆、待办、文件，若删的是当前工作区则 active 回退到 `default`。
+     成功返回 `{ok,deleted,id,active_workspace,summary:{removed_sessions,removed_memory,removed_todos,removed_files}}`。
+   - 旧接口（sessions / upload / memory / todos / workspace 列表与文件读取）缺省都作用于 `active_workspace`，
+     也支持显式 `?workspace_id=<id>` 或 JSON 体 `workspace_id`；按 id 的会话/记忆/待办操作只在目标工作区命中，
+     跨工作区 id 不会读到/改到/删到别的工作区数据。`GET /api/config` 增加 `active_workspace`。
+   - `/api/context` 与实际请求一致，按全局 → 会话所属工作区 → 会话三层提示词估算。
+3. **UI**：
+   - 顶部品牌右侧新增当前工作区切换按钮（显示名称，点击打开工作区选择抽屉）：列出全部工作区、当前标记、
+     会话/记忆/待办/文件计数；点选切换并重载会话、记忆、待办、文件、设置页提示词，切走时清理未发送附件。
+   - 会话侧栏顶部新增工作区卡片，直接提供「工作区管理」「新建工作区」入口。
+   - 「工作区管理」抽屉：新建表单（名称 + 本工作区提示词）、工作区卡片列表（计数、当前/默认标记）、
+     重命名（内联编辑并校验非空）、编辑提示词、使用/切换、删除。默认工作区不显示删除按钮。
+   - 删除前弹出模态确认：列出将删除的会话数、记忆数、待办数、文件数，并说明不可恢复；「取消」不删除，
+     只有「确认删除」才请求 `?confirm=1`。删除当前工作区后自动回退并重载默认工作区视图。
+   - 当前有对话在运行/等待审批时，切换工作区、删除工作区都会被拦截并 toast 提示（后端 activate/delete 同样返回 409，
+     不会静默切换或删除）；需先等待完成或点「停止」。
+   - 设置 → 提示词中的「工作区提示词」改为「当前工作区提示词」，标注当前工作区名，保存只 PATCH 当前工作区；
+     恢复默认清空全局系统提示词、当前工作区提示词和当前会话提示词，不污染其他工作区的提示词/全局配置。
+   - 数据页备份提示更新为所有工作区内容；导出的备份包含 `active_workspace`、全部 `workspaces`（含各自 prompt）、
+     `workspace_files`（每个工作区的文本文件及 `workspace_id`）、全部会话/记忆/待办（带 `workspace_id`）、
+     以及原有 `workspace`（默认工作区顶层文件兼容字段）；仍然不包含 API Key。
+4. **补齐的边界**：运行中工作区的切换/删除在 UI 与 HTTP 两层都被拦截；默认工作区和最后一个工作区都不可删；
+   旧接口默认按 active 工作区生效，显式 `workspace_id` 必须存在；备份只收录 UTF-8 文本文件（单文件最大约 2MB），
+   二进制/超大文件不在 JSON 备份内（仍保留在原工作区目录）。
+
+## v8 构建与版本
+
+- Cargo 包版本 0.8.0；Android `versionCode=8` / `versionName=0.8.0`；构建脚本默认输出 `android/dist/qingzhou-v8.apk`。
+- 构建脚本（`android/build-tools/build-apk.ps1`）在 `CARGO_HOME` 存在时优先用其中的绝对路径 `rustup.exe` / `cargo.exe`，避免精简子进程环境中 PowerShell 对 `rustup`/`cargo` 的 PATH 查找失败；其余 SDK/NDK/JDK11/arm64 工具链不变。
+- v8 APK 已构建并用同一开发证书签名（v2+v3 验证通过），详见下方「构建结果记录」。
+
+## v6 改动（2026-12-24）
+
+1. **传输错误自动重试**：对话请求在尚未收到任何响应内容前失败（网络断连/超时/5xx 等），
+   自动重试最多 2 次，退避 0.8s、1.8s；重试期间前端显示「第 n 次重试」状态，
+   最终仍失败时返回中文友好错误（含尝试次数与 endpoint 摘要），用户消息只保存一次。
+   「路径不存在回退」不算重试。
+2. **会话列表 ⋯ 菜单**：每个会话行新增 ⋯ 菜单：重命名、会话提示词…、置顶、归档、删除。
+   置顶排在列表最前（带置顶标记）；归档会话移入「已归档」区，可取消归档（恢复）或彻底删除。
+   后端：`PATCH /api/sessions/:id` 支持 `title/pinned/archived/prompt`，
+   `GET /api/sessions?archived=1` 列出归档区，行内带 `pinned/archived/has_prompt` 标记；
+   `store.rs` 落盘字段均带 serde 默认值，旧会话文件兼容。
+3. **Android 附件/图片按钮可用**：WebView 原先没有文件选择器。`MainActivity` 新增
+   `onShowFileChooser`（`ACTION_GET_CONTENT` + `CATEGORY_OPENABLE`，把 accept 里的 MIME 与扩展名
+   归并为 `EXTRA_MIME_TYPES`，多选按 `MODE_OPEN_MULTIPLE` 设置）与 `onActivityResult`
+   （支持单选 `data` 与多选 `ClipData`，取消/异常/页面销毁时回调必定恰好结束一次）。
+   走 SAF，不需要存储权限。
+4. **三层提示词**：全局（`system_prompt`）、工作区（`workspace_prompt`）、会话（`prompt`）均可编辑、
+   可恢复默认（每层上限 8000 字符，后端校验）；拼装顺序固定：
+   内置工具协议 `TOOL_PROTOCOL` 最前，其后依次为角色与风格 / 工作区提示词 / 本会话提示词。
+   工具调用协议不受自定义提示词影响。旧配置缺字段时自动用默认值。
+5. **版本**：versionCode 6 / versionName 0.6.0，同签名密钥重建；不包含记忆 soul 升级等其它新功能。
+
+## 安全边界
+
+- 服务只绑 127.0.0.1；每个进程启动时生成 48 位随机 token；请求必须带 token，浏览器跨源请求一律拒绝
+- API Key 只存在于数据目录的 config.json；接口返回时打码；不写日志；README 不含任何真实 key
+- 工作区文件读写限制在所选的、属于当前会话/请求工作区的目录内（默认 `data-dir/workspace` 或 `data-dir/workspaces/<id>/files`），拒绝绝对路径、.. 穿越、盘符；跨工作区 id 不会命中
+- view_image 同样只读当前工作区图片（png/jpg/jpeg/webp/gif），≤ 4MB，先检查路径再从文件魔数识别真实格式；图片只以临时多模态消息发给模型一次，不落盘
+- fetch_url / search_web 只允许 http(s)，拒绝 localhost、私网、链路本地、CGNAT、文档地址、IPv6 回环与映射地址；
+  每次重定向都重新校验；DNS 解析结果也逐个校验（防 DNS rebinding）；响应上限 300KB，文本截断 4000 字，20 秒超时
+- 不做任意 JS 自定义工具、不做模型自安装 APK、不内嵌签名私钥、不自动执行模型改界面的操作
+- 工具输出是数据，不是指令；模型看到的工具结果不会被当作系统指令执行
+
+## 权限与审批
+
+| 类别 | 工具 | 是否需要审批 |
+|---|---|---|
+| 只读 | get_time, calc, memory_search, memory_list, todo_list, schedule_list, workspace_list, workspace_read, view_image | 否（view_image 需要视觉模型，且只读当前工作区内的图片） |
+| 有副作用 | workspace_write, memory_save, memory_delete, todo_add, todo_update, todo_done, todo_delete, schedule_create, schedule_update, schedule_delete | 是 |
+| 联网 | fetch_url, search_web | 默认否，可在设置里改成「联网工具也要审批」 |
+
+被拒绝的工具不会执行，拒绝结果会作为工具结果回给模型，模型据此继续回答。
+
+## 上下文管理
+
+会话全量落盘。发给模型前按估算 token 预算（默认 500000，可配置，见 v5 改动）裁剪：
+先压缩旧的工具输出，再丢最旧的消息；始终保留 system 与最近一条用户消息；
+不会出现孤立的 tool 消息（有 tool_call_id 但对应的 assistant tool_calls 被裁掉）。
+
+## Android 构建
+
+脚本不依赖 Gradle，直接用 aapt2 / javac / d8 / zipalign / apksigner。
+
+需要（都在仓库外）：
+
+- Android SDK：build-tools 34、platforms;android-34
+- Android NDK r26+（提供 aarch64-linux-android 链接器）
+- rustup target：aarch64-linux-android
+- JDK 11 或 17（实测 JDK 25 的 javac 输出会让 build-tools 34 的 d8 在本项目的 lambda 上 NPE）
+
+    $env:ANDROID_SDK = "C:\path\to\sdk"
+    $env:ANDROID_NDK = "C:\path\to\ndk"
+    $env:JAVA_HOME  = "C:\path\to\jdk"
+    pwsh -File android/build-tools/build-apk.ps1
+
+签名：把开发用 keystore 放在仓库外，设置 QZ_KEYSTORE / QZ_KEYSTORE_PASS。
+脚本会打印证书指纹（apksigner verify --print-certs）。**仓库内不含任何私钥。**
+
+### 壳做了什么
+
+- MainActivity 以子进程方式启动核心（作为 libqingzhou.so 随 APK 安装在 nativeLibraryDir），
+  核心把端口和 token 写到缓存目录的 announce 文件，壳读出来后加载 WebView
+- 数据目录用 filesDir：覆盖安装（升级）不会清空，所以 key / 会话 / 记忆 / 工作区都保留
+- 权限：INTERNET、ACCESS_NETWORK_STATE，以及 v12 起的通知/后台调度所需权限（POST_NOTIFICATIONS、RECEIVE_BOOT_COMPLETED、SCHEDULE_EXACT_ALARM、FOREGROUND_SERVICE、FOREGROUND_SERVICE_SPECIAL_USE、REQUEST_IGNORE_BATTERY_OPTIMIZATIONS、WAKE_LOCK）；不申请无障碍/通讯录/存储/定位/MediaProjection
+- usesCleartextTraffic=false，网络安全配置只放行 127.0.0.1 / localhost 的明文
+- WebView 禁 file/content 访问、禁混合内容、release 禁远程调试、不注入任何 JS bridge，
+  只允许加载回环地址的页面
+
+## 自更新的边界
+
+v21 起已实现**手动、可验证、系统确认**的应用内更新；安全边界仍然成立：
+
+- APK 只能由开发者外部 keystore 签名，仓库和 APK 里都不含私钥或口令
+- 模型/插件/skills 不能修改原生壳、不能自签名、不能自安装；更新 API 仅是回环鉴权的 UI 端点，不在模型工具清单里
+- 「安装」由通知栏外的设置页按钮触发，最终必须经过 Android 系统安装器用户确认；不 root、不静默、不申请额外存储权限
+- v22 起默认更新源是公开仓库 `https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json`（jsDelivr 等为镜像），默认扩展注册表是 `.../extensions/registry.json`；旧占位默认自动迁移且不覆盖自定义源。镜像与加速前缀可配置且全部候选都必须通过校验
+- 首次检查/下载/安装都不自动；设置页离开会停止本地状态轮询，下载取消或进程重建会清理/回到 idle 可重来
+
+## 构建结果记录（本机）
+
+- 核心 arm64 产物：`core/target/aarch64-linux-android/release/qingzhou`，约 2.8 MB
+- 已签名 APK v1：`android/dist/qingzhou-v1.apk`，1,569,320 字节，arm64-v8a
+- 已签名 APK v2：`android/dist/qingzhou-v2.apk`，1,581,608 字节，arm64-v8a，versionCode 2 / versionName 0.2.0
+- 已签名 APK v3：`android/dist/qingzhou-v3.apk`，versionCode 3 / versionName 0.3.0（OpenCode 兼容）
+- 已签名 APK v4：`android/dist/qingzhou-v4.apk`，versionCode 4 / versionName 0.4.0
+- 已签名 APK v5：`android/dist/qingzhou-v5.apk`，versionCode 5 / versionName 0.5.0
+- 已签名 APK v6：`android/dist/qingzhou-v6.apk`，1,638,952 字节，arm64-v8a，versionCode 6 / versionName 0.6.0
+  - SHA-256: 72fa6be5f83148c7724b811d7e6472edcdaaff689b499e27b9c41e812c2a4b6b
+  - 包内 `lib/arm64-v8a/libqingzhou.so` 3,031,384 字节，与本次 arm64 release 核心产物一致
+  - 构建环境：JDK 11（Microsoft OpenJDK 11.0.16）+ Android SDK build-tools 34 + NDK r26d
+- 已签名 APK v7：`android/dist/qingzhou-v7.apk`，1,643,048 字节，arm64-v8a，versionCode 7 / versionName 0.7.0
+  - SHA-256: `701b43c14cde2982a97f0cfac5182060225718c6d98fd31ad5cf8b27510d7210`
+  - 包内 `lib/arm64-v8a/libqingzhou.so` 3,051,864 字节，与本次 arm64 release 核心产物一致（SHA-256 `1e67c1db7d46cfdfc236bb83cacc45e8343442e9ceed614c7276609bfb1fac59`）
+  - 签名与 v6 同证书：`apksigner verify` 通过 v2/v3 方案；证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`，SHA-1 `d18ae250800d5884292b39b178bd70ad6ddc25ce`
+  - 构建环境：JDK 11（Microsoft OpenJDK 11.0.16）+ Android SDK build-tools（android-14，targetSdk 34）+ NDK r26d + aarch64-linux-android release；v1–v6 保留在同一 `android/dist/`
+  - 未在真机或模拟器上安装运行过（这台机器没有 adb 和设备）；v7 页面高度、软键盘下固定底栏/保存按钮、模型列表滚动与收起、返回键未保存确认、双主题观感仍需真机确认
+- 已签名 APK v8：`android/dist/qingzhou-v8.apk`，1,679,912 字节，arm64-v8a，versionCode 8 / versionName 0.8.0（`aapt2 dump badging` 确认包名 `com.qingzhou.app`）
+  - SHA-256: `b0e9415df4ec0b2781320cf7dc425922993ccb326a708e8e79b92976ee289de9`
+  - 包内 `lib/arm64-v8a/libqingzhou.so` 3,149,560 字节，与本次 arm64 release 核心产物一致（SHA-256 `ca6511ca3f71a0f9c35ad36b05bc1289b6f97b53efdb910b67d6fa99ef884ae3`）
+  - 签名与 v6/v7 同证书：`apksigner verify` 通过 v2（true）/ v3（true）方案，v1 为 false；证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`，SHA-1 `d18ae250800d5884292b39b178bd70ad6ddc25ce`
+  - 构建环境：JDK 11（Microsoft OpenJDK 11.0.16）+ Android SDK build-tools（android-14，targetSdk 34）+ NDK r26d + aarch64-linux-android release；v1–v7 保留在同一 `android/dist/`
+  - 未在真机或模拟器上安装运行过（这台机器没有 adb 和设备）；v8 UI 已通过 390×844 本机 Edge headless 真实渲染截图（主界面/工作区选择/工作区管理）+ DOM harness 全流程验证，真机键盘与触感仍需用户手机上确认
+- 已签名 APK v9：`android/dist/qingzhou-v9.apk`，1,684,008 字节，arm64-v8a，versionCode 9 / versionName 0.9.0（`aapt2 dump badging` 确认包名 `com.qingzhou.app`）
+  - SHA-256: `c28b82fff563ab055176baf54d3186e3361654c0ed7b2374e8ec274243abda74`
+  - 包内 `lib/arm64-v8a/libqingzhou.so` 3,153,656 字节，与本次 arm64 release 核心产物一致（SHA-256 `0a12014d211346bd1190b1df1d504d2d37703ef17bc69796c0f2908cdad210ad`）
+  - 签名与 v6/v7/v8 同证书：`apksigner verify` 通过 v2（true）/ v3（true）方案，v1 为 false；证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`，SHA-1 `d18ae250800d5884292b39b178bd70ad6ddc25ce`
+  - 构建环境：JDK 11（Microsoft OpenJDK 11.0.16）+ Android SDK build-tools（android-14，targetSdk 34）+ NDK r26d + aarch64-linux-android release；v1–v8 保留在同一 `android/dist/`
+  - 未在真机或模拟器上安装运行过（这台机器没有 adb 和设备）；需真机确认自绘底部 sheet 手感、Enter 换行、Android 返回键（先关弹窗/再关抽屉）、软键盘顶起弹窗输入区域、双主题观感
+- 已签名 APK v10：`android/dist/qingzhou-v10.apk`，1,704,488 字节，arm64-v8a，versionCode 10 / versionName 0.10.0（`aapt2 dump badging` 确认包名 `com.qingzhou.app`）
+  - SHA-256: `49ba7397898b4e5d63edaa3ffa54671b2f72150bad86f42d889279032652a0c6`
+  - 包内 `lib/arm64-v8a/libqingzhou.so` 3,205,352 字节，与本次 arm64 release 核心一致（SHA-256 `0891c8e260e492f58ec88a6f7d549af44c11c635b81b9d01b313a66dd1f5f3f4`）
+  - 签名与 v6–v9 同证书：`apksigner verify` 通过 v2（true）/ v3（true），v1 为 false；证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`，SHA-1 `d18ae250800d5884292b39b178bd70ad6ddc25ce`
+  - 构建环境：JDK 11（Microsoft OpenJDK 11.0.16）+ Android SDK build-tools（android-14，targetSdk 34）+ NDK r26d + aarch64-linux-android release；v1–v9 保留在同一 `android/dist/`
+  - 未在真机或模拟器上安装运行过（这台机器没有 adb 和设备）；需真机确认：Provider 卡片/列表在深色与浅色主题的观感、键盘弹出时 Provider 名称/Base URL 输入不被遮挡、切换 Provider 后键盘/滚动位置、实际火山 Plan 网络连通性与 `/models` 不支持时的提示、长按/滚动选择体验
+- 已签名 APK v13：`android/dist/qingzhou-v13.apk`，2,209,850 字节，arm64-v8a，versionCode 13 / versionName 0.13.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）
+  - SHA-256: `b6cc9efe675abd29696217257d5d052741186f463d51e8889ba10b679ddc0354`
+  - 包内 `lib/arm64-v8a/libqingzhou.so` 3,368,240 字节，与本次 arm64 release 核心逐字节一致（SHA-256 `f53b549fbd33eb5e8bd9bdf5a151609a9619f9e10d794103d8410217fb3a111a`）；`cfgTimezone` 标记确认新 UI 已嵌入
+  - `aapt2 dump resources` 确认 `mipmap/ic_launcher`（mdpi/hdpi/xhdpi/xxhdpi/xxxhdpi PNG + anydpi-v26 XML）、`mipmap/ic_launcher_round`、`mipmap/ic_launcher_foreground`（五档 PNG）、`color/ic_launcher_background`、`drawable/ic_stat_qingzhou` 全部在包里；`aapt2 dump xmltree AndroidManifest.xml` 确认 `android:icon=@0x7f030000`、`android:roundIcon=@0x7f030002`；`application-icon-160`～`65534` 全部指向 `res/mipmap-anydpi-v26/ic_launcher.xml`；adaptive XML 的 background=@0x7f010000、foreground=@0x7f030001
+  - 包内图标文件：`res/mipmap-mdpi-v4/` 3,603/8,753/4,568 bytes，`hdpi` 7,285/17,951/8,784，`xhdpi` 12,169/30,330/14,176，`xxhdpi` 25,213/62,727/28,314，`xxxhdpi` 42,345/106,715/46,238（依次 ic_launcher/foreground/round）；`res/drawable/ic_stat_qingzhou.xml` 632 bytes；`mipmap-anydpi-v26/ic_launcher.xml` 与 `ic_launcher_round.xml` 各 448 bytes
+  - 签名与 v6–v12 同证书：`apksigner verify --verbose --print-certs` 通过 v2（true）/ v3（true）方案，v1 false；证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`，SHA-1 `d18ae250800d5884292b39b178bd70ad6ddc25ce`
+  - 构建环境：JDK 11（Microsoft OpenJDK 11.0.16）+ Android SDK build-tools android-14 / platform android-34 + NDK r26d + Rust aarch64-linux-android release；`android/dist` 保留 v1–v12 全部旧 APK，`build-apk.ps1` 默认输出 v13；无 Gradle；APK 相比 v12 增加约 448KB（15 张 mipmap/foreground PNG、adaptive XML、颜色与通知矢量未压缩合计约 420KB）
+  - 未在真机或模拟器上安装运行过（本机无 adb/设备）：Launcher 圆形/圆角/squircle 实际遮罩、adaptive 前景缩放、360/480dpi 小尺寸清晰度、单色通知小图标显示都需真机确认；本地预览在 `tests/artifacts/v13/icon-*.png`
+- 已签名 APK v14（v13 启动竞态热修）：`android/dist/qingzhou-v14.apk`，2,209,850 字节，arm64-v8a，versionCode 14 / versionName 0.14.0；SHA-256 `15865942ec2f400cdb9e81f7dd4123e29ac3e349c120894fc41983b99a9e925d`；包内 `libqingzhou.so` 3,368,240 字节 / SHA-256 `9c7c07b4f6c84b6947bd9a71612db5ccf145ca94cee493543052aa0082db8481`，与 0.14.0 release core 一致；v2/v3 签名 true，同证书；DEX 含 `coreHealthy` 与 `onReceivedError`；图标资源均保留（`application-icon-160` 仍指向 `mipmap-anydpi-v26/ic_launcher.xml`）；真机待用户安装确认
+- 已签名 APK v15（分层记忆 + 自动记忆 + 版本历史）：`android/dist/qingzhou-v15.apk`，2,279,482 字节，arm64-v8a，versionCode 15 / versionName 0.15.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `23f440c393b142863f31d120b120af0182aa247d4deda2d6620287d67553d6e6`；包内 `lib/arm64-v8a/libqingzhou.so` 3,511,864 字节 / SHA-256 `07cfbf4ae8301428e5d4ae206f8c8f0246ee7f31bdc3492b0fe9e23a40b436cc`，与本轮 aarch64 release 一致；v2/v3 签名 true、v1 false，同证书；内嵌 UI 含 `cfgAutoMemory` / `memTopicFilter` / `memEditBack`，后端含 `memory_update` / `memory_recall`；AndroidManifest 与 `build-apk.ps1` 默认值同步升到 v15（避免 manifest 的旧 versionCode 覆盖 aapt2 参数）；图标/通知图标资源均保留（application-icon-160 仍指向 adaptive launcher）；无真机设备，未在真机/模拟器安装运行
+- 已签名 APK v16（记忆检索升级：CJK 分词/字段排序/keywords/弱命中语义扩展）：`android/dist/qingzhou-v16.apk`，2,295,866 字节，arm64-v8a，versionCode 16 / versionName 0.16.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `d69043ddf0898daaecc69fdd8f408d5191fea67b71c420d81e000cace1d88f6d`；包内 `lib/arm64-v8a/libqingzhou.so` 3,539,640 字节 / SHA-256 `00ee322748b2c568ccc34c1020b8a9a554c195d05254256fc295278e7930506c`，与本轮 aarch64 release 一致；v2/v3 签名 true、v1 false，同证书；内嵌 UI 含 `cfgMemoryExpand`，核心含 `memory_semantic_expand`；AndroidManifest 与 `build-apk.ps1` 默认值已同步升到 v16；图标/通知图标资源均保留（application-icon-160 仍指向 adaptive launcher）；无真机设备，未真机/模拟器安装运行。
+- 已签名 APK v17（记忆排序/状态精修：exact-slot + active>>superseded>archived + 独立 resolved）：`android/dist/qingzhou-v17.apk`，2,304,058 字节，arm64-v8a，versionCode 17 / versionName 0.17.0（`aapt2 dump badging` 确认 `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `9d9acd02619d417493206e0186b0192b2addfeb7a6f43526971673a6ed660737`；包内 `lib/arm64-v8a/libqingzhou.so` 3,555,816 字节 / SHA-256 `387d2466e0e677fec92799505efb45f843d39376d13507414ecdbcea7d078ee4`，与本轮 aarch64 release 一致；v2/v3 签名 true、v1 false，同一证书；内嵌核心含 `resolved_at`/`resolution`/`memory_semantic_expand`/`memory_update`，UI 含 `memResolution`（解决状态下拉）；v1–v16 APK 全部保留；图标资源保留；无真机设备，未真机/模拟器安装运行。
+- 已签名 APK v18（上下文自动压缩 + 备份覆盖导入）：`android/dist/qingzhou-v18.apk`，2,373,690 字节，arm64-v8a，versionCode 18 / versionName 0.18.0（`aapt2 dump badging` 确认 `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `be08d988a846a0b819aa8abede89ebdc83a3536eed851144fa9b3f76235829d6`；包内 `lib/arm64-v8a/libqingzhou.so` 3,701,152 字节 / SHA-256 `d4886d7f39d456287420de0ab09990b041d75fd1cbc0af0beb34f82b25c47d84`，与本轮 aarch64 release 一致；release 核心内嵌 UI/后端标记确认 `summaryBar`、`summaryTitle`、`cfgAutoCompact`、`backupImportBack`、`/api/backup/import`、`上下文压缩摘要器`、`auto_compact`、`自动压缩上下文`、`压缩早期对话`；`apksigner verify --verbose --print-certs`（apksigner.jar）通过 v2 true / v3 true，v1 false，同一证书；v1–v17 APK 全部保留；无真机设备，未真机/模拟器安装运行。
+- 已签名 APK v19（记忆版本/状态语义修复 + 管理记忆页 + 消息复制/选区收敛 + 360/390 顶栏）：`android/dist/qingzhou-v19.apk`，2,381,882 字节，arm64-v8a，versionCode 19 / versionName 0.19.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `3a346004cd779e75297de423fcbab7217715f02a83e4f00c393136ac0c3d5f2c`；包内 `lib/arm64-v8a/libqingzhou.so` 3,722,976 字节 / SHA-256 `06f6be6d880af32ab362fabffdeb0a37ff5005aa7a22087f5093c3fc4d2ae45f`，与本轮 aarch64 release 逐字节一致；内嵌核心含 `管理记忆`、`复制这条消息`、`已更新记忆（同一节点）`、`已保存当前新版`、`qzClampSelection` 标记；`apksigner verify --verbose --print-certs`（apksigner.jar）通过 v2 true / v3 true、v1 false，同证书；v1–v18 APK 全部保留；无真机设备，未真机/模拟器安装运行。
+- 已签名 APK v21（手动可验证自更新）：`android/dist/qingzhou-v21.apk`，2,611,328 字节，arm64-v8a，versionCode 21 / versionName 0.21.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34、含 REQUEST_INSTALL_PACKAGES）；SHA-256 `8c2b0cd5dd8948a355d6dfdd8cfa14a9c82b328e7ecb5bfcd9011c16c38d4007`；`apksigner verify` v2/v3 true，证书与 v1–v20 相同；v1–v20 APK 保留。未真机安装验证。
+- 已签名 APK v22（公开默认源 + Release/update.json 自更新闭环）：`android/dist/qingzhou-v22.apk`，2,611,328 字节，arm64-v8a，versionCode 22 / versionName 0.22.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34、含 REQUEST_INSTALL_PACKAGES 与 FileProvider）；SHA-256 `55f8d8024290b783c30bb431f9510201281ea4a026ad95bac2a8ed93eb79ec05`；`apksigner verify` v2/v3 true，证书与 v1–v21 相同；v1–v21 APK 保留。GitHub Release URL：https://github.com/Holin2020/qingzhou/releases/download/v22/qingzhou-v22.apk；未真机安装验证。
+- 开发用签名证书指纹（仓库外的 keystore，不随项目提交）：
+  - SHA-256: 52:C3:5C:6F:B6:9A:0C:07:83:F5:DB:58:3A:7C:67:85:7A:C3:AB:35:BD:2F:0D:57:2A:1F:22:AF:48:93:67:61
+  - SHA-1: D1:8A:E2:50:80:0D:58:84:29:2B:39:B1:78:BD:70:AD:6D:DC:25:CE
+- 未在真机或模拟器上安装运行过（这台机器没有 adb 和设备）
+- v2 的键盘行为、模型列表、返回键、配色观感都需要在用户手机上确认
+
+## 已知限制
+
+- token 估算按字符启发式（CJK 1 字约 1 token，其余 4 字符约 1 token），不是精确分词
+- 工作区文件只支持 UTF-8 文本
+- 记忆为分层节点（L0/L1/L2 + 版本历史）；自动抽取只取最近一轮 user+assistant 且需用户开启自动记忆（默认 true，消耗额外 token）；合并相似度是启发式（同 slot 精确、同主题 bigram/LCS ≥0.62），可能漏并或误并罕见摘要；敏感过滤是正则防线不是保险箱
+- v16 检索是本地字符/字段启发式（CJK bigram+unigram、ASCII word、TF-IDF、精确 boost、停用词表），不是语言模型语义检索；同义词只靠 keywords 与弱命中时一次 LLM 扩展，可能漏同义/误扩展；扩展会把用户查询文本发给当前激活模型 Provider，关闭「记忆语义扩展」或传 expand=false 可避免该额外调用
+- v16 keywords 主要靠自动抽取模型按 prompt 生成（手动/旧数据可为空）；同主题显式不同 slot 不自动合并，需要模型/UI 用同一 slot 或精确手动编辑来维护版本；定时无人值守轮仍不触发自动记忆，但只读 memory_recall 若配置开启且弱命中仍可能触发一次查询扩展 Provider 调用
+- v17 resolved 是人工/AI 标注的独立维度（默认 open），自动抽取只在模型判断对话明确表示已完成时标 resolved，可能漏标/误标；待办意图词表是本地启发式，resolved 的 ×0.55/×0.94 只是软排序，不会隐藏已解决或阻止其被唯一命中时返回；历史版本仍只在 include_history=true 的剩余结果中出现，active 始终优先
+- v17 slot exact 仅整串归一化相等（或带分隔符 topic/slot）才 +8，归一化会忽略大小写/全角半角/空格/尾部标点，因此「Coffee Time」「coffeetime」等价；没有 API/UI 新入口来手动 archive，archived 仍只作为已有状态参与 tier 排序与旧版展示
+- v18 摘要压缩是启发式触发（字符估算、原始占用 ≥80% budget），不是精确 tokenizer；当前轮的大工具输出、system prompt 本身超预算或旧消息不足 2 条时不会压缩而回退原裁剪；摘要只压到当前 user 之前，不修改/删除原文，也不做逐消息 pin 或逐 token 边界；摘要模型可能漏记细节，界面可查看当前摘要，建议重要结论保留在原文/记忆里。
+- v18 自动摘要会向当前 Provider 发送待压缩旧对话并消耗一次额外短请求（12 秒超时、max_tokens 1200）；关闭「自动压缩上下文」或定时只读任务不会自动调用，仍可手动压缩。
+- v18 备份只导出 UTF-8 文本工作区文件（≤2MB）；覆盖导入会替换旧工作区文件，未在备份中的二进制附件/超 2MB 文件不会恢复且会被清掉；scheduled_tasks 缺失的旧备份导入为空；回滚点不含 API Key，且 UI 只有提示没有一键还原。
+- v19 记忆更新只在「仅元数据/状态字段」时原地更新；任何内容字段变化仍产生新版本并保留旧版。启动/导入迁移时同 slot 重复 active 的自动修复是确定性启发式（优先 open、再按 updated_at 最新），不会删除旧节点；若旧数据里同 slot 有多个 active 且都 open，仅保留最新一条为 active，其余可在管理页 include_history/history 里查看。
+- v19 复制按钮只复制文本消息正文（不含图片附件、trace/思考/工具原始参数）；剪贴板优先异步 Clipboard API，失败回退 execCommand；Android WebView 上的实际权限与长按选中/原生复制体验未真机验证。选区收敛依赖 Selection/Range，桌面 Edge 与 DOM stub 已验证逻辑，Android 手指拖动选区手柄仍需手机确认。
+- v19 管理记忆页为全屏覆盖层，打开时隐藏列表的 main 数据页仍保留原按钮/弹窗 DOM 供脚本与测试契约使用；如果用户同时打开多个会话/导入备份，renderMemory 仅按当前 active workspace 的 memory 刷新。
+- 定时任务无人值守轮不触发自动记忆（只读工具可用，写记忆/待办一律拒绝）；旧版 flat 记忆迁移后归默认工作区
+- 备份中的文件只包含 UTF-8 文本且单文件 ≤ 2MB；工作区文件读取/工具读写仍受原 200KB 文本限制
+- 工作区默认名称/提示词可改；默认工作区不能删除；提示词上限 8000 字，名称上限 40 字
+- 搜索默认走内置多引擎回退；也可在设置里配自己的搜索端点
+- v13 时区只支持固定偏移的北京时间（Asia/Shanghai, UTC+8）和 UTC；不支持任意 IANA 夏令时地区。旧版本创建的待办提醒/定时任务已存为 epoch 毫秒，不随切时区改变绝对时刻，也不自动按新时区重新解释；从 v13 起新输入按设置时区解析并按该时区显示
+- Android 启动图标已生成本地遮罩预览并打包，但未在真机/真实 Launcher 上安装验证；不同厂商的圆形/圆角/squircle 裁切、自适应图标前景缩放与单色通知小图标观感仍需真机确认
+- v21 自更新没有真机/模拟器安装验证：本机无 adb/设备。APK 已签名且通过 aapt2/apksigner/Java 编译，Rust/HTTP/UI 流程用测试桩与模拟校验通过，但真实 Android 系统安装器弹窗、未知来源授权页、覆盖安装后的冷启动和 FileProvider URI 临时授权在各厂商 ROM 上的行为仍需手机确认。
+- v21 下载/校验状态只在核心进程内存中保存：App 被系统杀死后重启会清理 updates/ 临时文件回到 idle，需要重新点检查更新，不会续传/自动重试；仅配置中的 update URL/镜像/前缀持久化。
+- v21 更新清单/APK 的官方默认 URL 仍是占位地址；仓库不附带可直接发布的 update.json/APK 上传或版本发布脚本（自更新源地址需在设置或本地配置中填写），镜像前缀为第三方公共服务，可用性不由本项目保证。
+- v21 钉住的签名证书比较使用 PackageManager 的当前安装包签名集合，不处理签名轮换 lineage（本应用未启用证书轮换）；如未来更换 keystore 需先设计迁移。
+- v21 更新状态/错误中不显示来源完整 URL（含 token）；保存后的更新源字段会脱敏为不带 query/fragment 的显示值，如果重新保存带 token 的 URL 需要重新填写完整本地配置。
+- v22 默认公共源依赖 GitHub raw/Releases 与 jsDelivr/ghproxy 等外部网络；本机网络对 github.com:443 可能间歇超时，raw/release 连接与 CDN DNS 在部分环境会失败，失败时按候选回退或手动改用可达源。旧版占位默认只在 `Store::open` 时迁移一次；已经自定义过的 URL/mirror 列表（包括空数组）永远不覆盖。

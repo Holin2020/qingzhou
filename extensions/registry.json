@@ -1,0 +1,59 @@
+{
+  "format": "qingzhou-registry",
+  "version": 1,
+  "entries": [
+    {
+      "id": "official-checklist",
+      "name": "官方结构化检查清单",
+      "type": "skill",
+      "version": "1.0.0",
+      "description": "把复杂任务拆成检查清单、标出未知项并按优先级输出下一步",
+      "author": "轻舟示例",
+      "official": true,
+      "min_app_version": "0.20.0",
+      "download_url": "https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/official-checklist-1.0.0.zip",
+      "mirrors": [
+        "https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/official-checklist-1.0.0.zip",
+        "https://fastly.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/official-checklist-1.0.0.zip"
+      ],
+      "sha256": "0c25204cad87f6eb9de5c1d8591e05003b64c09feb22d420f046319f4832290f",
+      "size": 921,
+      "signature": "fVhkBl1xaLNegP/fNXPgNvKrJYH3aK49s5Nof/Tf2CkOVj66vRlNrcOYO3DJcKhdDzyAybyu/quP4HYi3KPYCA==",
+      "permissions": {
+        "files": [
+          "SKILL.md",
+          "references/template.md"
+        ],
+        "tools": [],
+        "secrets": []
+      }
+    },
+    {
+      "id": "official-weather",
+      "name": "官方天气示例",
+      "type": "plugin",
+      "version": "1.0.0",
+      "description": "示例声明式 HTTP 插件：通过 wttr.in 查询当前天气（只读 GET）",
+      "author": "轻舟示例",
+      "official": true,
+      "min_app_version": "0.20.0",
+      "download_url": "https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/official-weather-1.0.0.zip",
+      "mirrors": [
+        "https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/official-weather-1.0.0.zip",
+        "https://fastly.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/official-weather-1.0.0.zip"
+      ],
+      "sha256": "f543e00e407fa82e48a6d514a34a3434a31397c7c8f6e520a6c0ed2e88d519dc",
+      "size": 925,
+      "signature": "D/n/Z6FHe0T+00z5YfwUU52YkR34c4af+Qs5t3gS7dLLlUJMyCB9HCUtMKQRgpYzxS3JZbjZc0hbGkbwDAecDA==",
+      "permissions": {
+        "domains": [
+          "wttr.in"
+        ],
+        "tools": [
+          "weather"
+        ],
+        "secrets": []
+      }
+    }
+  ]
+}

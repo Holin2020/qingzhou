@@ -1,0 +1,58 @@
+{
+  "format": "qingzhou-extensions-source",
+  "version": 1,
+  "packages": [
+    {
+      "id": "fixture-skill",
+      "name": "Fixture Skill",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "fixture-skill-v1",
+      "description": "Fixture skill v1 (official signed)",
+      "author": "Fixture Author",
+      "permissions": {
+        "files": [
+          "SKILL.md",
+          "references/note.txt"
+        ],
+        "tools": [],
+        "secrets": []
+      },
+      "official": true,
+      "min_app_version": "0.20.0"
+    },
+    {
+      "id": "fixture-plugin",
+      "name": "Fixture Plugin",
+      "type": "plugin",
+      "version": "1.0.0",
+      "path": "fixture-plugin",
+      "description": "Fixture plugin (official signed)",
+      "author": "Fixture Author",
+      "permissions": {
+        "domains": [
+          "example.com"
+        ],
+        "tools": [
+          "ping"
+        ],
+        "secrets": [
+          "TOKEN"
+        ]
+      },
+      "official": true,
+      "min_app_version": "0.20.0"
+    },
+    {
+      "id": "third-skill",
+      "name": "Third Party Fixture",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "third-skill",
+      "description": "Third party fixture (unsigned)",
+      "author": "Third Party",
+      "official": false,
+      "min_app_version": "0.20.0"
+    }
+  ]
+}
