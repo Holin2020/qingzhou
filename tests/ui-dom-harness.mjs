@@ -105,9 +105,10 @@ class El {
     walk(this);
     return out;
   }
-  get scrollHeight() { return 100; }
-  get scrollTop() { return 0; }
-  set scrollTop(v) {}
+  get scrollHeight() { return this._scrollHeight !== undefined ? this._scrollHeight : 100; }
+  get clientHeight() { return this._clientHeight !== undefined ? this._clientHeight : 100; }
+  get scrollTop() { return this._scrollTop || 0; }
+  set scrollTop(v) { const max = Math.max(0, this.scrollHeight - this.clientHeight); this._scrollTop = Math.max(0, Math.min(Number(v) || 0, max)); }
 }
 
 const byId = {};
@@ -223,6 +224,10 @@ ctx.innerHeight = 844;
 ctx.visualViewport = { height: 844, offsetTop: 0, addEventListener: () => {} };
 ctx.window = ctx;
 ctx.globalThis = ctx;
+let rafSeq = 0;
+const rafTimers = new Map();
+ctx.requestAnimationFrame = (fn) => { const id = ++rafSeq; const t = setTimeout(() => { rafTimers.delete(id); fn(Date.now()); }, 16); rafTimers.set(id, t); return id; };
+ctx.cancelAnimationFrame = (id) => { const t = rafTimers.get(id); if (t) { clearTimeout(t); rafTimers.delete(id); } };
 
 vm.createContext(ctx);
 vm.runInContext(code, ctx, { filename: "ui.js" });
@@ -1928,7 +1933,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       const p = new URL(req.url, "http://x").pathname;
       reqUi21.push(p);
       const manifestFor = (over) => Object.assign({
-        format: "qingzhou-update", versionCode: 23, versionName: "0.23.0-ui",
+        format: "qingzhou-update", versionCode: 24, versionName: "0.24.0-ui",
         apk_url: baseUi21 + "/good.apk", mirror_urls: [],
         sha256: shaUi21, size: apkUi21.length,
         notes: "v21 UI 更新说明\n第二行", published_at: "2026-12-26", min_version: "0.20.0",
@@ -1940,7 +1945,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       }
       if (p === "/slow.json") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify(manifestFor({ versionCode: 24, versionName: "0.24.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "slow download fixture" })));
+        res.end(JSON.stringify(manifestFor({ versionCode: 25, versionName: "0.25.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "slow download fixture" })));
         return;
       }
       if (p === "/good.apk") {
@@ -1969,7 +1974,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
     baseUi21 = "http://127.0.0.1:" + fixtureUi21.address().port;
     const cfgUi0 = await ev("api", "/api/config");
     const defaultPrefixesUi21 = Array.isArray(cfgUi0.update_mirror_prefixes) ? cfgUi0.update_mirror_prefixes.slice() : [];
-    const nativeMock21 = { available: true, android: true, update_supported: true, can_request_install: true, notification_granted: true, exact_alarm: true, ignoring_battery: true, service_running: true, sdk_int: 34, app_version_code: 22, app_version_name: "0.22.0" };
+    const nativeMock21 = { available: true, android: true, update_supported: true, can_request_install: true, notification_granted: true, exact_alarm: true, ignoring_battery: true, service_running: true, sdk_int: 34, app_version_code: 23, app_version_name: "0.23.0" };
     const originalFetchUi21 = ctx.fetch;
     ctx.fetch = (p, opts) => {
       if (String(p).includes("/api/native/status")) return Promise.resolve(new Response(JSON.stringify(nativeMock21), { status: 200, headers: { "content-type": "application/json" } }));
@@ -1984,7 +1989,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       fail("v21 UI timeout waiting for " + what + " :: " + JSON.stringify({ badge: byId.updateBadge.textContent, btn: byId.btnUpdateAction.textContent, disabled: byId.btnUpdateAction.disabled, msg: byId.updateMessage.textContent.slice(0, 260), href: String(location.href || "").slice(0, 160), statusMsg: byId.updateSourceMsg.textContent }));
     };
     const manifestForUi = (over) => Object.assign({
-      format: "qingzhou-update", versionCode: 22, versionName: "0.22.0-ui",
+      format: "qingzhou-update", versionCode: 24, versionName: "0.24.0-ui",
       apk_url: baseUi21 + "/good.apk", mirror_urls: [],
       sha256: shaUi21, size: apkUi21.length,
       notes: "本地清单说明\n第二行", published_at: "2026-12-26", min_version: "0.20.0",
@@ -2006,7 +2011,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       await click(byId.tabExtensions);
       await sleep(750);
       if (byId.spaneExtensions.hidden || byId.footExtensions.hidden) fail("v21 extensions tab not visible");
-      if (!byId.updateCurrent.textContent.includes("v0.22.0") || !byId.updateCurrent.textContent.includes("build 22")) fail("v22 current version label wrong: " + byId.updateCurrent.textContent);
+      if (!byId.updateCurrent.textContent.includes("v0.23.0") || !byId.updateCurrent.textContent.includes("build 23")) fail("v22 current version label wrong: " + byId.updateCurrent.textContent);
       if (cfgUi0.update_url !== "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" || !Array.isArray(cfgUi0.update_mirror_urls) || !cfgUi0.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json")) fail("v22 default update source/mirrors wrong: " + JSON.stringify({ update_url: cfgUi0.update_url, mirrors: cfgUi0.update_mirror_urls }));
       if (byId.updateBadge.textContent !== "尚未检查" || !byId.updateMessage.textContent.includes("尚未检查") || byId.btnUpdateAction.textContent !== "检查更新" || byId.btnUpdateAction.disabled || !byId.updateProgress.hidden || !byId.btnUpdateCancel.hidden || reqUi21.length !== 0) fail("v22 initial update UI state wrong: " + JSON.stringify({ badge: byId.updateBadge.textContent, msg: byId.updateMessage.textContent, btn: byId.btnUpdateAction.textContent, reqs: reqUi21 }));
       // Explicitly save the legacy placeholder through the UI fields to exercise the unconfigured/retry path without network.
@@ -2032,8 +2037,8 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       // Explicit check -> available card, no auto download.
       await click(byId.btnUpdateAction); await sleep(350);
       await waitUi21(() => byId.updateBadge.textContent === "发现新版", 4000, "available state");
-      if (byId.btnUpdateAction.textContent !== "开始更新" || byId.btnUpdateAction.disabled || !byId.updateMessage.textContent.includes("发现新版本 v0.23.0-ui") || !byId.updateMessage.textContent.includes("不自动下载")) fail("v21 available state wrong: " + byId.updateMessage.textContent);
-      if (byId.updateMeta.hidden || !byId.updateMeta.textContent.includes("build 23") || !byId.updateMeta.textContent.includes("发布 2026-12-26") || byId.updateNotes.hidden || !byId.updateNotes.textContent.includes("第二行")) fail("v21 manifest meta/notes render wrong: " + byId.updateMeta.textContent + " | " + byId.updateNotes.textContent);
+      if (byId.btnUpdateAction.textContent !== "开始更新" || byId.btnUpdateAction.disabled || !byId.updateMessage.textContent.includes("发现新版本 v0.24.0-ui") || !byId.updateMessage.textContent.includes("不自动下载")) fail("v21 available state wrong: " + byId.updateMessage.textContent);
+      if (byId.updateMeta.hidden || !byId.updateMeta.textContent.includes("build 24") || !byId.updateMeta.textContent.includes("发布 2026-12-26") || byId.updateNotes.hidden || !byId.updateNotes.textContent.includes("第二行")) fail("v21 manifest meta/notes render wrong: " + byId.updateMeta.textContent + " | " + byId.updateNotes.textContent);
       if (!reqUi21.includes("/update.json") || reqUi21.includes("/good.apk")) fail("v21 check should fetch manifest only, not APK: " + JSON.stringify(reqUi21));
 
       // Start update -> progress -> verified SHA installable -> UI automatically asks Android shell to verify signature.
@@ -2042,7 +2047,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       await waitUi21(() => String(location.href || "").startsWith("qingzhou://update/verify?"), 8000, "native verify link");
       const verifyUrl1 = new URL(location.href);
       const verifyRid1 = verifyUrl1.searchParams.get("rid");
-      if (verifyUrl1.searchParams.get("file") !== "update-23.apk" || verifyUrl1.searchParams.get("vc") !== "23" || verifyUrl1.searchParams.get("sha256") !== shaUi21 || verifyUrl1.searchParams.get("size") !== String(apkUi21.length) || !verifyRid1) fail("v21 native verify link params wrong: " + String(location.href).slice(0, 240));
+      if (verifyUrl1.searchParams.get("file") !== "update-24.apk" || verifyUrl1.searchParams.get("vc") !== "24" || verifyUrl1.searchParams.get("sha256") !== shaUi21 || verifyUrl1.searchParams.get("size") !== String(apkUi21.length) || !verifyRid1) fail("v21 native verify link params wrong: " + String(location.href).slice(0, 240));
       if (byId.btnUpdateAction.textContent !== "校验签名中…" || !byId.btnUpdateAction.disabled || byId.updateBadge.textContent !== "校验签名") fail("v21 verifying-native UI state wrong: " + byId.updateBadge.textContent + " / " + byId.btnUpdateAction.textContent);
       if (!reqUi21.includes("/good.apk") || byId.updateProgress.hidden || byId.updateProgressFill.style.width !== "100%") fail("v21 verify state should hide install and show completed SHA progress: " + byId.updateProgressFill.style.width);
       if (html.includes("下载并直接安装") || byId.updateMessage.textContent.includes("已经安装")) fail("v21 must not claim/offer silent install");
@@ -2073,7 +2078,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       if (!String(location.href || "").startsWith("qingzhou://update/install?")) fail("v21 install click did not send qingzhou://update/install: " + String(location.href || ""));
       const installUrl1 = new URL(location.href);
       const installRid1 = installUrl1.searchParams.get("rid");
-      if (installUrl1.searchParams.get("file") !== "update-23.apk" || installUrl1.searchParams.get("vc") !== "23" || installUrl1.searchParams.get("sha256") !== shaUi21 || !installRid1) fail("v21 native install link params wrong: " + String(location.href).slice(0, 220));
+      if (installUrl1.searchParams.get("file") !== "update-24.apk" || installUrl1.searchParams.get("vc") !== "24" || installUrl1.searchParams.get("sha256") !== shaUi21 || !installRid1) fail("v21 native install link params wrong: " + String(location.href).slice(0, 220));
       if (byId.btnUpdateAction.textContent !== "正在打开系统安装器…" || !byId.btnUpdateAction.disabled) fail("v21 install pending UI state wrong");
       ctx.qzUpdateNative(JSON.stringify({ action: "install", ok: false, needs_permission: true, rid: installRid1, error: "请先允许「安装未知应用」，授权后返回再点安装" }));
       await sleep(250);
@@ -2092,7 +2097,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       if (!byId.updateMessage.textContent.includes("不会静默安装") || byId.btnUpdateAction.textContent !== "安装") fail("v21 launched message/button wrong: " + byId.updateMessage.textContent);
 
       // Local update.json selection: slow download -> progress -> cancel -> cleanup/cancelled, then same-version local -> latest.
-      const slowM = manifestForUi({ versionCode: 24, versionName: "0.24.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "缓慢下载测试" });
+      const slowM = manifestForUi({ versionCode: 25, versionName: "0.25.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "缓慢下载测试" });
       await chooseLocalUi21(slowM); await sleep(250);
       if (byId.updateBadge.textContent !== "发现新版" || byId.btnUpdateAction.textContent !== "开始更新") fail("v21 local manifest check UI wrong: " + byId.updateBadge.textContent + " / " + byId.updateMessage.textContent.slice(0, 150));
       location.href = "";
@@ -2106,7 +2111,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       const stCancelUi21 = await ev("api", "/api/update/status");
       if (stCancelUi21.state !== "cancelled" || stCancelUi21.file_name) fail("v21 cancelled state wrong: " + JSON.stringify({ state: stCancelUi21.state, file: stCancelUi21.file_name }));
 
-      const sameM = manifestForUi({ versionCode: 22, versionName: "0.22.0", notes: "same" });
+      const sameM = manifestForUi({ versionCode: 23, versionName: "0.23.0", notes: "same" });
       await chooseLocalUi21(sameM); await sleep(200);
       if (byId.updateBadge.textContent !== "已最新" || byId.btnUpdateAction.textContent !== "检查更新" || !byId.updateMessage.textContent.includes("已是最新") || !byId.updateMeta.hidden || !byId.updateNotes.hidden) fail("v21 latest UI wrong: " + JSON.stringify({ badge: byId.updateBadge.textContent, btn: byId.btnUpdateAction.textContent, msg: byId.updateMessage.textContent, metaHidden: byId.updateMeta.hidden, notesHidden: byId.updateNotes.hidden }));
 
@@ -2124,6 +2129,71 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       await new Promise((resolve) => { try { fixtureUi21.close(resolve); } catch (e) { resolve(); } });
       await ev("api", "/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ update_url: "https://raw.githubusercontent.com/YOUR_GITHUB_USER/YOUR_REPO/main/update.json", update_mirror_urls: [], update_mirror_prefixes: defaultPrefixesUi21 }) }).catch(() => {});
     }
+  }
+
+
+  // 2c) v23 smart follow: streaming auto-follow -> user swipe up holds -> near bottom resumes -> history pins
+  {
+    const chatEl = byId.chat;
+    chatEl._clientHeight = 400;
+    chatEl._scrollHeight = 3000;
+    chatEl._scrollTop = 2600;
+    const chatEv = (type, ev) => { const fn = chatEl._listeners && chatEl._listeners[type]; if (fn) fn(Object.assign({type}, ev || {})); };
+    const chatMax = () => Math.max(0, chatEl.scrollHeight - chatEl.clientHeight);
+    const chatScrollTo = (top) => { chatEl._scrollTop = Math.max(0, Math.min(Number(top) || 0, chatMax())); chatEv("scroll"); };
+    chatScrollTo(chatMax());
+    await sleep(40);
+    byId.input.value = "followflow 滚动跟随验收";
+    const followP = ev("send");
+    const lastAsst = () => { const a = byId.chat._find(".msg.assistant"); return a[a.length - 1]; };
+    let started = false;
+    for (let k = 0; k < 120; k++) {
+      await sleep(35);
+      const tn = lastAsst();
+      const ans = tn && tn._find(".answer")[0];
+      if (ans && ans.textContent.includes("滚动测试开始")) { started = true; break; }
+    }
+    if (!started) fail("v23 followflow did not start");
+    // Content grows with a streamed chunk: while at bottom the next rAF follows to the new bottom.
+    chatEl._scrollHeight += 360;
+    let followed = false;
+    for (let k = 0; k < 40; k++) { await sleep(25); if (Math.abs(chatEl.scrollTop - chatMax()) <= 1) { followed = true; break; } }
+    if (!followed) fail("v23 smart follow did not follow new content at bottom: top=" + chatEl.scrollTop + " max=" + chatMax());
+    // User starts a downward-finger swipe (scrolling up into history) and moves 220px above bottom.
+    chatEv("touchstart", { touches: [{ clientY: 500 }] });
+    chatEv("touchmove", { touches: [{ clientY: 565 }] });
+    const heldTop = chatMax() - 220;
+    chatEl._scrollTop = heldTop;
+    chatEv("scroll");
+    // Stream keeps arriving and content height keeps growing for ~700ms; scrollTop must stay put.
+    for (let k = 0; k < 14; k++) { await sleep(50); chatEl._scrollHeight += 45; }
+    chatEv("touchend", { touches: [] });
+    if (Math.abs(chatEl.scrollTop - heldTop) > 1) fail("v23 smart follow yanked a reader who swiped up: expected " + heldTop + " got " + chatEl.scrollTop + " max=" + chatMax());
+    if (chatMax() - chatEl.scrollTop < 150) fail("v23 swipe-up did not leave bottom: top=" + chatEl.scrollTop + " max=" + chatMax());
+    const heldWhileAway = chatEl.scrollTop;
+    // Returning to within the bottom gap resumes following; subsequent growth is followed again.
+    chatScrollTo(chatMax() - 28);
+    await sleep(80);
+    if (Math.abs(chatEl.scrollTop - chatMax()) > 1) fail("v23 returning near bottom did not reattach: top=" + chatEl.scrollTop + " max=" + chatMax());
+    chatEl._scrollHeight += 280;
+    let reattached = false;
+    for (let k = 0; k < 50; k++) { await sleep(25); if (Math.abs(chatEl.scrollTop - chatMax()) <= 1) { reattached = true; break; } }
+    if (!reattached) fail("v23 reattached follower did not follow new content: top=" + chatEl.scrollTop + " max=" + chatMax());
+    await followP;
+    // A wheel-up intent while within the 72px zone also releases the follower.
+    chatEv("wheel", { deltaY: -120 });
+    chatEl._scrollHeight += 200;
+    chatEl._scrollTop = chatMax() - 55;
+    chatEv("scroll");
+    const wheelHeld = chatEl.scrollTop;
+    chatEl._scrollHeight += 180;
+    await sleep(90);
+    if (Math.abs(chatEl.scrollTop - wheelHeld) > 1) fail("v23 wheel-up intent was not honored: " + chatEl.scrollTop + " vs " + wheelHeld);
+    // Opening a session explicitly pins once to the bottom and arms following again.
+    await ev("openSession", ev("sessionId"));
+    await sleep(80);
+    if (Math.abs(chatEl.scrollTop - chatMax()) > 1) fail("v23 opening history did not pin bottom: top=" + chatEl.scrollTop + " max=" + chatMax());
+    console.log("v23 smart follow contract OK:", JSON.stringify({ heldTop, heldWhileAway, afterReturnTop: chatEl.scrollTop, bottom: chatMax() }));
   }
 
   console.log("HARNESS DONE");

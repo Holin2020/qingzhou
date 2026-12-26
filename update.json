@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 22,
-  "versionName": "0.22.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v22/qingzhou-v22.apk",
+  "versionCode": 23,
+  "versionName": "0.23.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v23/qingzhou-v23.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v22/qingzhou-v22.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v22/qingzhou-v22.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v23/qingzhou-v23.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v23/qingzhou-v23.apk"
   ],
-  "sha256": "55f8d8024290b783c30bb431f9510201281ea4a026ad95bac2a8ed93eb79ec05",
-  "size": 2611328,
-  "notes": "v22 轻舟自更新默认源上线\n- 默认更新源与扩展注册表改为公开 GitHub 仓库 Holin2020/qingzhou，并带 jsDelivr 镜像与 ghproxy 加速前缀。\n- 旧版占位默认源自动迁移一次；你自定义的更新源、注册表与镜像不会被覆盖。\n- 手动、可验证的应用内更新：只有点击检查才联网；APK 经 SHA-256、大小、包名、versionCode 与签名证书校验；下载可取消，失败删除文件；最终由 Android 系统安装器由你确认。",
+  "sha256": "d83ac3ffb6dcce2b3b4e64b0f0b35172ef25ad254154d32d453db0c6fc1a314c",
+  "size": 2615424,
+  "notes": "轻舟 v23 已签名更新\n- 修复生成文字时上滑查看历史被反复拉回底部/抖动：只有原本在底部附近且未上滑时才跟到底；一旦上滑离开底部，新文字、思考与工具步骤都不会再抢滚动；滚回底部附近或自己发送新消息/打开会话/新会话才重新吸附。\n- 自动滚动用 requestAnimationFrame 合并，触屏惯性滚动与软键盘/审批卡片也不抢用户的历史阅读位置。\n- 更新源与扩展注册表继续用公开 GitHub 源与 jsDelivr/ghproxy 回退；同一开发证书签名，仍由你手动检查、下载校验并在 Android 系统安装器确认安装。",
   "published_at": "2026-12-26",
   "min_version": "0.20.0"
 }

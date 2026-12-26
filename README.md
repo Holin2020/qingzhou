@@ -8,6 +8,7 @@
 - v20 起支持**声明式扩展**：全局技能包（Markdown + 文本参考）和声明式 HTTP 插件（只发 allowlist 域名请求，不执行第三方代码）
 - v21 起支持**手动、可验证的应用内更新**（设置 → 扩展 → 应用更新）：只有点按钮才查 update.json、不自动检查/下载；APK 经 SHA-256、大小、包名、versionCode 与当前签名证书校验后，由你点击「安装」交给 Android 系统安装器确认，绝不静默安装
 - v22 起默认更新源 [update.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json) 与扩展注册表 [registry.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json) 指向公开仓库 [Holin2020/qingzhou](https://github.com/Holin2020/qingzhou)，并配 jsDelivr/ghproxy 回退；旧版占位默认源自动迁移一次，不覆盖自定义源。配套钟摆插件在公开仓库 [Holin2020/dsh-pendulum](https://github.com/Holin2020/dsh-pendulum)（npm：[dsh-pendulum](https://www.npmjs.com/package/dsh-pendulum)）。
+- v23 修复手机流式阅读体验：**smart follow / sticky bottom** —— 在底部才跟随新文字/步骤/图片，上滑看历史后新 token、步骤详情、审批与软键盘都不再把页面拉回底部；回到底部/发送/打开会话才重新吸附。星星同款修复与思考+工具折叠见 [星星 v23 记录](#星星-v23同款滚动修复trace-折叠2026-12-26)。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -27,7 +28,7 @@
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v22 更新清单（指向 GitHub Release 的 qingzhou-v22.apk）
+    update.json            v23 更新清单（指向 GitHub Release 的 qingzhou-v23.apk）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -41,9 +42,9 @@
 
 ## 测试
 
-    cd core && cargo test                      # 192 个单测（v22）
-    node tests/acceptance.mjs                  # 端到端验收 467 项（v22；用假模型，不碰真 key）
-    node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心与 v22 更新交互）
+    cd core && cargo test                      # 192 个单测（v23）
+    node tests/acceptance.mjs                  # 端到端验收 469 项（v23；用假模型，不碰真 key）
+    node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互与 v23 smart-follow 仿真）
 
 验收覆盖：纯文本流式、reasoning 流、只读工具调用（calc → 42 → 最终回答）、
 写文件审批的拒绝与允许各一次、生成中途取消、会话落盘、token 鉴权、key 打码、路径穿越拒绝、
@@ -205,6 +206,32 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+## v23 改动（2026-12-26）：手机流式 smart-follow 修复 + 星星同款体验
+
+先备份到 `.backup/before-v23-20261226`；同包名 `com.qingzhou.app`、同一开发 keystore 签名，保留 v1–v22 APK，版本升到 versionCode 23 / versionName 0.23.0（Cargo 0.23.0）。默认更新源、镜像与扩展注册表 URL 不变（仍为 v22 公开 GitHub 源）；根目录 `update.json` 更新为指向 Release v23。
+
+### A. 问题与修复（只改 `core/ui/index.html` + 测试/mock）
+
+- 原 `scrollBottom()` 无条件写 `chat.scrollTop = chat.scrollHeight`，流式 delta/reasoning/tool/step/done 和软键盘都会调；用户上滑看历史时下一个 token 又拉回底部，形成反复抖动。
+- 新增 `CHAT_FOLLOW_GAP = 72`（距底 72px 内算在底部）的 smart-follow 状态机：`chatFollowing` 仅在底部附近且未被用户上滑时跟随；`wheel deltaY<0`、触屏手指向下翻历史（touchmove +3px）或 `scrollTop` 减少即 `stopChatFollow()` 并取消待执行的 rAF；滚回底部 72px 内自动恢复。
+- 所有自动滚动改为 `scheduleChatFollow()` 单 rAF 合并（只写一次到 `scrollHeight - clientHeight`），记录自动写入位置/时间以区分用户意图，忽略自身滚动事件；移动端 momentum 继续由 scroll 方向维护。
+- 显式 pin（`pinChatBottom()`）只在：自己发送新消息（用户气泡+助手气泡后）、打开历史会话、新会话/新空会话；`keepInputVisible()`/`visualViewport`/`resize`/图片 onload/审批卡片都不再强制拉底。审批仍自动展开未读的 `.trace`，但不会抢阅读位置。
+- 星星 `default-workspace/_local/star-chat/ui.html` 同步落地同一问题修复（详见其 AGENTS.md v23 段），并把它思考+工具/联网搜索的 `→ call`/`← result` 折叠成 trace：顶部淡色摘要 `思考与工具 · N 步`（完成后有工具则 `已调用工具 · N 步`）+ 状态（进行中…/已完成/失败），二级行为扁平无卡片无边框无阴影，连续 think 聚合为一行，配对调用/结果合并一行（展开看参数+结果，未配对标「未返回」，孤立结果/通用 note 独立，SSE error 入 trace 并标失败），`addLine('tool')` 仍只用于麦克风/上传等全局提示；无 think/note 的纯文本回合隐藏空 trace。星星只改 ui.html（服务每请求读文件，未重启、未改 server.py），check.py 13/13（memory 31/31、selftest 44/44）。
+
+### B. 测试（v23）
+
+- Rust 单测 **192/192**（版本 0.23.0；既有默认源迁移/更新测试全过）。
+- 端到端验收 **469/469**（467 + 2 项 v23 smart-follow 静态合约：阈值/rAF/触屏/滚轮/无 `scrollTop=scrollHeight`；软键盘与审批不抢滚动）；版本断言升级为 versionCode 23 / 0.23.0。
+- UI DOM harness 全过（含新增 `followflow` 慢流 + 可增长 DOM 高度 + 合成滚动/触摸：流式时贴底、内容增长继续跟、用户上滑后保持 scrollTop 不变、滚回底部 28px 恢复贴底并继续跟、wheel 上滑在 72px 内也释放、打开历史显式置底）。
+- **真实 Edge headless 390×844（mobile/touch）**：`t/v23-visual.mjs` 起真实 v23 debug core + mock OpenAI + `followflow` 4 秒长流；真 `Input.dispatchTouchEvent` 上滑后，内容从 815→1391→1679px 增长而 `scrollTop=324` 完全不动（无抖动）；回到距底 26px 自动恢复并继续跟到 gap=0；流结束完成 trace 为 2 步（调用+结果）状态已完成；360 浅色主题展开 trace 无横向溢出、console/runtime 错误 0。证据：`tests/artifacts/v23/result.log` 与 `v23-390-following.png`、`v23-390-reader-upheld.png`、`v23-390-trace-expanded.png`、`v23-360-light-trace.png`。
+- 星星真实 Edge headless 390×844（`alizhe/t/star-v23-ui-test.mjs`，mock SSE + 真触摸）：流式贴底→上滑后 747→1300→1695px 增长而 scrollTop 不动→回底 26px 恢复→再跟；配对 `调用 search_web` 一行 `已返回`、展开参数+结果、思考聚合两段、未配对 `未返回`/孤立结果/提示行、错误失败态、纯文本空 trace 隐藏、生图模式 3 条 note 入 trace 且图/正文同回合、历史附件/图/正文正常、语音与附件/生图控件正常；deepspace/crystal 390、macaron 360 展开 trace 无横向溢出，console/runtime 零错误。
+
+### C. v23 发布物（GitHub）
+
+- 已签名 APK：[android/dist/qingzhou-v23.apk](android/dist/qingzhou-v23.apk)（本地；不提交进源码仓库），**2,615,424 字节**，SHA-256 `d83ac3ffb6dcce2b3b4e64b0f0b35172ef25ad254154d32d453db0c6fc1a314c`；package `com.qingzhou.app`，versionCode 23 / versionName 0.23.0，minSdk 26 / targetSdk 34；`apksigner verify` v2/v3 true，证书 SHA-256 `52c35c6f...936761` 与 v1–v22 相同；v1–v22 APK 保留。
+- Release tag：<https://github.com/Holin2020/qingzhou/releases/tag/v23>；asset：<https://github.com/Holin2020/qingzhou/releases/download/v23/qingzhou-v23.apk>。
+- 根目录 [update.json](update.json) 已更新为 versionCode 23 / 0.23.0 / 新 SHA-256 / 新大小，`apk_url` 与 `mirror_urls` 指向 Release v23（gh-proxy.com / ghfast.top）；raw：<https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json>。
+- 交付/验证流程：公开 `Holin2020/qingzhou` main 提交 v23 源码、工具、tests、README 与 update.json（`extensions/` 保持 v22 签名注册表/ZIP 不变）；创建 Release v23 上传 APK；核对 raw `update.json` 字节/大小/SHA、Release asset 大小/SHA（经 ghfast 完整下载）和新核心 check（v23 当前显示 latest；v22 用户会看到 available→v23）。真机 Android 系统安装器/未知来源授权仍由用户确认（本机无 adb/真机）；网络对 github.com:443/api.github.com 偶发超时，gh raw 与 ghfast 镜像可用。
 ## v22 改动（2026-12-26）：公开仓库默认源 + GitHub Release / update.json 真实自更新闭环
 
 先备份到 `.backup/before-v22`（本地开发流程）；同包名 `com.qingzhou.app`、同一开发 keystore 签名，保留 v1–v21 APK，版本升到 versionCode 22 / versionName 0.22.0（Cargo 0.22.0）。**这是发布就绪版**：公开源地址已经固化进默认配置与测试。
@@ -885,11 +912,20 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - 已签名 APK v19（记忆版本/状态语义修复 + 管理记忆页 + 消息复制/选区收敛 + 360/390 顶栏）：`android/dist/qingzhou-v19.apk`，2,381,882 字节，arm64-v8a，versionCode 19 / versionName 0.19.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `3a346004cd779e75297de423fcbab7217715f02a83e4f00c393136ac0c3d5f2c`；包内 `lib/arm64-v8a/libqingzhou.so` 3,722,976 字节 / SHA-256 `06f6be6d880af32ab362fabffdeb0a37ff5005aa7a22087f5093c3fc4d2ae45f`，与本轮 aarch64 release 逐字节一致；内嵌核心含 `管理记忆`、`复制这条消息`、`已更新记忆（同一节点）`、`已保存当前新版`、`qzClampSelection` 标记；`apksigner verify --verbose --print-certs`（apksigner.jar）通过 v2 true / v3 true、v1 false，同证书；v1–v18 APK 全部保留；无真机设备，未真机/模拟器安装运行。
 - 已签名 APK v21（手动可验证自更新）：`android/dist/qingzhou-v21.apk`，2,611,328 字节，arm64-v8a，versionCode 21 / versionName 0.21.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34、含 REQUEST_INSTALL_PACKAGES）；SHA-256 `8c2b0cd5dd8948a355d6dfdd8cfa14a9c82b328e7ecb5bfcd9011c16c38d4007`；`apksigner verify` v2/v3 true，证书与 v1–v20 相同；v1–v20 APK 保留。未真机安装验证。
 - 已签名 APK v22（公开默认源 + Release/update.json 自更新闭环）：`android/dist/qingzhou-v22.apk`，2,611,328 字节，arm64-v8a，versionCode 22 / versionName 0.22.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34、含 REQUEST_INSTALL_PACKAGES 与 FileProvider）；SHA-256 `55f8d8024290b783c30bb431f9510201281ea4a026ad95bac2a8ed93eb79ec05`；`apksigner verify` v2/v3 true，证书与 v1–v21 相同；v1–v21 APK 保留。GitHub Release URL：https://github.com/Holin2020/qingzhou/releases/download/v22/qingzhou-v22.apk；未真机安装验证。
+- 已签名 APK v23（手机流式 smart-follow 修复）：`android/dist/qingzhou-v23.apk`，2,615,424 字节，SHA-256 `d83ac3ffb6dcce2b3b4e64b0f0b35172ef25ad254154d32d453db0c6fc1a314c`，versionCode 23 / versionName 0.23.0，同开发证书 v2/v3 签名（`52c35c6f…936761`），v1–v22 保留；GitHub Release v23 URL：https://github.com/Holin2020/qingzhou/releases/download/v23/qingzhou-v23.apk。
 - 开发用签名证书指纹（仓库外的 keystore，不随项目提交）：
   - SHA-256: 52:C3:5C:6F:B6:9A:0C:07:83:F5:DB:58:3A:7C:67:85:7A:C3:AB:35:BD:2F:0D:57:2A:1F:22:AF:48:93:67:61
   - SHA-1: D1:8A:E2:50:80:0D:58:84:29:2B:39:B1:78:BD:70:AD:6D:DC:25:CE
 - 未在真机或模拟器上安装运行过（这台机器没有 adb 和设备）
 - v2 的键盘行为、模型列表、返回键、配色观感都需要在用户手机上确认
+
+## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
+
+星星源码不在轻舟仓库；实际文件 `default-workspace/_local/star-chat/ui.html`，改前备份 `_retired/2026-12-26-1830-before-smart-scroll-trace/`。只改 ui.html；`server.py` 每请求读取 ui.html，无需重启/未重启，8090 正在运行。
+- smart-follow 与轻舟同一 72px/rAF/触摸/滚轮/显式 pin 设计：触屏上滑看历史后新 token/think/note/图片加载都不抢滚动，回底附近恢复；发送、打开/新建会话显式置底。
+- 折叠 trace：每个助手回合一个 `.msg.a`，顶部 `.trace` 可折叠摘要 + 状态，正文 `.body` 在下面；`.tr-row` 扁平无卡片，连续 think 聚合一行，`→ call` + `← result` 配成一行展开看参数+结果，未配对调用「未返回」、孤立结果/普通提示单独行，SSE error 入 trace 标失败，纯文本无 trace 隐藏；`addLine('tool')` 全局错误不塞进无关消息。历史仍只含正文/附件/图（不重建 trace）。
+- 验证：星星 `check.py` 13/13（memory_eval 31/31、selftest 44/44）；`node --check` 内联脚本；真实 Edge 390/360 全流程测试 `alizhe/t/star-v23-ui-test.mjs` 全过（结果 `alizhe/t/star-v23-artifacts/result.log`，截图 `star-v23-*.png`）：真触摸上滑保持、回底追新、配对/展开/失败/纯文本/生图 note/历史附件图/语音按钮与附件控件、深色/浅色/prism 层、无横向溢出、console 零错误。
+- 生产 8090 页面按请求读取新 ui.html，刷新即可用；未执行真实联网搜索调用（用 mock SSE 验证 UI；后端/网络工具链未改），也未真实发送语音/附件（只验证控件、接口路径与历史渲染仍正常）。
 
 ## 已知限制
 

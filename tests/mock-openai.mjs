@@ -496,6 +496,22 @@ const server = http.createServer((req, res) => {
       toolChunk(res, "call_v19_recall", "memory_recall", JSON.stringify(args));
       await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
     }
+    if (userText.includes("followflow")) {
+      if (!sawToolResult) {
+        textChunk(res, "滚动测试开始。");
+        toolChunk(res, "call_follow_1", "get_time", "{}");
+        await sleep(10);
+        res.write("data: [DONE]\n\n");
+        return res.end();
+      }
+      for (let i = 0; i < 45; i++) {
+        textChunk(res, "这是第" + (i + 1) + "段流式回复：上海今天晴，气温较低，外出请记得保暖并注意路面结冰，慢一点走更安全。" + (i === 44 ? "【完】" : "\n"));
+        await sleep(90);
+        if (res.writableEnded) return;
+      }
+      res.write("data: [DONE]\n\n");
+      return res.end();
+    }
     if (userText.includes("slow")) {
       for (let i = 0; i < 200; i++) {
         textChunk(res, "tick" + i + " ");

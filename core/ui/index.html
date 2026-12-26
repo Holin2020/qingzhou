@@ -993,7 +993,7 @@ header #btnSettings span{white-space:nowrap;flex:none}
       <div class="group" id="groupUpdate">
         <div class="group-head"><span class="group-title">应用更新</span><span class="group-note">手动检查 · 不自动查</span></div>
         <div class="update-box">
-          <div class="update-head-row"><span id="updateCurrent" class="update-current">当前版本 v0.22.0</span><span id="updateBadge" class="update-badge">尚未检查</span></div>
+          <div class="update-head-row"><span id="updateCurrent" class="update-current">当前版本 v0.23.0</span><span id="updateBadge" class="update-badge">尚未检查</span></div>
           <div id="updateMessage" class="update-msg" role="status" aria-live="polite">尚未检查。点击「检查更新」才会读取 update.json；不自动检查、不后台轮询。</div>
           <div class="update-progress" id="updateProgress" hidden><div class="update-progress-fill" id="updateProgressFill"></div></div>
           <div class="update-meta" id="updateMeta" hidden></div>
@@ -1303,7 +1303,7 @@ function makeThumb(att, ws){
   btn.setAttribute("aria-label", "查看图片 " + att.name); btn.title = att.name;
   const img = document.createElement("img"); img.alt = "图片 " + att.name; img.src = imageUrlFor(att.name, ws);
   const st = document.createElement("span"); st.className = "state-txt"; st.textContent = "图片加载中…";
-  img.onload = function(){ btn.classList.remove("loading"); btn.classList.remove("load-error"); btn.classList.add("loaded"); };
+  img.onload = function(){ btn.classList.remove("loading"); btn.classList.remove("load-error"); btn.classList.add("loaded"); scheduleChatFollow(); };
   img.onerror = function(){ btn.classList.remove("loading"); btn.classList.remove("loaded"); btn.classList.add("load-error"); st.textContent = "图片加载失败"; };
   btn.onclick = function(){ openLightbox(img.src, att.name); };
   btn.append(img, st);
@@ -1433,7 +1433,7 @@ function bubble(role, text, attachments, ws){
   addMessageCopyButton(wrap, function(){ return text || ""; });
   chat.appendChild(wrap);
   showEmpty(false);
-  scrollBottom();
+  pinChatBottom();
   return b;
 }
 
@@ -1448,7 +1448,7 @@ function createAssistantTurn(text){
   b.appendChild(answer);
   wrap.append(r, b);
   addMessageCopyButton(wrap, function(){ return answer.textContent || ""; });
-  chat.appendChild(wrap); showEmpty(false);
+  chat.appendChild(wrap); showEmpty(false); scheduleChatFollow();
   return {root: wrap, bubble: b, answer: answer, trace: null};
 }
 function appendAnswerText(turn, text){
@@ -1543,7 +1543,7 @@ function addStep(traceInfo, opts){
   traceInfo.steps.appendChild(d);
   bumpTrace(traceInfo);
   showEmpty(false);
-  scrollBottom();
+  scheduleChatFollow();
   return {root: d, row: sm, icon: icon, label: label, peek: peek, tag: tag, detail: detail, bodyEl: bodyEl, kind: kind};
 }
 function updateStepPeek(step, full){
@@ -1601,10 +1601,107 @@ function renderHistory(msgs){
   });
   flush();
 }
-function scrollBottom(){ chat.scrollTop = chat.scrollHeight; }
+/* ---------- smart follow / sticky bottom (v23) ----------
+   Only follow new streamed/tool content when the reader is still near the bottom.
+   Once they swipe/wheel upward to read history, stay put until they return near
+   the bottom (or explicitly open/send). Auto-scroll is coalesced in one rAF. */
+const CHAT_FOLLOW_GAP = 72;
+let chatFollowing = true;
+let followRaf = 0;
+let followTouchY = null;
+let followTouchUp = false;
+let followUpIntentUntil = 0;
+let followLastTop = 0;
+let followAutoTop = -1;
+let followAutoAt = 0;
+function chatNow(){ return Date.now(); }
+function chatScrollMax(){ return Math.max(0, chat.scrollHeight - (chat.clientHeight || 0)); }
+function chatRaf(fn){
+  if (typeof requestAnimationFrame === "function") return requestAnimationFrame(fn);
+  return setTimeout(function(){ fn(chatNow()); }, 16);
+}
+function chatCaf(id){
+  if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(id);
+  else clearTimeout(id);
+}
+function stopChatFollow(){ chatFollowing = false; if (followRaf){ chatCaf(followRaf); followRaf = 0; } }
+function scheduleChatFollow(){
+  if (!chatFollowing || followRaf) return;
+  followRaf = chatRaf(function(){
+    followRaf = 0;
+    if (!chatFollowing) return;
+    const max = chatScrollMax();
+    if (max - chat.scrollTop > 0.5){
+      chat.scrollTop = max;
+      followLastTop = chat.scrollTop;
+      followAutoTop = chat.scrollTop;
+      followAutoAt = chatNow();
+    }
+  });
+}
+function noteChatUpIntent(){
+  stopChatFollow();
+  followUpIntentUntil = chatNow() + 180;
+}
+function pinChatBottom(){
+  chatFollowing = true;
+  followTouchY = null; followTouchUp = false; followUpIntentUntil = 0;
+  if (followRaf){ chatCaf(followRaf); followRaf = 0; }
+  const max = chatScrollMax();
+  chat.scrollTop = max;
+  followLastTop = chat.scrollTop;
+  followAutoTop = chat.scrollTop;
+  followAutoAt = chatNow();
+  scheduleChatFollow();
+}
+function onChatScroll(){
+  const now = chatNow();
+  const top = chat.scrollTop;
+  const max = chatScrollMax();
+  const gap = max - top;
+  const dy = top - followLastTop;
+  followLastTop = top;
+  // Ignore our own rAF writes (and the scroll event they cause) so they never look like intent.
+  if ((now - followAutoAt) < 220 && Math.abs(top - followAutoTop) <= 3) return;
+  if (followTouchUp || (now < followUpIntentUntil && gap > 0.5)){ stopChatFollow(); return; }
+  if (dy < -0.5 && gap > 0.5){ stopChatFollow(); return; }
+  if (gap <= CHAT_FOLLOW_GAP){
+    chatFollowing = true;
+    scheduleChatFollow();
+  } else {
+    stopChatFollow();
+  }
+}
+chat.addEventListener("scroll", onChatScroll, {passive:true});
+chat.addEventListener("wheel", function(e){
+  if (e && e.deltaY < -0.5) noteChatUpIntent();
+}, {passive:true});
+chat.addEventListener("touchstart", function(e){
+  const ts = e && e.touches;
+  if (!ts || ts.length !== 1){ followTouchY = null; followTouchUp = false; return; }
+  followTouchY = ts[0].clientY; followTouchUp = false;
+}, {passive:true});
+chat.addEventListener("touchmove", function(e){
+  const ts = e && e.touches;
+  if (followTouchY === null || !ts || ts.length !== 1) return;
+  const y = ts[0].clientY;
+  if (y > followTouchY + 3){ followTouchUp = true; noteChatUpIntent(); }
+  else if (y < followTouchY - 3 && followTouchUp){ followTouchUp = false; }
+  followTouchY = y;
+}, {passive:true});
+function endChatTouch(){ followTouchY = null; followTouchUp = false; }
+chat.addEventListener("touchend", endChatTouch, {passive:true});
+chat.addEventListener("touchcancel", endChatTouch, {passive:true});
+if (typeof window !== "undefined" && window.addEventListener){
+  window.addEventListener("resize", function(){ if (chatFollowing) scheduleChatFollow(); });
+}
+if (typeof window !== "undefined" && window.visualViewport && window.visualViewport.addEventListener){
+  window.visualViewport.addEventListener("resize", function(){ if (chatFollowing) scheduleChatFollow(); });
+  window.visualViewport.addEventListener("scroll", function(){ if (chatFollowing) scheduleChatFollow(); });
+}
 function renderError(msg){
   const d = document.createElement("div"); d.className = "err"; d.textContent = msg;
-  chat.appendChild(d); showEmpty(false); scrollBottom();
+  chat.appendChild(d); showEmpty(false); scheduleChatFollow();
 }
 
 /* ---------- session list with a per-row menu ---------- */
@@ -1766,7 +1863,7 @@ async function openSession(id){
     // bubble per turn, trace steps at the top, combined assistant text below.
     renderHistory(msgs);
     if (msgs.length) showEmpty(false);
-    scrollBottom();
+    pinChatBottom();
   } catch(e){
     showEmpty(false);
     renderError("界面渲染出错：" + e.message);
@@ -2244,7 +2341,7 @@ function handleEvent(raw, ensureReply, ensureTrace){
     if (answerGap && ans.textContent) ans.textContent += "\n\n";
     answerGap = false;
     ans.textContent += p.text || "";
-    scrollBottom();
+    scheduleChatFollow();
   }
   else if (name === "reasoning"){
     const tr = withTrace();
@@ -2254,7 +2351,7 @@ function handleEvent(raw, ensureReply, ensureTrace){
     }
     rc.bodyEl.textContent += p.text || "";
     updateStepPeek(rc, rc.bodyEl.textContent);
-    scrollBottom();
+    scheduleChatFollow();
   }
   else if (name === "tool" && p.phase === "start"){
     const tr = withTrace();
@@ -2301,12 +2398,12 @@ function handleEvent(raw, ensureReply, ensureTrace){
     if (activeTrace) activeTrace.failed = true;
     renderError("出错了：" + (p.message || "未知错误"));
   }
-  else if (name === "done"){ rc = null; scrollBottom(); refreshContext(); refreshSummary(); }
+  else if (name === "done"){ rc = null; scheduleChatFollow(); refreshContext(); refreshSummary(); }
 }
 
 function renderNote(text){
   const d = document.createElement("div"); d.className = "hintline"; d.textContent = text;
-  chat.appendChild(d); scrollBottom();
+  chat.appendChild(d); scheduleChatFollow();
 }
 function showApproval(p, ensureTrace){
   const tr = ensureTrace ? ensureTrace() : activeTrace;
@@ -2330,11 +2427,10 @@ function showApproval(p, ensureTrace){
   no.onclick = function(){ decide(false); };
   acts.append(yes, no);
   st.detail.appendChild(acts);
-  // make the pending approval impossible to miss without turning it into a big card
+  // make the pending approval impossible to miss without turning it into a big card or yanking a reader.
   tr.root.open = true;
-  if (st.root.scrollIntoView){ try { st.root.scrollIntoView({block: "nearest"}); } catch(e){} }
   showEmpty(false);
-  scrollBottom();
+  scheduleChatFollow();
 }
 
 /* ---------- v18 early-conversation summary bar ---------- */
@@ -4455,7 +4551,8 @@ syncSettingsDirty();
 
 /* ---------- keyboard: keep the composer above the soft keyboard ---------- */
 function keepInputVisible(){
-  try { chat.scrollTop = chat.scrollHeight; } catch(e){}
+  // Soft keyboard/viewport changes follow only while reading at bottom; never yank a reader who scrolled up.
+  try { scheduleChatFollow(); } catch(e){}
   try { input.scrollIntoView({block: "nearest"}); } catch(e){}
 }
 function onViewportChange(){
