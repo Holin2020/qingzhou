@@ -874,6 +874,113 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
     if (dialogVisible()) fail("v17 settings unexpectedly dirty on close");
   }
 
+
+  // 2k) v25: memory manager compact filters, combined filtering, L0 usage, reset, unknown kind/note
+  {
+    const waitFor25 = async (fn, label, ms = 7000) => {
+      const t0 = Date.now();
+      for (;;) {
+        const v = await fn();
+        if (v) return v;
+        if (Date.now() - t0 > ms) fail("v25 UI wait timeout: " + label);
+        await sleep(90);
+      }
+    };
+    const memApi25 = async () => (await ev("api", "/api/memory")).memory || [];
+    const uiNodes25 = () => byId.memList._find(".mem-node");
+    const summaries25 = () => uiNodes25().map((n) => (n._find(".mem-summary")[0] || {}).textContent || "");
+    const reset25 = async () => { await click(byId.btnMemResetFilters); await sleep(80); };
+    await click(byId.btnSettings); await sleep(700); await click(byId.tabData); await sleep(200);
+    await click(byId.btnManageMem); await sleep(100);
+    // Start from no memories in the current active workspace so counts are exact.
+    for (const m of await memApi25()) await ev("api", "/api/memory/" + encodeURIComponent(m.id), { method: "DELETE" });
+    // Create manual nodes covering open / resolved / superseded history / note / unknown kind.
+    const mk25 = (body) => ev("api", "/api/memory", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    await mk25({ kind: "preference", topic: "v25ui", summary: "V25偏好待确认", detail: "L2-V25-OPEN", quote: "偏好原话", slot: "v25-open", keywords: ["v25kw"] });
+    await mk25({ kind: "decision", topic: "v25ui", summary: "V25决定已解决", detail: "L2-V25-RES", quote: "决定原话", slot: "v25-res", resolution: "resolved" });
+    const oldV25 = await mk25({ kind: "fact", topic: "v25ui", summary: "V25旧版事实", detail: "L2-V25-OLD", quote: "旧事实", slot: "v25-version" });
+    await mk25({ kind: "fact", topic: "v25ui", summary: "V25新版事实", detail: "L2-V25-NEW", quote: "新事实", slot: "v25-version" });
+    await mk25({ kind: "note", topic: "v25ui", summary: "V25备注类型", detail: "L2-V25-NOTE", quote: "备注", slot: "v25-note" });
+    await mk25({ kind: "customkind", topic: "v25ui", summary: "V25未识别类型", detail: "L2-V25-CUSTOM", quote: "自定义", slot: "v25-custom" });
+    // Generate a real auto-extracted node through the mock provider (background memory extraction).
+    const s25 = await mk25({ kind: "fact", topic: "v25ui", summary: "V25工具来源占位", detail: "L2-V25-TOOL", quote: "工具原话", slot: "v25-toolseed" });
+    // Reuse created seed? Keep only its manual group; auto node will come from chat below.
+    await ev("api", "/api/memory/" + encodeURIComponent(s25.id), { method: "DELETE" });
+    await ev("loadMemory"); await sleep(120);
+    if (byId.memFilterPanel.hidden !== true) fail("v25 filter panel should default collapsed");
+    if (!byId.btnMemFilters.textContent.includes("筛选") || !byId.memFilterSummary.textContent.includes("全部状态")) fail("v25 collapsed filter bar missing: " + byId.memFilterSummary.textContent);
+    const apiMem25 = await ev("api", "/api/memory");
+    const maxChars25 = apiMem25.l0_max_chars;
+    if (!(maxChars25 > 0) || typeof apiMem25.l0_chars !== "number" || !byId.memL0Stat.textContent.includes("L0 索引：已用 " + apiMem25.l0_chars + " / " + maxChars25 + " 字")) fail("v25 L0 usage display wrong: " + byId.memL0Stat.textContent + " :: " + JSON.stringify({ chars: apiMem25.l0_chars, max: maxChars25 }));
+    if (!byId.memManagerCount.textContent.includes("共 6 条 · 当前 6 条")) fail("v25 top total count wrong: " + byId.memManagerCount.textContent);
+    // Open the collapsible filter panel; verify all filter controls exist.
+    await click(byId.btnMemFilters); await sleep(80);
+    if (byId.memFilterPanel.hidden !== false || !byId.btnMemFilters.textContent.includes("收起筛选")) fail("v25 filter toggle did not open panel");
+    if (!byId.memStatusFilter || !byId.memKindFilter || !byId.memSourceFilter || !byId.memSortFilter) fail("v25 filter selects missing");
+    // Status filter: active (5 active; 1 superseded history excluded).
+    byId.memStatusFilter.value = "active"; byId.memStatusFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 5 || !byId.memManagerCount.textContent.includes("共 6 条 · 当前 5 条") || !byId.memL0Stat.textContent.includes("展示 5 条 / 活跃 5 条")) fail("v25 active filter wrong: " + JSON.stringify({ nodes: summaries25(), count: byId.memManagerCount.textContent, l0: byId.memL0Stat.textContent }));
+    if (summaries25().some((s) => s.includes("V25旧版事实"))) fail("v25 active filter leaked superseded history");
+    // Superseded status filter.
+    byId.memStatusFilter.value = "superseded"; byId.memStatusFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 1 || summaries25()[0] !== "V25旧版事实" || !uiNodes25()[0]._find(".mem-tag.superseded")[0]) fail("v25 superseded filter wrong: " + JSON.stringify(summaries25()));
+    // Resolved filter is independent of status (active+resolved here).
+    byId.memStatusFilter.value = "resolved"; byId.memStatusFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 1 || summaries25()[0] !== "V25决定已解决") fail("v25 resolved filter wrong: " + JSON.stringify(summaries25()));
+    // Combine status + kind: no decision in superseded -> empty state, count 0.
+    byId.memStatusFilter.value = "superseded"; byId.memStatusFilter.onchange(); byId.memKindFilter.value = "decision"; byId.memKindFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 0 || !byId.memList.textContent.includes("没有符合条件的记忆") || !byId.memManagerCount.textContent.includes("当前 0 条")) fail("v25 combined empty filter state wrong: " + byId.memList.textContent.slice(0, 120));
+    await reset25();
+    if (uiNodes25().length !== 6 || byId.memStatusFilter.value !== "" || byId.memKindFilter.value !== "" || byId.memSourceFilter.value !== "" || byId.memSortFilter.value !== "recent" || !byId.memFilterSummary.textContent.includes("全部状态 · 全部类型 · 全部来源")) fail("v25 reset filters failed: " + JSON.stringify({ n: uiNodes25().length, sum: byId.memFilterSummary.textContent, st: byId.memStatusFilter.value }));
+    // Kind mapping: note -> 备注, unknown kind keeps raw value and is filterable.
+    if (!summaries25().some((s) => s === "V25备注类型")) fail("v25 note node missing");
+    const noteUi25 = uiNodes25().find((n) => (n._find(".mem-summary")[0] || {}).textContent === "V25备注类型");
+    const customUi25 = uiNodes25().find((n) => (n._find(".mem-summary")[0] || {}).textContent === "V25未识别类型");
+    if (!noteUi25 || noteUi25._find(".mem-tag.kind")[0].textContent !== "备注" || !customUi25 || customUi25._find(".mem-tag.kind")[0].textContent !== "customkind") fail("v25 note/unknown kind label wrong: " + JSON.stringify([noteUi25 && noteUi25.textContent, customUi25 && customUi25.textContent]));
+    byId.memKindFilter.value = "note"; byId.memKindFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 1 || summaries25()[0] !== "V25备注类型") fail("v25 note kind filter wrong: " + JSON.stringify(summaries25()));
+    byId.memKindFilter.value = "customkind"; byId.memKindFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 1 || summaries25()[0] !== "V25未识别类型") fail("v25 unknown kind filter wrong: " + JSON.stringify(summaries25()));
+    await reset25();
+    // Source filter: manual groups manual/manual_edit; empty archived and tool/other categories show clear empty state.
+    byId.memSourceFilter.value = "manual"; byId.memSourceFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 6) fail("v25 source manual filter wrong: " + uiNodes25().length);
+    byId.memSourceFilter.value = "auto"; byId.memSourceFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 0 || !byId.memList.textContent.includes("没有符合条件的记忆")) fail("v25 empty auto source before extraction should show empty state");
+    await reset25();
+    // Generate real auto-extracted preference via mock provider, then verify source+kind+status combination.
+    const sess25 = await ev("api", "/api/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "v25 UI auto" }) });
+    await ev("openSession", sess25.id); await sleep(160);
+    byId.input.value = "v25opadd 我喜欢燕麦拿铁";
+    await ev("send");
+    await waitFor25(async () => (await memApi25()).some((m) => m.source && m.source.origin === "auto" && m.slot === "燕麦咖啡"), "v25 auto extraction node");
+    await ev("loadMemory"); await sleep(120);
+    byId.memSourceFilter.value = "auto"; byId.memSourceFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 1 || summaries25()[0] !== "用户喜欢燕麦拿铁") fail("v25 source auto filter wrong: " + JSON.stringify(summaries25()));
+    byId.memKindFilter.value = "preference"; byId.memKindFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 1) fail("v25 source+kind combination wrong");
+    byId.memStatusFilter.value = "resolved"; byId.memStatusFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 0) fail("v25 auto+resolved combination should be empty");
+    await reset25();
+    byId.memTopicFilter.value = "v25ui"; byId.memTopicFilter.onchange(); await sleep(80);
+    if (uiNodes25().length !== 6) fail("v25 topic filter after reset wrong: " + uiNodes25().length);
+    // Sort modes update summary/group order; recent is default.
+    byId.memSortFilter.value = "topic"; byId.memSortFilter.onchange(); await sleep(60);
+    if (!byId.memFilterSummary.textContent.includes("按主题")) fail("v25 topic sort summary missing: " + byId.memFilterSummary.textContent);
+    byId.memSortFilter.value = "created"; byId.memSortFilter.onchange(); await sleep(60);
+    if (!byId.memFilterSummary.textContent.includes("最早创建") || uiNodes25().length !== 6) fail("v25 created sort wrong");
+    await reset25();
+    // Reset leaves all nodes and default sort; cleanup nodes.
+    if (uiNodes25().length !== 7 || byId.memSortFilter.value !== "recent") fail("v25 reset after auto node failed: " + uiNodes25().length);
+    for (const m of await memApi25()) await ev("api", "/api/memory/" + encodeURIComponent(m.id), { method: "DELETE" });
+    await ev("loadMemory"); await sleep(100);
+    if (uiNodes25().length !== 0 || !byId.memList.textContent.includes("还没有记忆")) fail("v25 cleanup empty memory UI wrong");
+    await click(byId.btnMemManagerBack); await sleep(80);
+    await click(byId.btnCloseSettings); await sleep(120);
+    if (dialogVisible()) fail("v25 UI test unexpectedly left settings dirty");
+    console.log("v25 memory manager filter/L0 UI contract OK", JSON.stringify({ l0Max: maxChars25, autoNode: "user likes oat latte" }));
+  }
+
   // 3) attachments: upload, chips, send, cleared
   // 2b) v7 settings center contract: fixed header/tabs/footer, preserved ids, no raw markdown
   const v7RequiredIds = ["settings", "btnCloseSettings", "settingsTabs", "tabModel", "tabTalk", "tabPrompts", "tabData", "spaneModel", "spaneTalk", "spanePrompts", "spaneData", "footModel", "footTalk", "footPrompts", "footData", "cfgBase", "cfgKey", "cfgModel", "btnFetchModels", "btnTestCfg", "modelList", "btnSaveCfg", "btnClearKey", "effortSeg", "themeSeg", "cfgBudget", "cfgRounds", "cfgReader", "cfgSearch", "cfgApproveNet", "cfgTools", "btnSaveBehavior", "todoText", "btnAddTodo", "todoList", "memText", "btnAddMem", "memList", "cfgSystem", "cfgWorkspacePrompt", "cfgSessionPrompt", "btnSavePrompts", "btnResetPrompt", "btnBackup", "backupText", "btnCopyBackup", "wsList"];
@@ -2046,7 +2153,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       const p = new URL(req.url, "http://x").pathname;
       reqUi21.push(p);
       const manifestFor = (over) => Object.assign({
-        format: "qingzhou-update", versionCode: 25, versionName: "0.25.0-ui",
+        format: "qingzhou-update", versionCode: 26, versionName: "0.26.0-ui",
         apk_url: baseUi21 + "/good.apk", mirror_urls: [],
         sha256: shaUi21, size: apkUi21.length,
         notes: "v21 UI 更新说明\n第二行", published_at: "2026-12-26", min_version: "0.20.0",
@@ -2087,7 +2194,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
     baseUi21 = "http://127.0.0.1:" + fixtureUi21.address().port;
     const cfgUi0 = await ev("api", "/api/config");
     const defaultPrefixesUi21 = Array.isArray(cfgUi0.update_mirror_prefixes) ? cfgUi0.update_mirror_prefixes.slice() : [];
-    const nativeMock21 = { available: true, android: true, update_supported: true, can_request_install: true, notification_granted: true, exact_alarm: true, ignoring_battery: true, service_running: true, sdk_int: 34, app_version_code: 24, app_version_name: "0.24.0" };
+    const nativeMock21 = { available: true, android: true, update_supported: true, can_request_install: true, notification_granted: true, exact_alarm: true, ignoring_battery: true, service_running: true, sdk_int: 34, app_version_code: 25, app_version_name: "0.25.0" };
     const originalFetchUi21 = ctx.fetch;
     ctx.fetch = (p, opts) => {
       if (String(p).includes("/api/native/status")) return Promise.resolve(new Response(JSON.stringify(nativeMock21), { status: 200, headers: { "content-type": "application/json" } }));
@@ -2124,7 +2231,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       await click(byId.tabExtensions);
       await sleep(750);
       if (byId.spaneExtensions.hidden || byId.footExtensions.hidden) fail("v21 extensions tab not visible");
-      if (!byId.updateCurrent.textContent.includes("v0.24.0") || !byId.updateCurrent.textContent.includes("build 24")) fail("v22 current version label wrong: " + byId.updateCurrent.textContent);
+      if (!byId.updateCurrent.textContent.includes("v0.25.0") || !byId.updateCurrent.textContent.includes("build 25")) fail("v22 current version label wrong: " + byId.updateCurrent.textContent);
       if (cfgUi0.update_url !== "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" || !Array.isArray(cfgUi0.update_mirror_urls) || !cfgUi0.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json")) fail("v22 default update source/mirrors wrong: " + JSON.stringify({ update_url: cfgUi0.update_url, mirrors: cfgUi0.update_mirror_urls }));
       if (byId.updateBadge.textContent !== "尚未检查" || !byId.updateMessage.textContent.includes("尚未检查") || byId.btnUpdateAction.textContent !== "检查更新" || byId.btnUpdateAction.disabled || !byId.updateProgress.hidden || !byId.btnUpdateCancel.hidden || reqUi21.length !== 0) fail("v22 initial update UI state wrong: " + JSON.stringify({ badge: byId.updateBadge.textContent, msg: byId.updateMessage.textContent, btn: byId.btnUpdateAction.textContent, reqs: reqUi21 }));
       // Explicitly save the legacy placeholder through the UI fields to exercise the unconfigured/retry path without network.
@@ -2150,8 +2257,8 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       // Explicit check -> available card, no auto download.
       await click(byId.btnUpdateAction); await sleep(350);
       await waitUi21(() => byId.updateBadge.textContent === "发现新版", 4000, "available state");
-      if (byId.btnUpdateAction.textContent !== "开始更新" || byId.btnUpdateAction.disabled || !byId.updateMessage.textContent.includes("发现新版本 v0.25.0-ui") || !byId.updateMessage.textContent.includes("不自动下载")) fail("v21 available state wrong: " + byId.updateMessage.textContent);
-      if (byId.updateMeta.hidden || !byId.updateMeta.textContent.includes("build 25") || !byId.updateMeta.textContent.includes("发布 2026-12-26") || byId.updateNotes.hidden || !byId.updateNotes.textContent.includes("第二行")) fail("v21 manifest meta/notes render wrong: " + byId.updateMeta.textContent + " | " + byId.updateNotes.textContent);
+      if (byId.btnUpdateAction.textContent !== "开始更新" || byId.btnUpdateAction.disabled || !byId.updateMessage.textContent.includes("发现新版本 v0.26.0-ui") || !byId.updateMessage.textContent.includes("不自动下载")) fail("v21 available state wrong: " + byId.updateMessage.textContent);
+      if (byId.updateMeta.hidden || !byId.updateMeta.textContent.includes("build 26") || !byId.updateMeta.textContent.includes("发布 2026-12-26") || byId.updateNotes.hidden || !byId.updateNotes.textContent.includes("第二行")) fail("v21 manifest meta/notes render wrong: " + byId.updateMeta.textContent + " | " + byId.updateNotes.textContent);
       if (!reqUi21.includes("/update.json") || reqUi21.includes("/good.apk")) fail("v21 check should fetch manifest only, not APK: " + JSON.stringify(reqUi21));
 
       // Start update -> progress -> verified SHA installable -> UI automatically asks Android shell to verify signature.
@@ -2160,7 +2267,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       await waitUi21(() => String(location.href || "").startsWith("qingzhou://update/verify?"), 8000, "native verify link");
       const verifyUrl1 = new URL(location.href);
       const verifyRid1 = verifyUrl1.searchParams.get("rid");
-      if (verifyUrl1.searchParams.get("file") !== "update-25.apk" || verifyUrl1.searchParams.get("vc") !== "25" || verifyUrl1.searchParams.get("sha256") !== shaUi21 || verifyUrl1.searchParams.get("size") !== String(apkUi21.length) || !verifyRid1) fail("v21 native verify link params wrong: " + String(location.href).slice(0, 240));
+      if (verifyUrl1.searchParams.get("file") !== "update-26.apk" || verifyUrl1.searchParams.get("vc") !== "26" || verifyUrl1.searchParams.get("sha256") !== shaUi21 || verifyUrl1.searchParams.get("size") !== String(apkUi21.length) || !verifyRid1) fail("v21 native verify link params wrong: " + String(location.href).slice(0, 240));
       if (byId.btnUpdateAction.textContent !== "校验签名中…" || !byId.btnUpdateAction.disabled || byId.updateBadge.textContent !== "校验签名") fail("v21 verifying-native UI state wrong: " + byId.updateBadge.textContent + " / " + byId.btnUpdateAction.textContent);
       if (!reqUi21.includes("/good.apk") || byId.updateProgress.hidden || byId.updateProgressFill.style.width !== "100%") fail("v21 verify state should hide install and show completed SHA progress: " + byId.updateProgressFill.style.width);
       if (html.includes("下载并直接安装") || byId.updateMessage.textContent.includes("已经安装")) fail("v21 must not claim/offer silent install");
@@ -2191,7 +2298,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       if (!String(location.href || "").startsWith("qingzhou://update/install?")) fail("v21 install click did not send qingzhou://update/install: " + String(location.href || ""));
       const installUrl1 = new URL(location.href);
       const installRid1 = installUrl1.searchParams.get("rid");
-      if (installUrl1.searchParams.get("file") !== "update-25.apk" || installUrl1.searchParams.get("vc") !== "25" || installUrl1.searchParams.get("sha256") !== shaUi21 || !installRid1) fail("v21 native install link params wrong: " + String(location.href).slice(0, 220));
+      if (installUrl1.searchParams.get("file") !== "update-26.apk" || installUrl1.searchParams.get("vc") !== "26" || installUrl1.searchParams.get("sha256") !== shaUi21 || !installRid1) fail("v21 native install link params wrong: " + String(location.href).slice(0, 220));
       if (byId.btnUpdateAction.textContent !== "正在打开系统安装器…" || !byId.btnUpdateAction.disabled) fail("v21 install pending UI state wrong");
       ctx.qzUpdateNative(JSON.stringify({ action: "install", ok: false, needs_permission: true, rid: installRid1, error: "请先允许「安装未知应用」，授权后返回再点安装" }));
       await sleep(250);
@@ -2210,7 +2317,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       if (!byId.updateMessage.textContent.includes("不会静默安装") || byId.btnUpdateAction.textContent !== "安装") fail("v21 launched message/button wrong: " + byId.updateMessage.textContent);
 
       // Local update.json selection: slow download -> progress -> cancel -> cleanup/cancelled, then same-version local -> latest.
-      const slowM = manifestForUi({ versionCode: 25, versionName: "0.25.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "缓慢下载测试" });
+      const slowM = manifestForUi({ versionCode: 27, versionName: "0.27.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "缓慢下载测试" });
       await chooseLocalUi21(slowM); await sleep(250);
       if (byId.updateBadge.textContent !== "发现新版" || byId.btnUpdateAction.textContent !== "开始更新") fail("v21 local manifest check UI wrong: " + byId.updateBadge.textContent + " / " + byId.updateMessage.textContent.slice(0, 150));
       location.href = "";
@@ -2224,7 +2331,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       const stCancelUi21 = await ev("api", "/api/update/status");
       if (stCancelUi21.state !== "cancelled" || stCancelUi21.file_name) fail("v21 cancelled state wrong: " + JSON.stringify({ state: stCancelUi21.state, file: stCancelUi21.file_name }));
 
-      const sameM = manifestForUi({ versionCode: 24, versionName: "0.24.0", notes: "same" });
+      const sameM = manifestForUi({ versionCode: 25, versionName: "0.25.0", notes: "same" });
       await chooseLocalUi21(sameM); await sleep(200);
       if (byId.updateBadge.textContent !== "已最新" || byId.btnUpdateAction.textContent !== "检查更新" || !byId.updateMessage.textContent.includes("已是最新") || !byId.updateMeta.hidden || !byId.updateNotes.hidden) fail("v21 latest UI wrong: " + JSON.stringify({ badge: byId.updateBadge.textContent, btn: byId.btnUpdateAction.textContent, msg: byId.updateMessage.textContent, metaHidden: byId.updateMeta.hidden, notesHidden: byId.updateNotes.hidden }));
 

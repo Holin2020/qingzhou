@@ -211,7 +211,26 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
       const memChunk = (memories) => JSON.stringify({ memories });
       let reply = memChunk([]);
-      if (all.includes("v15autodelay")) { await sleep(1500); reply = memChunk([{ kind: "preference", topic: "运动", summary: "用户喜欢傍晚散步", detail: "延迟抽取的细节。L2-DELAY-DETAIL", quote: "我喜欢傍晚散步", slot: "运动习惯" }]); }
+      const relatedId25 = (slot) => {
+        const m = all.match(new RegExp("id=([^\\s|]+) \\| status=active \\| resolution=(?:open|resolved) \\| slot=" + slot));
+        return m ? m[1] : "m-missing-v25";
+      };
+      if (all.includes("v25opupdate")) reply = memChunk([
+        { op: "update", target_id: relatedId25("饮品偏好"), kind: "preference", topic: "饮品", summary: "用户现在更喜欢喝美式咖啡", detail: "改喝美式。L2-V25-UPDATE", quote: "其实我现在更喜欢喝美式咖啡", slot: "饮品偏好", keywords: ["美式", "咖啡"] },
+        { op: "skip", kind: "note", topic: "跳过", summary: "不要写入的跳过项", detail: "skip", quote: "跳过", slot: "v25-skip" },
+        { op: "add", kind: "note", topic: "复盘", summary: "助手建议你先观察两天", detail: "待用户确认，尚未验证", quote: "助手建议你先观察两天", slot: "噪声自评" },
+        { op: "add", kind: "project", topic: "工作", summary: "用户明确要求记住：周五提交报告", detail: "用户说记住周五提交报告。L2-V25-REMEMBER", quote: "记住：周五提交报告", slot: "周报提交", keywords: ["周报", "提交", "周五"] },
+        { op: "update", target_id: "m-does-not-exist-v25", kind: "preference", topic: "早餐", summary: "用户早餐常吃燕麦", detail: "非法 target 降级新增。L2-V25-FALLBACK", quote: "早餐我一般吃燕麦", slot: "早餐习惯", keywords: ["燕麦", "早餐"] },
+        { op: "resolve", target_id: "m-does-not-exist-v25r", summary: "不存在的已完成任务", detail: "非法 resolve 跳过", quote: "不存在的任务", slot: "不存在任务" }
+      ]);
+      else if (all.includes("v25opresolve")) reply = memChunk([{ op: "resolve", target_id: relatedId25("论文状态"), summary: "论文已经提交", detail: "论文已提交。L2-V25-RESOLVE", quote: "论文已经提交了", slot: "论文状态", keywords: ["论文", "提交"] }]);
+      else if (all.includes("v25resolveadd")) reply = memChunk([{ op: "resolve", summary: "周报已提交", detail: "周报已经发出。L2-V25-WEEKLY-NEW", quote: "周报已经提交了", slot: "周报状态", resolution: "resolved", keywords: ["周报", "提交"] }]);
+      else if (all.includes("v25opadd")) reply = memChunk([
+        { op: "add", kind: "preference", topic: "饮品", summary: "用户喜欢燕麦拿铁", detail: "用户说喜欢燕麦拿铁。L2-V25-ADD", quote: "我喜欢燕麦拿铁", slot: "燕麦咖啡", keywords: ["燕麦拿铁", "咖啡"] },
+        { op: "add", kind: "preference", topic: "饮品", summary: "用户喜欢燕麦拿铁", detail: "用户说喜欢燕麦拿铁。L2-V25-ADD", quote: "我喜欢燕麦拿铁", slot: "燕麦咖啡", keywords: ["燕麦拿铁", "咖啡"] }
+      ]);
+      else if (all.includes("v25remember")) reply = memChunk([{ op: "add", kind: "note", topic: "运维", summary: "用户要求记住：助手建议先备份再升级", detail: "用户明确说记住这条建议。L2-V25-EXPLICIT", quote: "记住：助手建议先备份再升级", slot: "备份提醒" }]);
+      else if (all.includes("v15autodelay")) { await sleep(1500); reply = memChunk([{ kind: "preference", topic: "运动", summary: "用户喜欢傍晚散步", detail: "延迟抽取的细节。L2-DELAY-DETAIL", quote: "我喜欢傍晚散步", slot: "运动习惯" }]); }
       else if (all.includes("v15autosave") || all.includes("v15autodup")) reply = memChunk([{ kind: "preference", topic: "饮品", summary: "用户喜欢喝乌龙茶", detail: "用户说喜欢喝乌龙茶，尤其是清香型。L2-AUTO-DETAIL", quote: "我喜欢喝乌龙茶", slot: "饮品偏好" }]);
       else if (all.includes("v15autoupdate")) reply = memChunk([{ kind: "preference", topic: "饮品", summary: "用户现在更喜欢喝美式咖啡", detail: "用户更正：现在更喜欢美式咖啡。L2-AUTO-V2", quote: "其实我更喜欢喝美式咖啡", slot: "饮品偏好" }]);
       else if (all.includes("v15autosensitive")) reply = memChunk([{ kind: "fact", topic: "账户", summary: "用户的 API Key 是 sk-abc123456789", detail: "API Key 是 sk-abc123456789", quote: "我的 API Key 是 sk-abc123456789", slot: "凭证" }]);

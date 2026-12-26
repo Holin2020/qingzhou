@@ -12,9 +12,9 @@ param(
     [string]$Abi = "arm64-v8a",
     [string]$MinSdk = "26",
     [string]$TargetSdk = "34",
-    [string]$VersionCode = "24",
-    [string]$VersionName = "0.24.0",
-    [string]$ApkName = "qingzhou-v24.apk"
+    [string]$VersionCode = "25",
+    [string]$VersionName = "0.25.0",
+    [string]$ApkName = "qingzhou-v25.apk"
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,8 +61,11 @@ try {
     $CargoBin = if ($env:CARGO_HOME) { Join-Path $env:CARGO_HOME "bin" } else { "" }
     $RustupExe = if ($CargoBin -and (Test-Path (Join-Path $CargoBin "rustup.exe"))) { Join-Path $CargoBin "rustup.exe" } else { "rustup" }
     $CargoExe = if ($CargoBin -and (Test-Path (Join-Path $CargoBin "cargo.exe"))) { Join-Path $CargoBin "cargo.exe" } else { "cargo" }
-    & $RustupExe target add $Target
-    if ($LASTEXITCODE -ne 0) { throw "rustup target add failed" }
+    $InstalledTargets = & $RustupExe target list --installed 2>&1 | Out-String
+    if ($InstalledTargets -notmatch [regex]::Escape($Target)) {
+        & $RustupExe target add $Target
+        if ($LASTEXITCODE -ne 0) { throw "rustup target add failed" }
+    }
     & $CargoExe build --release --target $Target
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 } finally { Pop-Location }

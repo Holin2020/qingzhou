@@ -10,6 +10,7 @@
 - v22 起默认更新源 [update.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json) 与扩展注册表 [registry.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json) 指向公开仓库 [Holin2020/qingzhou](https://github.com/Holin2020/qingzhou)，并配 jsDelivr/ghproxy 回退；旧版占位默认源自动迁移一次，不覆盖自定义源。配套钟摆插件在公开仓库 [Holin2020/dsh-pendulum](https://github.com/Holin2020/dsh-pendulum)（npm：[dsh-pendulum](https://www.npmjs.com/package/dsh-pendulum)）。
 - v23 修复手机流式阅读体验：**smart follow / sticky bottom** —— 在底部才跟随新文字/步骤/图片，上滑看历史后新 token、步骤详情、审批与软键盘都不再把页面拉回底部；回到底部/发送/打开会话才重新吸附。星星同款修复与思考+工具折叠见下文「星星 v23」。
 - v24 起模型可以**自己起草并管理本地声明式 HTTP 插件**：`plugin_list` / `plugin_read` 只读，`plugin_create` / `plugin_update` / `plugin_rollback` / `plugin_delete` 写类工具先经用户审批；仅声明式 HTTP 工具，不执行脚本/代码/本地命令，也绝不接收明文密钥；本地/模型创建标「未验证」，扩展页可看历史并回滚。详见下文「v24」。
+- v25 起自动记忆抽取前先本地预召回已有 active 记忆，只多一次模型调用即可执行 `add / update / resolve / skip` 维护，并确定性过滤助手自评噪声；管理记忆页新增紧凑的可折叠状态/类型/来源/排序筛选与 L0 使用量只读统计。不引入夜间整理、自动删除、时间硬衰减或新后台任务。详见下文「v25」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -43,9 +44,9 @@
 
 ## 测试
 
-    cd core && cargo test                      # 194 个单测（v24）
-    node tests/acceptance.mjs                  # 端到端验收 490 项（v24；用假模型，不碰真 key）
-    node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow 与 v24 模型自写本地插件/审批/回滚仿真）
+    cd core && cargo test                      # 197 个单测（v25）
+    node tests/acceptance.mjs                  # 端到端验收 500 项（v25；用假模型，不碰真 key）
+    node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25 记忆筛选/L0 仿真）
 
 验收覆盖：纯文本流式、reasoning 流、只读工具调用（calc → 42 → 最终回答）、
 写文件审批的拒绝与允许各一次、生成中途取消、会话落盘、token 鉴权、key 打码、路径穿越拒绝、
@@ -207,6 +208,45 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+## v25 改动（2026-12-26/27）：自动记忆维护 + 管理页紧凑筛选（低风险小改）
+
+先备份到 `.backup/before-v25-20261226`；同包名 `com.qingzhou.app`、同一开发 keystore 签名，保留 v1–v24 APK，版本升到 versionCode 25 / versionName 0.25.0（Cargo 0.25.0）。范围有意收敛：**不做**夜间自动 consolidation、**不做**自动删除/时间硬衰减、**不引入** embedding 或新模型/新后台定时任务；L0 1200 字预算、模板与旧 v15–v24 数据结构/节点/测试保持兼容，不强制迁移旧 slot。v23 smart-follow、v24 本地声明式插件、v20–v22 扩展/更新/镜像行为全部保留，`extensions/` 未改动。
+
+### A. 自动记忆抽取质量（auto_memory.rs）
+
+1. **抽取前本地预召回**：后台抽取器调用前，用本轮 user 文本对当前工作区已有 active 记忆（包括 resolution=resolved 但 status=active 的节点）走现有本地 lexical `memory_recall`，取 top 5；把已有相关记忆的 `id / slot / topic / summary / status / resolution` 注入 extractor 系统 prompt。该步骤纯本地、**不额外调用模型**，仍只发一次抽取请求；失败/解析失败继续静默不影响聊天。
+2. **候选支持维护操作**：extractor 的每条 memory 可选 `op: add | update | resolve | skip` 与 `target_id`；不认识的 op 跳过并记录日志。
+   - `add`：沿用 v15–v24 的 slot/相似摘要合并、去重、取代规则与来源记录。
+   - `update`：目标必须在同 workspace 且 status=active；通过现有 `memory_update_in` 按 v24 分流规则更新——只改 kind/topic/summary/detail/slot 等时生成新版本并取代旧版；未提供的字段保持原值，不丢旧内容；保留来源 quote/session 与关键词。缺 target_id 或无有效目标时安全降级为 add/merge 并记录日志。
+   - `resolve`：目标为同 workspace active 节点时，原地把 `resolution` 更新为 resolved（复用 `memory_update_in` 元数据原地更新，保留 `id/status/summary/detail/source`，只更新 `resolution/resolved_at/updated_at`，不新增节点、不改版本）；非法 target 记录并跳过；无 target_id 时沿用原有 merge 逻辑并标记 resolved。
+   - `skip`：不写任何节点。
+3. **确定性后端噪声过滤**：prompt 明确规定只记用户本人稳定事实/偏好/决定/明确数据变更或用户明确要求记住的内容，不记助手分析/建议/猜测/进度/测试自检/工具日志；同时后端对 candidate 的 topic/summary/detail/quote 命中「助手建议」「待用户确认」「尚未验证」「我只是在测试」「工具日志」等自评模式直接跳过，不落库。**不误杀**用户明确说「记一下/记住…」的内容：若用户是明确记忆请求且候选 quote/summary 有该用户原文依据，则允许（包括用户要求记住含「助手建议」的提醒）。敏感信息（密码/API key/token/银行卡/身份证等）过滤保持前置不变。
+4. prompt 建议稳定 `领域.对象.属性` slot 与 2–5 个 keywords，但不强制改旧 slot；不改变 L0 预算（store 常量 `MEMORY_L0_MAX_CHARS = 1200`）或 L0 模板，不自动删除/归档已有节点。
+
+### B. 设置 → 数据 → 管理记忆：紧凑筛选与 L0 使用量
+
+- 管理页新增一条紧凑筛选栏，默认收起；点「筛选」展开 2×2 小面板（不撑长页面）：**状态**（全部 / 当前 active / 已解决 / 已被取代 / 已归档）、**类型**（全部 / 偏好 / 事实 / 决定 / 项目 / 备注；未知 kind 动态保留并显示原值）、**来源**（全部 / 手动（含旧版/编辑）/ 自动抽取 / 模型工具 / 其他未识别；旧数据 source 缺省归入手动）、**排序**（最近更新优先默认 / 最早创建 / 按主题）。
+- 过滤可叠加原有搜索框、主题下拉；顶部计数实时显示 共 N 条 · 当前 M 条（M 为筛选后展示数），L0 行显示 L0 索引：已用 X / 1200 字 · 展示 M 条 / 活跃 K 条（X、上限由服务端只读计算返回 `l0_chars/l0_max_chars`，复用 store 常量，不另写死 1200）；无匹配显示「没有符合条件的记忆」，空库仍显示「还没有记忆」；「重置筛选」一键清空搜索/主题/状态/类型/来源并恢复默认排序。展开 L2/来源/关键词/版本历史/编辑/删除等原行为保持不变。
+- 打开管理页默认筛选面板收起；360/390 窄屏两主题均无横向溢出。
+
+### C. 测试与验证（v25）
+
+- **Rust 单测 197/197**（`cd core && cargo test`）：新增 v25 3 项，覆盖预召回 prompt 带已有 active 记忆字段与 op schema、候选 op/target_id/字段存在性解析与 update patch、自评噪声过滤且放行明确用户「记住/记一下」；v15–v24 记忆/检索/工具/更新/插件旧测试全回归。
+- **端到端验收 500/500**（`node tests/acceptance.mjs`）：v25 mock extractor 验证本地预召回 prompt 注入且每轮只多 1 次抽取请求/无额外扩展调用；update 走 v24 版本取代并保留 auto 来源；resolve 原地更新保留 id/内容/状态、不新增节点；resolve 无 target 沿用 merge/取代同 slot；add 与同轮重复去重；skip 不写；助手自评/待确认/未验证候选不落库；用户明确「记住」仍落库（含含「助手建议」措辞但不误杀）；非法 update target 降级新增、非法 resolve target 跳过；配置/工作区隔离清理；旧 v15–v24 全部回归。
+- **UI DOM harness 全过**（`node t/run-ui.mjs <repo> v25`）：新增 v25 场景验证筛选栏默认收起、状态/类型/来源/排序叠加搜索与主题、空结果、重置、计数与 L0 文案、note→备注、未知 kind 原值显示/筛选、真实 mock 自动抽取节点参与 source=auto 组合筛选与清理；v1–v24 UI 旧流程（含 v22 更新模拟、v23 smart-follow、v24 本地插件）全部通过。
+- **真实 Edge headless 390×844 / 360×844**：`t/v25-visual.mjs`（真实 v25 core + mock OpenAI + 真 UI）20/20 通过：mock 自动抽取生成 auto 记忆，管理页筛选栏默认收起，状态/类型/来源组合（active+preference+auto/manual、resolved+decision、superseded+fact、archived 空态、customkind、note、reset、sort topic/created）结果与计数/L0 均正确；390/360 × 深/浅两主题筛选面板展开时无横向溢出（docW=bodyW=视口宽、管理正文/筛选面板 scrollWidth≤clientWidth、4 个 select 右边界均在视口内），浅色主题背景/文字色生效，console/runtime 错误 0。证据：`tests/artifacts/v25/result.log` 与 `v25-390-dark-collapsed.png`、`v25-390-dark-filter-auto.png`、`v25-390-light-filters.png`、`v25-360-light-filters.png`、`v25-360-dark-filters.png`。
+
+### D. v25 产物（本地交付；GitHub 尚未发布）
+
+- 已签名 APK：`android/dist/qingzhou-v25.apk`（本地；不提交进源码仓库），**2,648,192 字节**，SHA-256 `8c26779351fa10151e7112575c681b6124c44c28d5ef9f6e66ac986dd3ae9fe4`；package `com.qingzhou.app`，versionCode 25 / versionName 0.25.0，minSdk 26 / targetSdk 34，arm64-v8a；`apksigner verify` v2/v3 true（v1 false），证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761` 与 v1–v24 相同；v1–v24 APK 全部保留。包内 `lib/arm64-v8a/libqingzhou.so` 4,300,752 字节，SHA-256 `28c112177736f1a2b8beb7115b64a9468e0c9b1dc475772ad4f44e2ea4da4520`，与 aarch64 release 一致；内嵌 UI 含 `memFilterPanel` / `L0 索引：已用` / `重置筛选`。
+- **未推 GitHub、未发 Release v25**：当前环境没有 `gh` CLI、没有 `GH_TOKEN/GITHUB_TOKEN`，本地项目目录也没有 `.git`；旧 gh 临时授权已失效，不重复弹 GCM/登录。因此根目录 `update.json` 保持 v24 指向已存在 Release，避免远端指向不存在的 v25 asset；后续有可用授权时可补推源码/测试/README 并创建 Release、再更新 `update.json` 与镜像 URL。
+
+### E. 真机确认 / 已知边界
+
+- 需要手机确认：把 `qingzhou-v25.apk` 覆盖安装到现有 v24（同签名同包名，versionCode 25 > 24）；本机无 adb/真机，未验证系统安装器确认/覆盖安装/冷启动。
+- 自动记忆 op 质量仍依赖模型按 prompt 输出有效 target_id/op；后端只做确定性校验、降级/跳过与噪声过滤，不保证模型语义判断永远正确。预召回是现有本地 lexical top 5，弱相关/超长历史可能未进上下文。
+- 不做自动夜整理/删除/时间衰减；旧记忆不会因新版本被自动清理，L0 仍受 1200 字预算限制，超出的活跃条目继续只出现在 memory_recall。
+
 ## v24 改动（2026-12-26）：模型自写本地声明式 HTTP 插件链路
 
 先备份 v23 到 `.backup/before-v24-20261226`；同包名 `com.qingzhou.app`、同一开发 keystore 签名，保留 v1–v23 APK，版本升到 versionCode 24 / versionName 0.24.0（Cargo 0.24.0）。默认更新源、镜像与扩展注册表 URL 不变；根目录 [update.json](update.json) 更新为指向 Release v24。v23 的 smart-follow、v20 的声明式技能/插件/既有注册表与官方 Ed25519 签名边界全部保留；`extensions/` 未重签、未改动。
@@ -248,7 +288,7 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 - 已签名 APK：[android/dist/qingzhou-v24.apk](android/dist/qingzhou-v24.apk)（本地；不提交进源码仓库），**2,640,000 字节**，SHA-256 `bdb38f98d882977e1d553977cce68fab08937f928acef1c40bc43f17d4f2c563`；package `com.qingzhou.app`，versionCode 24 / versionName 0.24.0，minSdk 26 / targetSdk 34；`apksigner verify` v2/v3 true（v1 false），证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761` 与 v1–v23 相同；v1–v23 APK 全部保留。
 - Release tag：<https://github.com/Holin2020/qingzhou/releases/tag/v24>；asset：<https://github.com/Holin2020/qingzhou/releases/download/v24/qingzhou-v24.apk>。
 - 根目录 [update.json](update.json) 更新为 versionCode 24 / 0.24.0 / 新 SHA-256 / 大小 2,640,000 / apk_url 与 mirrors 指向 Release v24（gh-proxy.com / ghfast.top）；raw：<https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json>。
-- **发布与实测（2026-12-26）**：公开仓库 Holin2020/qingzhou main 已提交 v24 源码/测试/文档/update.json（commit `aaa1d04cc8be0f3091cf9357a8c4975701f10ee9`，父 `50b6dfbe…`；15 个文件变更，远端树 87 个 blob 与本地逐字节一致，`extensions/` 保持 v22 签名注册表/ZIP 不变）。Release v24（id 498473818）已创建且 asset uploaded（id 946755179，2,640,000 字节，content-type application/vnd.android.package-archive）。raw `update.json` 实测 HTTP 200、1,965 字节、SHA-256 `d5b3f73f48293627a3f369be7eea547c184dc198ca92dc038282aa1efcce7d3f`，与本地逐字节一致；fastly.jsdelivr 镜像同字节，`cdn.jsdelivr.net` 本次 DNS 解析失败（curl exit 6）留作回退。直连 Release（断点续传后完整下载）、ghfast.top 与 gh-proxy.com 三个入口均拿到 2,640,000 字节且 SHA-256 与本地/清单一致 `bdb38f98d882977e1d553977cce68fab08937f928acef1c40bc43f17d4f2c563`。全新 v24 核心默认源（未改任何配置）`POST /api/update/check` 实测识别清单 versionCode 24 / 0.24.0 / size 2,640,000 / 新 SHA，state=`latest`、来源 raw、提示「已是最新 v0.24.0（build 24）」。v23 客户端看到的可用更新由同一清单 24>23 与现有 available 验收覆盖（未单独保留/重跑旧 v23 Windows 核心）。自动刷新 OAuth 曾不可用，发布使用仓库外 gh 配置的 refresh token 手动续期并在结束删除临时凭据。
+- **发布与实测（2026-12-26）**：公开仓库 Holin2020/qingzhou main 已提交 v24 源码/测试/文档/update.json（commit `aaa1d04cc8be0f3091cf9357a8c4975701f10ee9`，父 `50b6dfbe…`；15 个文件变更，远端树 87 个 blob 与本地逐字节一致，`extensions/` 保持 v22 签名注册表/ZIP 不变）。Release v24（id 498473818）已创建且 asset uploaded（id 946755179，2,640,000 字节，content-type application/vnd.android.package-archive）。raw `update.json` 实测 HTTP 200、1,965 字节、SHA-256 `d5b3f73f50093627a3f369be7eea547c184dc198ca92dc038282aa1efcce7d3f`，与本地逐字节一致；fastly.jsdelivr 镜像同字节，`cdn.jsdelivr.net` 本次 DNS 解析失败（curl exit 6）留作回退。直连 Release（断点续传后完整下载）、ghfast.top 与 gh-proxy.com 三个入口均拿到 2,640,000 字节且 SHA-256 与本地/清单一致 `bdb38f98d882977e1d553977cce68fab08937f928acef1c40bc43f17d4f2c563`。全新 v24 核心默认源（未改任何配置）`POST /api/update/check` 实测识别清单 versionCode 24 / 0.24.0 / size 2,640,000 / 新 SHA，state=`latest`、来源 raw、提示「已是最新 v0.24.0（build 24）」。v23 客户端看到的可用更新由同一清单 24>23 与现有 available 验收覆盖（未单独保留/重跑旧 v23 Windows 核心）。自动刷新 OAuth 曾不可用，发布使用仓库外 gh 配置的 refresh token 手动续期并在结束删除临时凭据。
 
 ### E. 真机确认 / 已知边界
 
@@ -956,7 +996,7 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
   - 构建环境：JDK 11（Microsoft OpenJDK 11.0.16）+ Android SDK build-tools android-14 / platform android-34 + NDK r26d + Rust aarch64-linux-android release；`android/dist` 保留 v1–v12 全部旧 APK，`build-apk.ps1` 默认输出 v13；无 Gradle；APK 相比 v12 增加约 448KB（15 张 mipmap/foreground PNG、adaptive XML、颜色与通知矢量未压缩合计约 420KB）
   - 未在真机或模拟器上安装运行过（本机无 adb/设备）：Launcher 圆形/圆角/squircle 实际遮罩、adaptive 前景缩放、360/480dpi 小尺寸清晰度、单色通知小图标显示都需真机确认；本地预览在 `tests/artifacts/v13/icon-*.png`
 - 已签名 APK v14（v13 启动竞态热修）：`android/dist/qingzhou-v14.apk`，2,209,850 字节，arm64-v8a，versionCode 14 / versionName 0.14.0；SHA-256 `15865942ec2f400cdb9e81f7dd4123e29ac3e349c120894fc41983b99a9e925d`；包内 `libqingzhou.so` 3,368,240 字节 / SHA-256 `9c7c07b4f6c84b6947bd9a71612db5ccf145ca94cee493543052aa0082db8481`，与 0.14.0 release core 一致；v2/v3 签名 true，同证书；DEX 含 `coreHealthy` 与 `onReceivedError`；图标资源均保留（`application-icon-160` 仍指向 `mipmap-anydpi-v26/ic_launcher.xml`）；真机待用户安装确认
-- 已签名 APK v15（分层记忆 + 自动记忆 + 版本历史）：`android/dist/qingzhou-v15.apk`，2,279,482 字节，arm64-v8a，versionCode 15 / versionName 0.15.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `23f440c393b142863f31d120b120af0182aa247d4deda2d6620287d67553d6e6`；包内 `lib/arm64-v8a/libqingzhou.so` 3,511,864 字节 / SHA-256 `07cfbf4ae8301428e5d4ae206f8c8f0246ee7f31bdc3492b0fe9e23a40b436cc`，与本轮 aarch64 release 一致；v2/v3 签名 true、v1 false，同证书；内嵌 UI 含 `cfgAutoMemory` / `memTopicFilter` / `memEditBack`，后端含 `memory_update` / `memory_recall`；AndroidManifest 与 `build-apk.ps1` 默认值同步升到 v15（避免 manifest 的旧 versionCode 覆盖 aapt2 参数）；图标/通知图标资源均保留（application-icon-160 仍指向 adaptive launcher）；无真机设备，未在真机/模拟器安装运行
+- 已签名 APK v15（分层记忆 + 自动记忆 + 版本历史）：`android/dist/qingzhou-v15.apk`，2,279,500 字节，arm64-v8a，versionCode 15 / versionName 0.15.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `23f440c393b142863f31d120b120af0182aa247d4deda2d6620287d67553d6e6`；包内 `lib/arm64-v8a/libqingzhou.so` 3,511,864 字节 / SHA-256 `07cfbf4ae8301428e5d4ae206f8c8f0246ee7f31bdc3492b0fe9e23a40b436cc`，与本轮 aarch64 release 一致；v2/v3 签名 true、v1 false，同证书；内嵌 UI 含 `cfgAutoMemory` / `memTopicFilter` / `memEditBack`，后端含 `memory_update` / `memory_recall`；AndroidManifest 与 `build-apk.ps1` 默认值同步升到 v15（避免 manifest 的旧 versionCode 覆盖 aapt2 参数）；图标/通知图标资源均保留（application-icon-160 仍指向 adaptive launcher）；无真机设备，未在真机/模拟器安装运行
 - 已签名 APK v16（记忆检索升级：CJK 分词/字段排序/keywords/弱命中语义扩展）：`android/dist/qingzhou-v16.apk`，2,295,866 字节，arm64-v8a，versionCode 16 / versionName 0.16.0（`aapt2 dump badging` 确认 package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `d69043ddf0898daaecc69fdd8f408d5191fea67b71c420d81e000cace1d88f6d`；包内 `lib/arm64-v8a/libqingzhou.so` 3,539,640 字节 / SHA-256 `00ee322748b2c568ccc34c1020b8a9a554c195d05254256fc295278e7930506c`，与本轮 aarch64 release 一致；v2/v3 签名 true、v1 false，同证书；内嵌 UI 含 `cfgMemoryExpand`，核心含 `memory_semantic_expand`；AndroidManifest 与 `build-apk.ps1` 默认值已同步升到 v16；图标/通知图标资源均保留（application-icon-160 仍指向 adaptive launcher）；无真机设备，未真机/模拟器安装运行。
 - 已签名 APK v17（记忆排序/状态精修：exact-slot + active>>superseded>archived + 独立 resolved）：`android/dist/qingzhou-v17.apk`，2,304,058 字节，arm64-v8a，versionCode 17 / versionName 0.17.0（`aapt2 dump badging` 确认 `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `9d9acd02619d417493206e0186b0192b2addfeb7a6f43526971673a6ed660737`；包内 `lib/arm64-v8a/libqingzhou.so` 3,555,816 字节 / SHA-256 `387d2466e0e677fec92799505efb45f843d39376d13507414ecdbcea7d078ee4`，与本轮 aarch64 release 一致；v2/v3 签名 true、v1 false，同一证书；内嵌核心含 `resolved_at`/`resolution`/`memory_semantic_expand`/`memory_update`，UI 含 `memResolution`（解决状态下拉）；v1–v16 APK 全部保留；图标资源保留；无真机设备，未真机/模拟器安装运行。
 - 已签名 APK v18（上下文自动压缩 + 备份覆盖导入）：`android/dist/qingzhou-v18.apk`，2,373,690 字节，arm64-v8a，versionCode 18 / versionName 0.18.0（`aapt2 dump badging` 确认 `com.qingzhou.app`、sdkVersion 26 / targetSdk 34）；SHA-256 `be08d988a846a0b819aa8abede89ebdc83a3536eed851144fa9b3f76235829d6`；包内 `lib/arm64-v8a/libqingzhou.so` 3,701,152 字节 / SHA-256 `d4886d7f39d456287420de0ab09990b041d75fd1cbc0af0beb34f82b25c47d84`，与本轮 aarch64 release 一致；release 核心内嵌 UI/后端标记确认 `summaryBar`、`summaryTitle`、`cfgAutoCompact`、`backupImportBack`、`/api/backup/import`、`上下文压缩摘要器`、`auto_compact`、`自动压缩上下文`、`压缩早期对话`；`apksigner verify --verbose --print-certs`（apksigner.jar）通过 v2 true / v3 true，v1 false，同一证书；v1–v17 APK 全部保留；无真机设备，未真机/模拟器安装运行。

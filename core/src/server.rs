@@ -1172,8 +1172,10 @@ async fn api_memory_list(
     let nodes = state.store.memory_list_in(&target);
     let active = nodes.iter().filter(|m| m.status == "active").count();
     let l0 = state.store.memory_l0_in(&target);
+    let l0_chars = l0.chars().count();
+    let l0_max_chars = crate::store::MEMORY_L0_MAX_CHARS;
     let memory_vals: Vec<Value> = nodes.iter().map(|n| memory_node_value(n, None)).collect();
-    Json(json!({"memory": memory_vals, "workspace_id": target, "active_count": active, "l0": l0})).into_response()
+    Json(json!({"memory": memory_vals, "workspace_id": target, "active_count": active, "l0": l0, "l0_chars": l0_chars, "l0_max_chars": l0_max_chars})).into_response()
 }
 async fn api_memory_add(
     State(state): State<Shared>,

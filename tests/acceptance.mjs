@@ -1879,7 +1879,7 @@ function check(name, cond, detail) {
       const cfgB = await req("POST", "/api/config", { search_url: "https://v18-search.example/q={query}", reader_proxy: "https://v18-reader.example/", max_tool_rounds: 7, context_budget: 12345, auto_compact: false, memory_semantic_expand: false, approve_network: true, tools_enabled: true, reasoning_effort: "high", timezone: "UTC", system_prompt: "V18系统提示词" });
       const bk18 = await req("GET", "/api/backup");
       const bkDump = JSON.stringify(bk18);
-      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.24.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
+      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.25.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
       // Mutate current world: delete backup workspace, add dirty data, rotate keys/add unmatched provider.
       await req("DELETE", "/api/workspaces/" + widB + "?confirm=1");
       await req("POST", "/api/memory", { text: "V18导入前脏数据" });
@@ -2390,6 +2390,103 @@ function check(name, cond, detail) {
     }
 
     // --- 7c. v21 manual, verified, user-confirmed self-update ---
+
+    // --- 7b2. v25: auto-memory pre-recall + op add/update/resolve/skip + noise filter ---
+    {
+      const REC25 = path.join(ROOT, "tests", "logs", "mock-requests.json");
+      const recs25 = () => fs.existsSync(REC25) ? JSON.parse(fs.readFileSync(REC25, "utf8")) : [];
+      const ex25 = () => recs25().filter((r) => r.purpose === "memory_extract");
+      const expand25 = () => recs25().filter((r) => r.purpose === "memory_expand");
+      const sleep25 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const wait25 = async (fn, label, timeout = 9000) => {
+        const t0 = Date.now();
+        for (;;) {
+          const v = await fn();
+          if (v) return v;
+          if (Date.now() - t0 > timeout) throw new Error("v25 wait timeout: " + label);
+          await sleep25(100);
+        }
+      };
+      const mem25 = async () => (await req("GET", "/api/memory")).memory || [];
+      await req("POST", "/api/config", { auto_memory: false });
+      await sleep25(250);
+      const ws25 = await req("POST", "/api/workspaces", { name: "V25 自动记忆与筛选" });
+      const wid25 = ws25.workspace.id;
+      await req("POST", "/api/workspaces/" + wid25 + "/activate", {});
+      const coffee25 = await req("POST", "/api/memory", { kind: "preference", topic: "饮品", summary: "用户平时喝咖啡，喜欢乌龙茶", detail: "旧：通常点乌龙茶。L2-V25-COFFEE-OLD", quote: "我喜欢喝咖啡和乌龙茶", slot: "饮品偏好", keywords: ["咖啡", "乌龙茶", "饮品"] });
+      const paper25 = await req("POST", "/api/memory", { kind: "project", topic: "任务", summary: "论文提交待办", detail: "论文需要提交。L2-V25-PAPER", quote: "论文还没交", slot: "论文状态", keywords: ["论文", "提交"], resolution: "open" });
+      const weekly25 = await req("POST", "/api/memory", { kind: "project", topic: "每周", summary: "周报待提交", detail: "周报还没发。L2-V25-WEEKLY", quote: "周报还没交", slot: "周报状态", keywords: ["周报", "提交"], resolution: "open" });
+      await req("POST", "/api/config", { auto_memory: true, memory_semantic_expand: false });
+
+      // Turn 1: pre-recall existing active node; update / skip / self-eval / explicit remember / invalid target.
+      const exStart1 = ex25().length;
+      const expStart1 = expand25().length;
+      const s25a = await req("POST", "/api/sessions", { title: "v25 op update" });
+      const r25a = await chat(s25a.id, "v25opupdate 关于饮品偏好，其实我现在更喜欢喝美式咖啡");
+      await wait25(async () => (await mem25()).some((m) => m.status === "active" && m.slot === "饮品偏好" && m.summary === "用户现在更喜欢喝美式咖啡"), "v25 update applied");
+      await sleep25(300);
+      const ex1 = ex25();
+      const exRec1 = ex1[ex1.length - 1] || {};
+      const prompt1 = String(exRec1.systemPrompt || "");
+      check("v25 extractor pre-recalls active memory into prompt without extra model requests", ex1.length === exStart1 + 1 && expand25().length === expStart1 && r25a.events.some((e) => e.name === "done") && prompt1.includes("id=" + coffee25.id) && prompt1.includes("status=active") && prompt1.includes("resolution=open") && prompt1.includes("slot=饮品偏好") && prompt1.includes("summary=用户平时喝咖啡，喜欢乌龙茶") && prompt1.includes("\"op\":\"add|update|resolve|skip\"") && prompt1.includes("target_id") && prompt1.includes("助手建议") && prompt1.includes("用户明确要求记住"), JSON.stringify({ ex: ex1.length - exStart1, expand: expand25().length - expStart1, hasId: prompt1.includes(coffee25.id), snippet: prompt1.slice(-260) }));
+      let m1 = await mem25();
+      const coffeeNew25 = m1.find((m) => m.status === "active" && m.slot === "饮品偏好");
+      const coffeeOld25 = m1.find((m) => m.id === coffee25.id);
+      check("v25 update op applies existing memory_update rules (new version supersedes target, auto source)", !!coffeeNew25 && coffeeNew25.id !== coffee25.id && coffeeNew25.summary === "用户现在更喜欢喝美式咖啡" && coffeeNew25.detail.includes("L2-V25-UPDATE") && coffeeNew25.source.origin === "auto" && coffeeNew25.source.label === "自动抽取" && coffeeNew25.source.quote === "其实我现在更喜欢喝美式咖啡" && coffeeNew25.keywords.includes("美式") && coffeeOld25 && coffeeOld25.status === "superseded" && coffeeOld25.superseded_by === coffeeNew25.id && coffeeNew25.supersedes.includes(coffee25.id) && m1.filter((m) => m.slot === "饮品偏好" && m.status === "active").length === 1, JSON.stringify({ new: coffeeNew25 && { id: coffeeNew25.id, sum: coffeeNew25.summary, src: coffeeNew25.source }, old: coffeeOld25 && { id: coffeeOld25.id, st: coffeeOld25.status, by: coffeeOld25.superseded_by } }).slice(0, 700));
+      const json1 = JSON.stringify(m1);
+      check("v25 skip op and assistant self-eval noise never stored", !json1.includes("不要写入的跳过项") && !json1.includes("v25-skip") && !json1.includes("助手建议你先观察两天") && !json1.includes("噪声自评") && !json1.includes("待用户确认") && !json1.includes("尚未验证"), json1.slice(0, 500));
+      const remember25 = m1.find((m) => m.status === "active" && m.slot === "周报提交");
+      check("v25 op=add stores explicit user remember with source/quote/keywords", !!remember25 && remember25.kind === "project" && remember25.topic === "工作" && remember25.summary === "用户明确要求记住：周五提交报告" && remember25.detail.includes("L2-V25-REMEMBER") && remember25.source.origin === "auto" && remember25.source.quote === "记住：周五提交报告" && remember25.keywords.includes("周五"), JSON.stringify(remember25).slice(0, 500));
+      const fallback25 = m1.find((m) => m.status === "active" && m.slot === "早餐习惯");
+      check("v25 invalid update target degrades safely to add; invalid resolve target is skipped", !!fallback25 && fallback25.summary === "用户早餐常吃燕麦" && fallback25.detail.includes("L2-V25-FALLBACK") && !json1.includes("不存在的已完成任务") && !json1.includes("不存在任务") && !json1.includes("m-does-not-exist-v25"), JSON.stringify({ fallback: fallback25 && fallback25.summary, count: m1.length }).slice(0, 300));
+
+      // Turn 2: resolve valid active target in place (id/content preserved).
+      const beforePaperCount = m1.length;
+      const exStart2 = ex25().length;
+      const s25b = await req("POST", "/api/sessions", { title: "v25 op resolve" });
+      await chat(s25b.id, "v25opresolve 论文已经提交了");
+      await wait25(async () => (await mem25()).some((m) => m.id === paper25.id && m.resolution === "resolved"), "v25 resolve applied");
+      await sleep25(250);
+      const m2 = await mem25();
+      const paperAfter25 = m2.find((m) => m.id === paper25.id);
+      check("v25 resolve op updates resolution in place, keeps id/status/content, adds no node", m2.length === beforePaperCount && ex25().length === exStart2 + 1 && !!paperAfter25 && paperAfter25.status === "active" && paperAfter25.resolution === "resolved" && paperAfter25.resolved_at > 0 && paperAfter25.summary === paper25.summary && paperAfter25.detail.includes("L2-V25-PAPER") && paperAfter25.source.origin === "manual" && !JSON.stringify(m2).includes("L2-V25-RESOLVE"), JSON.stringify({ after: paperAfter25 && { id: paperAfter25.id, status: paperAfter25.status, resolution: paperAfter25.resolution, summary: paperAfter25.summary }, count: m2.length, before: beforePaperCount }).slice(0, 500));
+
+      // Turn 3: op=resolve with no target keeps existing merge logic.
+      const exStart3 = ex25().length;
+      const s25c = await req("POST", "/api/sessions", { title: "v25 resolve merge" });
+      await chat(s25c.id, "v25resolveadd 周报已经提交了");
+      await wait25(async () => (await mem25()).some((m) => m.status === "active" && m.slot === "周报状态" && m.resolution === "resolved" && m.summary === "周报已提交"), "v25 resolve merge applied");
+      await sleep25(250);
+      const m3 = await mem25();
+      const weeklyNew25 = m3.find((m) => m.status === "active" && m.slot === "周报状态");
+      const weeklyOld25 = m3.find((m) => m.id === weekly25.id);
+      check("v25 resolve without target_id falls back to merge/supersede same slot", ex25().length === exStart3 + 1 && !!weeklyNew25 && weeklyNew25.id !== weekly25.id && weeklyNew25.resolution === "resolved" && weeklyNew25.resolved_at > 0 && weeklyNew25.detail.includes("L2-V25-WEEKLY-NEW") && weeklyOld25 && weeklyOld25.status === "superseded" && weeklyOld25.superseded_by === weeklyNew25.id && weeklyNew25.supersedes.includes(weekly25.id), JSON.stringify({ n: weeklyNew25 && [weeklyNew25.id, weeklyNew25.resolution], o: weeklyOld25 && [weeklyOld25.id, weeklyOld25.status] }).slice(0, 400));
+
+      // Turn 4: add + identical duplicate in one extraction remains one active version.
+      const exStart4 = ex25().length;
+      const s25d = await req("POST", "/api/sessions", { title: "v25 op add dup" });
+      await chat(s25d.id, "v25opadd 我喜欢燕麦拿铁");
+      await wait25(async () => (await mem25()).some((m) => m.status === "active" && m.slot === "燕麦咖啡"), "v25 add applied");
+      await sleep25(250);
+      const m4 = await mem25();
+      const oatsAll25 = m4.filter((m) => m.slot === "燕麦咖啡");
+      check("v25 add + duplicate keep one active node without extra version", ex25().length === exStart4 + 1 && oatsAll25.length === 1 && oatsAll25[0].status === "active" && oatsAll25[0].summary === "用户喜欢燕麦拿铁" && oatsAll25[0].detail.includes("L2-V25-ADD") && oatsAll25[0].source.origin === "auto" && oatsAll25[0].keywords.includes("燕麦拿铁"), JSON.stringify(oatsAll25.map((m) => [m.id, m.status, m.summary])).slice(0, 400));
+
+      // Turn 5: explicit user remember that quotes an assistant suggestion still lands (no over-filtering).
+      const exStart5 = ex25().length;
+      const s25e = await req("POST", "/api/sessions", { title: "v25 explicit remember" });
+      await chat(s25e.id, "v25remember 记住：助手建议先备份再升级");
+      await wait25(async () => (await mem25()).some((m) => m.status === "active" && m.slot === "备份提醒"), "v25 explicit remember applied");
+      await sleep25(250);
+      const m5 = await mem25();
+      const backup25 = m5.find((m) => m.status === "active" && m.slot === "备份提醒");
+      check("v25 explicit user 记住 text is not over-filtered as assistant self-eval", ex25().length === exStart5 + 1 && !!backup25 && backup25.summary === "用户要求记住：助手建议先备份再升级" && backup25.detail.includes("L2-V25-EXPLICIT") && backup25.source.origin === "auto" && backup25.source.quote === "记住：助手建议先备份再升级", JSON.stringify(backup25).slice(0, 500));
+
+      const cfgAfter25 = await req("POST", "/api/config", { auto_memory: true, memory_semantic_expand: true });
+      const delWs25 = await req("DELETE", "/api/workspaces/" + wid25 + "?confirm=1");
+      check("v25 cleanup restores config/workspace isolation", cfgAfter25.auto_memory === true && cfgAfter25.memory_semantic_expand === true && delWs25.summary.removed_memory > 0 && delWs25.active_workspace === "default" && (await req("GET", "/api/config")).active_workspace === "default", JSON.stringify(delWs25.summary).slice(0, 300));
+    }
+
     {
       const manifestSrc21 = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
       const mainAct21 = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8");
@@ -2400,7 +2497,7 @@ function check(name, cond, detail) {
       const ui21 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
       const storeSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
       const serverSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
-      check("v24 version bumped to 0.24.0 / versionCode 24 across core+android", manifestSrc21.includes('android:versionCode="24"') && manifestSrc21.includes('android:versionName="0.24.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.24.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 24"));
+      check("v25 version bumped to 0.25.0 / versionCode 25 across core+android", manifestSrc21.includes('android:versionCode="25"') && manifestSrc21.includes('android:versionName="0.25.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.25.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 25"));
       const extSrc22 = fs.readFileSync(path.join(ROOT, "core", "src", "extensions.rs"), "utf8");
       check("v22 default update/registry sources point to Holin2020/qingzhou with jsDelivr mirrors and ghproxy prefixes", extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json") && extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && extSrc22.includes("https://gh-proxy.com/") && extSrc22.includes("LEGACY_REGISTRY_URL") && extSrc22.includes("LEGACY_UPDATE_URL"));
       check("v22 store migrates only legacy placeholder sources and preserves customized URLs", storeSrc21.includes("sources_migrated_v22") && storeSrc21.includes("LEGACY_REGISTRY_URL") && storeSrc21.includes("LEGACY_UPDATE_URL") && storeSrc21.includes("config.registry_mirror_urls.is_empty()") && storeSrc21.includes("config.update_mirror_urls.is_empty()"));
@@ -2427,8 +2524,8 @@ function check(name, cond, detail) {
       let apkMode21 = "good";
       const makeManifest21 = (over = {}) => Object.assign({
         format: "qingzhou-update",
-        versionCode: 25,
-        versionName: "0.25.0-test",
+        versionCode: 26,
+        versionName: "0.26.0-test",
         apk_url: "",
         mirror_urls: [],
         sha256: goodSha21,
@@ -2488,7 +2585,7 @@ function check(name, cond, detail) {
 
         const cfgStart21 = await req("GET", "/api/config");
         const defaultPrefixes21 = Array.isArray(cfgStart21.update_mirror_prefixes) ? cfgStart21.update_mirror_prefixes.slice() : [];
-        check("v24 config exposes version 24 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 24 && cfgStart21.app_version_name === "0.24.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
+        check("v25 config exposes version 25 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 25 && cfgStart21.app_version_name === "0.25.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
         const stStart21 = await req("GET", "/api/update/status");
         check("v22 fresh startup is idle with new default source configured and does NOT auto-fetch update.json", stStart21.state === "idle" && stStart21.configured === true && stStart21.busy === false && String(stStart21.manifest_url).includes("Holin2020/qingzhou/main/update.json") && fixReqs21.length === 0, JSON.stringify({ state: stStart21.state, configured: stStart21.configured, url: stStart21.manifest_url, reqs: fixReqs21.slice() }));
         // Explicitly switch to the old placeholder to verify the unconfigured/retryable error path without network.
@@ -2511,14 +2608,14 @@ function check(name, cond, detail) {
         check("v21 status configured but still no fetch until explicit check", stCfg21.configured === true && stCfg21.state === "idle" && !JSON.stringify(stCfg21).includes(secTok21) && fixReqs21.length === 0, JSON.stringify({ state: stCfg21.state, configured: stCfg21.configured, reqs: fixReqs21.slice() }));
 
         const checked21 = await tryReq21("POST", "/api/update/check", {});
-        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 25 && checked21.data.manifest.versionName === "0.25.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
+        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 26 && checked21.data.manifest.versionName === "0.26.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
         check("v21 update status never echoes source token or raw APK query", !JSON.stringify(checked21.data).includes(secTok21) && !JSON.stringify(await req("GET", "/api/update/status")).includes(secTok21));
 
         const dlStart21 = await req("POST", "/api/update/download", {});
         check("v21 start download returns downloading state rather than blocking", dlStart21.state === "downloading" || dlStart21.state === "verifying" || dlStart21.state === "installable", "state=" + dlStart21.state);
         const dlDone21 = await waitUpdate21(["installable", "error", "verify_failed"], 10000);
-        const updFile21 = path.join(DATA, "updates", "update-25.apk");
-        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-25.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
+        const updFile21 = path.join(DATA, "updates", "update-26.apk");
+        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-26.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
         check("v21 downloaded file lives under app-owned updates directory and no part residue", fs.existsSync(updFile21) && fs.readdirSync(path.join(DATA, "updates")).filter((f) => f.endsWith(".part")).length === 0, JSON.stringify(fs.existsSync(path.join(DATA, "updates")) ? fs.readdirSync(path.join(DATA, "updates")) : []));
 
         const rejected21 = await req("POST", "/api/update/reject", { reason: "模拟签名证书不一致" });
@@ -2526,30 +2623,30 @@ function check(name, cond, detail) {
         const rejectAgain21 = await tryReq21("POST", "/api/update/reject", { reason: "x" });
         check("v21 reject endpoint refuses when nothing is awaiting verification", rejectAgain21.status === 400, String(rejectAgain21.status));
 
-        const badSha21 = makeManifest21({ versionCode: 26, versionName: "0.26.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
+        const badSha21 = makeManifest21({ versionCode: 27, versionName: "0.27.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
         const chkBad21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(badSha21) });
-        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 26, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
+        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 27, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
         const reqsBeforeBadDl21 = fixReqs21.length;
         await req("POST", "/api/update/download", {});
         const badDone21 = await waitUpdate21(["verify_failed", "error", "installable"], 10000);
         check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-27.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
 
-        const sizeBad21 = makeManifest21({ versionCode: 27, versionName: "0.27.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
+        const sizeBad21 = makeManifest21({ versionCode: 28, versionName: "0.28.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
         await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sizeBad21) });
         await req("POST", "/api/update/download", {});
         const sizeDone21 = await waitUpdate21(["error", "verify_failed", "installable"], 10000);
-        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-26.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
+        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-28.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
 
-        const sameVer21 = makeManifest21({ versionCode: 24, versionName: "0.24.0", apk_url: fixBase21 + "/good.apk" });
+        const sameVer21 = makeManifest21({ versionCode: 25, versionName: "0.25.0", apk_url: fixBase21 + "/good.apk" });
         const sameChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sameVer21) });
         const sameDl21 = await tryReq21("POST", "/api/update/download", {});
         check("v21 same/older version is latest and cannot download or show install", sameChk21.state === "latest" && sameDl21.status === 400, JSON.stringify({ state: sameChk21.state, dl: sameDl21.status }));
-        const olderVer21 = makeManifest21({ versionCode: 23, versionName: "0.23.0", apk_url: fixBase21 + "/good.apk" });
+        const olderVer21 = makeManifest21({ versionCode: 24, versionName: "0.24.0", apk_url: fixBase21 + "/good.apk" });
         const olderChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(olderVer21) });
         check("v21 older manifest code is also reported latest", olderChk21.state === "latest", olderChk21.state);
-        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 28, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
+        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 29, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
         check("v21 invalid manifest schema rejected", badSchema21.status === 400 && /format/.test(badSchema21.text), badSchema21.status + " " + badSchema21.text.slice(0, 120));
-        const highMin21 = makeManifest21({ versionCode: 29, versionName: "0.29.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
+        const highMin21 = makeManifest21({ versionCode: 30, versionName: "0.30.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
         const highMinChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(highMin21) });
         check("v21 min_version above current app refuses update with clear error", highMinChk21.state === "error" && String(highMinChk21.error).includes("最低版本"), JSON.stringify({ state: highMinChk21.state, error: highMinChk21.error }));
         const cancelIdle21 = await tryReq21("POST", "/api/update/cancel", {});

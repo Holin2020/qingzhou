@@ -579,6 +579,16 @@ html[data-theme="light"]{--accent-soft:rgba(43,138,156,.10);--accent-line:rgba(4
 .mem-manager-body .mem-toolbar{margin-top:0}
 .mem-manager-body .hintline{font-size:11.5px;line-height:1.55;color:var(--faint);margin-top:5px}
 @media (max-width:420px){.mem-toolbar input[type=search]{flex-basis:100%}.mem-toolbar select{flex:1 1 110px;max-width:none}.mem-manager-body{padding-left:10px;padding-right:10px}}
+/* ---------- v25: compact memory filters + L0 usage ---------- */
+.mem-filter-bar{display:flex;align-items:center;gap:6px;min-width:0;margin:6px 0 4px}
+.mem-filter-bar .btn{min-height:36px;padding:4px 9px;font-size:12px;flex:none;white-space:nowrap}
+.mem-filter-summary{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--faint)}
+.mem-filter-panel{margin:0 0 6px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);min-width:0}
+.mem-filter-panel[hidden]{display:none!important}
+.mem-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px;min-width:0}
+.mem-filter-grid label{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11px;color:var(--muted);line-height:1.4}
+.mem-filter-grid select{width:100%;min-width:0;max-width:100%;min-height:38px;padding:6px 8px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:12px/1.4 inherit;box-sizing:border-box}
+.mem-l0{font-size:11px;line-height:1.5;color:var(--faint);margin:4px 0 6px;overflow-wrap:anywhere}
 /* ---------- v19: message-copy + selection boundary + responsive topbar ---------- */
 html,body{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 input,textarea,select,[contenteditable="true"]{user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
@@ -1108,6 +1118,51 @@ header #btnSettings span{white-space:nowrap;flex:none}
         <select id="memTopicFilter" aria-label="按主题筛选记忆"><option value="">全部主题</option></select>
         <button class="btn primary" id="btnAddMem" type="button">＋ 新增记忆</button>
       </div>
+      <div class="mem-filter-bar" id="memFilterBar">
+        <button class="btn" id="btnMemFilters" type="button" aria-expanded="false" aria-controls="memFilterPanel">筛选</button>
+        <span class="mem-filter-summary" id="memFilterSummary">全部状态 · 全部类型 · 全部来源</span>
+        <button class="btn" id="btnMemResetFilters" type="button">重置筛选</button>
+      </div>
+      <div class="mem-filter-panel" id="memFilterPanel" hidden>
+        <div class="mem-filter-grid">
+          <label>状态
+            <select id="memStatusFilter" aria-label="按状态筛选记忆">
+              <option value="">全部状态</option>
+              <option value="active">当前 active</option>
+              <option value="resolved">已解决（resolved）</option>
+              <option value="superseded">已被取代</option>
+              <option value="archived">已归档</option>
+            </select>
+          </label>
+          <label>类型
+            <select id="memKindFilter" aria-label="按类型筛选记忆">
+              <option value="">全部类型</option>
+              <option value="preference">偏好</option>
+              <option value="fact">事实</option>
+              <option value="decision">决定</option>
+              <option value="project">项目</option>
+              <option value="note">备注</option>
+            </select>
+          </label>
+          <label>来源
+            <select id="memSourceFilter" aria-label="按来源筛选记忆">
+              <option value="">全部来源</option>
+              <option value="manual">手动（含旧版/编辑）</option>
+              <option value="auto">自动抽取</option>
+              <option value="tool">模型工具</option>
+              <option value="other">其他/未识别</option>
+            </select>
+          </label>
+          <label>排序
+            <select id="memSortFilter" aria-label="记忆排序">
+              <option value="recent">最近更新优先</option>
+              <option value="created">最早创建</option>
+              <option value="topic">按主题</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="mem-l0" id="memL0Stat">L0 索引：读取中…</div>
       <div id="memMeta" class="hintline"></div>
       <div id="memList" class="data-list"></div>
     </div>
@@ -1198,6 +1253,9 @@ let memoryNodes = [];
 let memoryEditing = null;
 let memoryExpanded = {};
 let memoryLoaded = false;
+let memoryFiltersOpen = false;
+let memoryL0Chars = 0;
+let memoryL0MaxChars = 0;
 let autoMemoryEnabled = true;
 let memorySemanticExpand = true;
 let autoCompactEnabled = true;
@@ -3373,7 +3431,7 @@ $("btnAddTodo").onclick = async function(){
 
 function memoryKindLabel(kind){
   const k = String(kind || "").toLowerCase();
-  return ({fact:"事实", preference:"偏好", decision:"决定", project:"项目", note:"笔记", manual:"手动"})[k] || (kind || "笔记");
+  return ({fact:"事实", preference:"偏好", decision:"决定", project:"项目", note:"备注", manual:"手动"})[k] || (kind || "备注");
 }
 function memoryStatusLabel(status){
   return ({active:"当前", superseded:"已被取代", archived:"已归档"})[String(status || "active")] || status || "当前";
@@ -3382,6 +3440,29 @@ function memoryTopicOf(m){ const tp = (m && m.topic ? String(m.topic) : "").trim
 function memorySourceLabel(m){
   const s = (m && m.source) || {};
   return s.label || s.origin || "手动";
+}
+function memoryKindKey(m){
+  const raw = String((m && m.kind) || "").trim().toLowerCase();
+  return raw || "note";
+}
+function memorySourceGroup(m){
+  const s = (m && m.source) || {};
+  const origin = String(s.origin || "").trim().toLowerCase();
+  const label = String(s.label || "").trim();
+  if (!origin && !label) return "manual";
+  if (origin === "manual" || origin === "manual_edit" || origin === "legacy") return "manual";
+  if (origin === "auto" || origin.indexOf("auto") === 0) return "auto";
+  if (origin === "tool" || origin === "tool_edit" || origin.indexOf("tool_") === 0 || origin === "model") return "tool";
+  if (label.indexOf("自动") >= 0) return "auto";
+  if (label.indexOf("模型") >= 0) return "tool";
+  if (label.indexOf("手动") >= 0 || label.indexOf("旧版") >= 0) return "manual";
+  return "other";
+}
+function memorySourceGroupLabel(g){
+  return ({manual:"手动（含旧版/编辑）", auto:"自动抽取", tool:"模型工具", other:"其他/未识别"})[g] || "其他/未识别";
+}
+function memoryStatusFilterLabel(v){
+  return ({active:"当前 active", resolved:"已解决", superseded:"已被取代", archived:"已归档"})[v] || "全部状态";
 }
 function memoryDate(sec){ return sec ? fmtLocalFull(Number(sec) * 1000) : "—"; }
 function updateMemoryAutoHint(){
@@ -3423,6 +3504,7 @@ function memoryManagerIsOpen(){ const b = $("memManagerBack"); return !!b && !b.
 function openMemoryManager(){
   const b = $("memManagerBack"); if (!b) return;
   if ($("memManagerTitle")) $("memManagerTitle").textContent = "管理记忆";
+  memoryFiltersOpen = false;
   b.hidden = false;
   if ($("memManagerBody")) $("memManagerBody").scrollTop = 0;
   renderMemory();
@@ -3538,8 +3620,8 @@ function memoryBodyFor(m){
 }
 function renderMemory(){
   const total = memoryNodes.length;
-  const activeCount = memoryNodes.filter(function(m){ return m.status === "active"; }).length;
-  const resolvedCount = memoryNodes.filter(function(m){ return (m.status || "active") === "active" && memoryIsResolved(m); }).length;
+  const activeCount = memoryNodes.filter(function(m){ return (m.status || "active") === "active"; }).length;
+  const resolvedCount = memoryNodes.filter(function(m){ return memoryIsResolved(m); }).length;
   const topicNames = [];
   memoryNodes.forEach(function(m){ const tp = memoryTopicOf(m); if (topicNames.indexOf(tp) < 0) topicNames.push(tp); });
   topicNames.sort();
@@ -3547,40 +3629,71 @@ function renderMemory(){
   if ($("memSummaryTopics")) $("memSummaryTopics").textContent = total
     ? ("当前 " + activeCount + " 条 · 历史 " + (total - activeCount) + " 条" + (resolvedCount ? " · 已解决 " + resolvedCount + " 条" : "") + " · 主题：" + topicNames.slice(0, 4).join("、") + (topicNames.length > 4 ? "…" : ""))
     : "还没有记忆，点「管理记忆」查看或新增";
-  if ($("memManagerCount")) $("memManagerCount").textContent = "共 " + total + " 条 · " + activeCount + " 当前 · " + (total - activeCount) + " 历史";
-  const box = $("memList"); if (!box) return;
-  if (!memoryManagerIsOpen()){ box.textContent = ""; const mm = $("memMeta"); if (mm) mm.textContent = ""; return; }
-  box.textContent = "";
-  const q = ($("memText").value || "").trim().toLowerCase();
+  const box = $("memList");
+  if ($("memManagerCount") && !memoryManagerIsOpen()) $("memManagerCount").textContent = "共 " + total + " 条 · 当前 " + activeCount + " 条";
+  if (!box) return;
+  if (!memoryManagerIsOpen()){
+    box.textContent = "";
+    if ($("memMeta")) $("memMeta").textContent = "";
+    return;
+  }
+  const q = ($("memText") && $("memText").value || "").trim().toLowerCase();
   const topicSel = $("memTopicFilter") ? $("memTopicFilter").value : "";
-  const active = activeCount;
+  const statusSel = $("memStatusFilter") ? $("memStatusFilter").value : "";
+  const kindSel = $("memKindFilter") ? $("memKindFilter").value : "";
+  const sourceSel = $("memSourceFilter") ? $("memSourceFilter").value : "";
+  let sortMode = $("memSortFilter") && $("memSortFilter").value || "recent";
+  if (sortMode !== "created" && sortMode !== "topic") sortMode = "recent";
+  const recentCmp = function(a,b){
+    return ((b.updated_at || 0) - (a.updated_at || 0)) || ((b.created_at || 0) - (a.created_at || 0)) || String(a.id).localeCompare(String(b.id));
+  };
+  const createdCmp = function(a,b){
+    return ((a.created_at || 0) - (b.created_at || 0)) || ((a.updated_at || 0) - (b.updated_at || 0)) || String(a.id).localeCompare(String(b.id));
+  };
   let list = memoryNodes.slice();
   if (topicSel) list = list.filter(function(m){ return memoryTopicOf(m) === topicSel; });
+  if (statusSel === "active") list = list.filter(function(m){ return (m.status || "active") === "active"; });
+  else if (statusSel === "resolved") list = list.filter(function(m){ return memoryIsResolved(m); });
+  else if (statusSel === "superseded") list = list.filter(function(m){ return (m.status || "active") === "superseded"; });
+  else if (statusSel === "archived") list = list.filter(function(m){ return (m.status || "active") === "archived"; });
+  if (kindSel) { const kk = String(kindSel).trim().toLowerCase(); list = list.filter(function(m){ return memoryKindKey(m) === kk; }); }
+  if (sourceSel) list = list.filter(function(m){ return memorySourceGroup(m) === sourceSel; });
   if (q) list = list.filter(function(m){
-    const hay = [m.topic || "", m.summary || "", m.detail || "", m.kind || "", memoryKindLabel(m.kind), m.slot || "", (m.keywords || []).join(" "), memoryIsResolved(m) ? "已解决 resolved" : "未解决 open", (m.source && m.source.label) || "", (m.source && m.source.quote) || ""].join(" ").toLowerCase();
+    const hay = [m.topic || "", m.summary || "", m.detail || "", m.kind || "", memoryKindLabel(m.kind), m.slot || "", (m.keywords || []).join(" "), memoryIsResolved(m) ? "已解决 resolved" : "未解决 open", (m.source && m.source.label) || "", (m.source && (m.source.quote || "")) || "", memoryStatusLabel(m.status), memorySourceLabel(m)].join(" ").toLowerCase();
     return hay.indexOf(q) >= 0;
   });
+  if (sortMode === "created") list.sort(createdCmp);
+  else if (sortMode === "topic") list.sort(function(a,b){ return memoryTopicOf(a).localeCompare(memoryTopicOf(b)) || recentCmp(a,b); });
+  else list.sort(recentCmp);
+  if ($("memManagerCount")) $("memManagerCount").textContent = "共 " + total + " 条 · 当前 " + list.length + " 条";
+  if ($("memFilterSummary")) {
+    const parts = [memoryStatusFilterLabel(statusSel), kindSel ? memoryKindLabel(kindSel) : "全部类型", sourceSel ? memorySourceGroupLabel(sourceSel) : "全部来源"];
+    if (sortMode !== "recent") parts.push(sortMode === "created" ? "最早创建" : "按主题");
+    $("memFilterSummary").textContent = parts.join(" · ");
+  }
+  if ($("btnMemFilters")) { $("btnMemFilters").setAttribute("aria-expanded", memoryFiltersOpen ? "true" : "false"); $("btnMemFilters").textContent = memoryFiltersOpen ? "收起筛选" : "筛选"; }
+  if ($("memFilterPanel")) $("memFilterPanel").hidden = !memoryFiltersOpen;
+  if ($("memL0Stat")) $("memL0Stat").textContent = "L0 索引：已用 " + memoryL0Chars + " / " + (memoryL0MaxChars > 0 ? memoryL0MaxChars : "—") + " 字 · 展示 " + list.length + " 条 / 活跃 " + activeCount + " 条";
+  box.textContent = "";
   if (!total){
     $("memMeta").textContent = "还没有记忆：自动记忆会在回答后整理长期事实，也可以点「新增记忆」。";
     const h = document.createElement("div"); h.className = "empty-note"; h.textContent = "还没有记忆"; box.appendChild(h); return;
   }
   if (!list.length){
-    $("memMeta").textContent = "共 " + total + " 条（当前 " + active + " · 历史 " + (total - active) + "）；当前筛选没有匹配。";
+    $("memMeta").textContent = "共 " + total + " 条（活跃 " + activeCount + " · 历史 " + (total - activeCount) + "）；当前筛选显示 0 条，没有匹配任何记忆。";
     const h = document.createElement("div"); h.className = "empty-note"; h.textContent = "没有符合条件的记忆"; box.appendChild(h); return;
   }
-  $("memMeta").textContent = "共 " + total + " 条（当前 " + active + " · 历史 " + (total - active) + "）；点摘要可展开 L2、来源和版本历史。";
+  $("memMeta").textContent = "共 " + total + " 条（活跃 " + activeCount + " · 历史 " + (total - activeCount) + " · 已解决 " + resolvedCount + "）；当前显示 " + list.length + " 条；点摘要可展开 L2、来源和版本历史。";
   const groups = {}; const order = [];
   list.forEach(function(m){ const tp = memoryTopicOf(m); if (!groups[tp]){ groups[tp] = []; order.push(tp); } groups[tp].push(m); });
-  order.sort();
+  if (sortMode === "topic") order.sort();
   order.forEach(function(tp){
-    const nodes = groups[tp].slice().sort(function(a,b){
-      return ((a.status === "active" ? 0 : 1) - (b.status === "active" ? 0 : 1)) || ((b.updated_at || 0) - (a.updated_at || 0));
-    });
+    const nodes = groups[tp];
     const group = document.createElement("div"); group.className = "mem-topic-group"; group.dataset.topic = tp;
     const gh = document.createElement("div"); gh.className = "mem-topic-head";
     const gname = document.createElement("span"); gname.textContent = tp;
     const gcount = document.createElement("span"); gcount.className = "count";
-    gcount.textContent = "当前 " + nodes.filter(function(n){ return n.status === "active"; }).length + " / 共 " + nodes.length;
+    gcount.textContent = "当前 " + nodes.filter(function(n){ return (n.status || "active") === "active"; }).length + " / 共 " + nodes.length;
     gh.append(gname, gcount); group.appendChild(gh);
     nodes.forEach(function(m){
       const node = document.createElement("div");
@@ -3623,6 +3736,8 @@ async function loadMemory(){
   try {
     const d = await api("/api/memory");
     memoryNodes = d.memory || [];
+    memoryL0Chars = typeof d.l0_chars === "number" ? d.l0_chars : Array.from(String(d.l0 || "")).length;
+    memoryL0MaxChars = typeof d.l0_max_chars === "number" ? d.l0_max_chars : 0;
     memoryLoaded = true;
     const sel = $("memTopicFilter");
     if (sel){
@@ -3635,6 +3750,20 @@ async function loadMemory(){
       topics.forEach(function(tp){ const o = document.createElement("option"); o.value = tp; o.textContent = tp; sel.appendChild(o); });
       sel.value = topics.indexOf(prev) >= 0 ? prev : "";
     }
+    const ks = $("memKindFilter");
+    if (ks){
+      const prev = ks.value || "";
+      const base = [["", "全部类型"], ["preference", "偏好"], ["fact", "事实"], ["decision", "决定"], ["project", "项目"], ["note", "备注"]];
+      ks.textContent = "";
+      const seen = {};
+      base.forEach(function(pair){ const o = document.createElement("option"); o.value = pair[0]; o.textContent = pair[1]; ks.appendChild(o); seen[pair[0]] = true; });
+      memoryNodes.forEach(function(m){
+        const raw = String(m.kind || "").trim();
+        const key = (raw || "note").toLowerCase();
+        if (!seen[key]){ seen[key] = true; const o = document.createElement("option"); o.value = raw || "note"; o.textContent = memoryKindLabel(raw || "note"); ks.appendChild(o); }
+      });
+      ks.value = prev && seen[String(prev).toLowerCase()] ? prev : "";
+    }
     updateMemoryAutoHint();
     renderMemory();
   } catch(e) {
@@ -3644,6 +3773,17 @@ async function loadMemory(){
     if ($("memSummaryTopics")) $("memSummaryTopics").textContent = e.message;
   }
 }
+$("memText").oninput = function(){ renderMemory(); };
+$("memTopicFilter").onchange = function(){ renderMemory(); };
+if ($("btnMemFilters")) $("btnMemFilters").onclick = function(){ memoryFiltersOpen = !memoryFiltersOpen; renderMemory(); };
+["memStatusFilter","memKindFilter","memSourceFilter","memSortFilter"].forEach(function(id){ const el = $(id); if (el) el.onchange = function(){ renderMemory(); }; });
+if ($("btnMemResetFilters")) $("btnMemResetFilters").onclick = function(){
+  if ($("memText")) $("memText").value = "";
+  if ($("memTopicFilter")) $("memTopicFilter").value = "";
+  ["memStatusFilter","memKindFilter","memSourceFilter"].forEach(function(id){ const el = $(id); if (el) el.value = ""; });
+  if ($("memSortFilter")) $("memSortFilter").value = "recent";
+  renderMemory();
+};
 $("memText").oninput = function(){ renderMemory(); };
 $("memTopicFilter").onchange = function(){ renderMemory(); };
 $("btnManageMem").onclick = openMemoryManager;
