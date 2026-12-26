@@ -1,0 +1,27 @@
+# 本地私有/生成物 — 永远不要提交到公开仓库
+.backup/
+.toolchain/
+.local/
+t/
+tests/logs/
+tests/artifacts/
+dist/
+core/target/
+android/dist/
+android/classes/
+android/dex/
+android/stage/
+node_modules/
+**/__pycache__/
+*.log
+*.idsig
+*.part
+qz-data/
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem
+*.key
+.env
+.env.*
