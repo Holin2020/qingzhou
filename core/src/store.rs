@@ -36,6 +36,7 @@ pub const OLD_BUDGET_CEILING: usize = 16_000;
 fn default_true() -> bool {
     true
 }
+fn default_approval_mode() -> String { "cautious".to_string() }
 fn default_timezone() -> String { crate::timeutil::DEFAULT_TIMEZONE.to_string() }
 fn default_registry_url() -> String { crate::extensions::DEFAULT_REGISTRY_URL.to_string() }
 fn default_update_url() -> String { crate::extensions::DEFAULT_UPDATE_URL.to_string() }
@@ -227,6 +228,9 @@ pub struct Config {
     /// When true, fetch_url / search_web also need user approval.
     #[serde(default)]
     pub approve_network: bool,
+    /// v27 permission mode: cautious (default, ask each), auto (workspace auto), full (all app tools auto).
+    #[serde(default = "default_approval_mode")]
+    pub approval_mode: String,
     /// Allow the model to call tools at all.
     #[serde(default = "default_true")]
     pub tools_enabled: bool,
@@ -309,6 +313,7 @@ impl Default for Config {
             max_tool_rounds: default_rounds(),
             search_url: String::new(),
             approve_network: false,
+            approval_mode: default_approval_mode(),
             tools_enabled: true,
             auto_memory: true,
             memory_semantic_expand: true,
@@ -414,6 +419,8 @@ pub struct ConfigPublic {
     pub max_tool_rounds: usize,
     pub search_url: String,
     pub approve_network: bool,
+    pub approval_mode: String,
+    pub approval_mode_label: String,
     pub tools_enabled: bool,
     pub auto_memory: bool,
     pub memory_semantic_expand: bool,
@@ -900,6 +907,9 @@ impl Store {
             config.budget_migrated = true;
             dirty = true;
         }
+        // v27: normalize persisted permission mode (missing in older configs -> cautious default).
+        let norm_mode = crate::approval::normalize_mode(&config.approval_mode).unwrap_or_else(|| "cautious".to_string());
+        if norm_mode != config.approval_mode { config.approval_mode = norm_mode; dirty = true; }
         // v13: existing installs without a timezone default to Beijing time.
         match crate::timeutil::normalize_timezone(&config.timezone) {
             Some(tz) => { if tz != config.timezone { config.timezone = tz; dirty = true; } }
@@ -1058,6 +1068,8 @@ impl Store {
             max_tool_rounds: c.max_tool_rounds,
             search_url: c.search_url.clone(),
             approve_network: c.approve_network,
+            approval_mode: c.approval_mode.clone(),
+            approval_mode_label: crate::approval::mode_label(&c.approval_mode).to_string(),
             tools_enabled: c.tools_enabled,
             auto_memory: c.auto_memory,
             memory_semantic_expand: c.memory_semantic_expand,
@@ -1214,6 +1226,14 @@ impl Store {
             }
             if let Some(v) = patch.get("approve_network").and_then(|v| v.as_bool()) {
                 g.config.approve_network = v;
+            }
+            if let Some(v) = patch.get("approval_mode") {
+                let raw = v.as_str().ok_or_else(|| "approval_mode 必须是 cautious / auto / full".to_string())?;
+                let next = crate::approval::normalize_mode(raw).ok_or_else(|| format!("未知权限模式：{}（可选 cautious/auto/full）", raw))?;
+                if next == "full" && g.config.approval_mode != "full" && patch.get("confirm_full").and_then(|x| x.as_bool()) != Some(true) {
+                    return Err("切换到完全权限（full）需要二次确认：请同时传 confirm_full=true（界面会弹红色警告确认）".into());
+                }
+                g.config.approval_mode = next;
             }
             if let Some(v) = patch.get("tools_enabled").and_then(|v| v.as_bool()) {
                 g.config.tools_enabled = v;

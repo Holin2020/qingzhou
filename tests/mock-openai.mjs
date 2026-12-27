@@ -605,6 +605,35 @@ const server = http.createServer((req, res) => {
       toolChunk(res, "call_v19_recall", "memory_recall", JSON.stringify(args));
       await sleep(10); res.write("data: [DONE]\n\n"); return res.end();
     }
+    // v27: Office tools + permission modes + unattended write denial.
+    if (userText.includes("v27officeflow")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) {
+        toolChunk(res, "call_v27_office_create", "office_create", JSON.stringify({ path: "v27/agent.docx", blocks: [ { type: "heading", text: "v27 自动验收", level: 1 }, { type: "paragraph", text: "由 mock 模型触发创建 Word 文档" } ] }));
+      } else if (toolsDone === 1) {
+        toolChunk(res, "call_v27_office_edit", "office_edit", JSON.stringify({ path: "v27/agent.docx", ops: [ { op: "append_paragraph", text: "第二次调用追加的段落" } ] }));
+      } else { textChunk(res, "v27officeflow 完成"); }
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v27autowrite") || userText.includes("v27unattendedwrite")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) {
+        toolChunk(res, "call_v27_write", "workspace_write", JSON.stringify({ path: "v27/auto.txt", content: "v27 auto allowed content", mode: "overwrite" }));
+      } else { textChunk(res, "v27write 完成"); }
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v27memorydelete")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) { toolChunk(res, "call_v27_memdel", "memory_delete", JSON.stringify({ id: "m-v27-does-not-exist" })); }
+      else { textChunk(res, "v27memdel 完成"); }
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v27plugincreate")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) { toolChunk(res, "call_v27_plugcreate", "plugin_create", JSON.stringify({ name: "v27-auto-plugin" })); }
+      else { textChunk(res, "v27plugincreate 完成"); }
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
     if (userText.includes("followflow")) {
       if (!sawToolResult) {
         textChunk(res, "滚动测试开始。");

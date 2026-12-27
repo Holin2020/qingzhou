@@ -1,6 +1,6 @@
 use crate::sse::{decode_data_line, SseEvent, SseSplitter, ToolCallAccumulator};
 use crate::store::{Config, Message, Store, ToolCall};
-use crate::tools::{needs_approval_in, run_tool_in, tools_json};
+use crate::tools::{run_tool_in, tools_json};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -95,6 +95,8 @@ pub enum UiEvent {
     ToolStart { id: String, name: String, args: String },
     ToolResult { id: String, name: String, output: String, ok: bool },
     ApprovalRequest { id: String, name: String, args: String },
+    /// v27: a tool call was auto-approved by the permission mode (shown as a trace step).
+    AutoApproved { id: String, name: String, mode: String, label: String },
     ApprovalResolved { id: String, allowed: bool },
     Round(usize),
     Summarizing,
@@ -118,6 +120,9 @@ impl UiEvent {
             ),
             UiEvent::ApprovalRequest { id, name, args } => {
                 ("approval_request", json!({"id":id,"name":name,"args":args}))
+            }
+            UiEvent::AutoApproved { id, name, mode, label } => {
+                ("auto_approved", json!({"id":id,"name":name,"mode":mode,"label":label}))
             }
             UiEvent::ApprovalResolved { id, allowed } => {
                 ("approval", json!({"id":id,"allowed":allowed}))
@@ -708,15 +713,26 @@ async fn run_chat_inner(
                     args: args_raw.clone(),
                 },
             );
+            // v27: permission modes only affect interactive runs. Unattended scheduled runs always
+            // take the read_only branch below (permission mode can never grant them write access).
+            let mut auto_decision: Option<(String, String)> = None;
             let approved = if read_only {
                 true
-            } else if needs_approval_in(&ctx.store, &name, cfg.approve_network) {
-                match wait_approval(ctx, tx, session_id, &name, &args_raw, cancel).await {
-                    Some(a) => a,
-                    None => return Ok(true),
-                }
             } else {
-                true
+                match crate::approval::decide(&ctx.store, &cfg.approval_mode, &name, cfg.approve_network) {
+                    crate::approval::Decision::Allow => true,
+                    crate::approval::Decision::AutoAllow { mode, label } => {
+                        auto_decision = Some((mode.clone(), label.clone()));
+                        send(tx, UiEvent::AutoApproved { id: call.id.clone(), name: name.clone(), mode, label });
+                        true
+                    }
+                    crate::approval::Decision::Ask => {
+                        match wait_approval(ctx, tx, session_id, &name, &args_raw, cancel).await {
+                            Some(a) => a,
+                            None => return Ok(true),
+                        }
+                    }
+                }
             };
             let denied_unattended = read_only && !crate::tools::is_read_only_tool_in(&ctx.store, &name);
             let (mut output, mut ok) = if denied_unattended {
@@ -729,6 +745,11 @@ async fn run_chat_inner(
                     Err(e) => (format!("工具执行失败：{}", e), false),
                 }
             };
+            if let Some((mode, label)) = &auto_decision {
+                if let Err(e) = crate::approval::record_auto(&ctx.store, mode, &name, &args_raw, label, ok, &output) {
+                    send(tx, UiEvent::Error(format!("自动批准已执行，但审计日志写入失败：{}", e)));
+                }
+            }
             let mut viewed_image: Option<crate::tools::ViewImage> = None;
             if ok && name == "view_image" {
                 match crate::tools::load_view_image_in(&ctx.store, &session.workspace_id, &args) {

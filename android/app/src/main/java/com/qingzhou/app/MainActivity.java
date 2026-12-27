@@ -200,7 +200,8 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSaveFormData(false);
         s.setGeolocationEnabled(false);
-        // No injected JS bridge object: the UI talks to the core over HTTP; system actions use qingzhou:// links.
+        // v27: one narrow local bridge for opening downloaded workspace documents; all other system actions use qingzhou:// links.
+        web.addJavascriptInterface(new QzFiles(this, "http://127.0.0.1:" + port, token), "QzFiles");
         if (!BuildConfigCompat.isDebuggable(this)) WebView.setWebContentsDebuggingEnabled(false);
         web.setWebViewClient(new WebViewClient() {
             @Override

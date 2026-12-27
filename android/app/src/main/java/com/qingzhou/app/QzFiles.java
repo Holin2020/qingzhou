@@ -1,0 +1,95 @@
+package com.qingzhou.app;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.JavascriptInterface;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.Locale;
+
+/**
+ * v27: narrow WebView bridge for opening workspace documents on Android.
+ * JS can only ask the app to download a file from its own loopback core /api/workspace/download
+ * (path is validated by core) and hand a read-only content:// URI to the system viewer chooser.
+ * No arbitrary URLs, headers, token access, intents, file paths, or write/delete operations are exposed.
+ */
+public final class QzFiles {
+    private static final long MAX_DOC_BYTES = 26L * 1024 * 1024;
+    private final Activity act;
+    private final String baseUrl;
+    private final String token;
+
+    public QzFiles(Activity act, String baseUrl, String token) { this.act = act; this.baseUrl = baseUrl; this.token = token; }
+
+    @JavascriptInterface
+    public void openWorkspaceFile(final String relPath, final String workspaceId, final String displayName) {
+        if (relPath == null || relPath.trim().isEmpty() || relPath.indexOf(0) >= 0) return;
+        Thread t = new Thread(new Runnable() { @Override public void run() {
+            try { openNow(relPath, workspaceId == null ? "default" : workspaceId, displayName == null ? relPath : displayName); }
+            catch (Throwable e) { toast("打开文档失败：" + clean(e.getMessage())); }
+        } });
+        t.setDaemon(true); t.start();
+    }
+
+    private void openNow(String relPath, String ws, String displayName) throws Exception {
+        String u = baseUrl + "/api/workspace/download?token=" + URLEncoder.encode(token, "UTF-8")
+                + "&path=" + URLEncoder.encode(relPath, "UTF-8")
+                + "&workspace_id=" + URLEncoder.encode(ws, "UTF-8");
+        HttpURLConnection conn = (HttpURLConnection) new URL(u).openConnection();
+        conn.setConnectTimeout(12000); conn.setReadTimeout(60000); conn.setRequestMethod("GET"); conn.setInstanceFollowRedirects(false);
+        try {
+            int code = conn.getResponseCode();
+            if (code != 200) throw new IllegalStateException("服务返回 " + code);
+            String mime = conn.getContentType(); if (mime == null) mime = ""; int semi = mime.indexOf(';'); if (semi >= 0) mime = mime.substring(0, semi);
+            InputStream in = conn.getInputStream(); ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384]; long total = 0; int n;
+            while ((n = in.read(buf)) > 0) { total += n; if (total > MAX_DOC_BYTES) throw new IllegalStateException("文件超过 26MB"); bos.write(buf, 0, n); }
+            in.close();
+            byte[] data = bos.toByteArray();
+            String rawBase = new File(relPath.replace('\\', '/')).getName(); final String baseName = rawBase.isEmpty() ? "document" : rawBase;
+            String ext = extOf(baseName); if (mime.isEmpty()) mime = mimeFor(ext, relPath);
+            String safe = baseName.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").replace("..", "_");
+            if (safe.length() > 64) safe = safe.substring(0, 64);
+            String outName = "qz_" + System.currentTimeMillis() + "_" + safe;
+            File dir = new File(act.getFilesDir(), "documents"); if (!dir.exists()) dir.mkdirs();
+            File tmp = new File(dir, outName + ".part"); File out = new File(dir, outName);
+            FileOutputStream fo = new FileOutputStream(tmp); try { fo.write(data); fo.getFD().sync(); } finally { fo.close(); }
+            if (out.exists()) out.delete(); if (!tmp.renameTo(out)) { tmp.delete(); throw new IllegalStateException("保存文档失败"); }
+            Uri uri = DocumentProvider.getUriForFile(act, act.getPackageName() + ".docfileprovider", out);
+            final Intent view = new Intent(Intent.ACTION_VIEW); view.setDataAndType(uri, mime); view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            final Intent send = new Intent(Intent.ACTION_SEND); send.setType(mime); send.putExtra(Intent.EXTRA_STREAM, uri); send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            final Intent chooser = Intent.createChooser(view, "用其他应用打开 · " + baseName);
+            act.runOnUiThread(new Runnable() { @Override public void run() {
+                try { act.startActivity(chooser); }
+                catch (ActivityNotFoundException e1) {
+                    try { act.startActivity(Intent.createChooser(send, "用其他应用打开 · " + baseName)); }
+                    catch (Throwable e2) { Toast.makeText(act, "没有可用于打开该文档的应用，请先安装 WPS 或 Office", Toast.LENGTH_LONG).show(); }
+                } catch (Throwable e) { Toast.makeText(act, "打开文档失败：" + clean(e.getMessage()), Toast.LENGTH_LONG).show(); }
+            } });
+        } finally { conn.disconnect(); }
+    }
+
+    private static String extOf(String name) { int i = name.lastIndexOf('.'); return i >= 0 ? name.substring(i + 1).toLowerCase(Locale.ROOT) : ""; }
+    private static String mimeFor(String ext, String fallbackName) {
+        if ("docx".equals(ext)) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if ("xlsx".equals(ext)) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        if ("pptx".equals(ext)) return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+        if ("pdf".equals(ext)) return "application/pdf";
+        if ("png".equals(ext)) return "image/png"; if ("jpg".equals(ext) || "jpeg".equals(ext)) return "image/jpeg"; if ("webp".equals(ext)) return "image/webp"; if ("gif".equals(ext)) return "image/gif";
+        if ("txt".equals(ext) || "md".equals(ext) || "csv".equals(ext) || "json".equals(ext) || "log".equals(ext)) return "text/plain";
+        return "application/octet-stream";
+    }
+    private static String clean(String s){ return s == null ? "未知错误" : s.replace("\n", " "); }
+    private void toast(final String message) { new Handler(Looper.getMainLooper()).post(new Runnable() { @Override public void run() { if (act != null && !act.isFinishing()) Toast.makeText(act, message, Toast.LENGTH_LONG).show(); } }); }
+}

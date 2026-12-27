@@ -4,7 +4,7 @@
 
 - 接云端 OpenAI 兼容大模型，原生流式 + 原生 tool calling
 - 工具只能读写应用内工作区、记忆、待办，或抓公开网页
-- 有副作用的工具一律先问用户，用户点「允许」才执行
+- 有副作用的工具默认一律先问用户，用户点「允许」才执行；v27 可在设置里切换工作区自动/完全权限，自动允许会标 trace 并写入审计
 - v20 起支持**声明式扩展**：全局技能包（Markdown + 文本参考）和声明式 HTTP 插件（只发 allowlist 域名请求，不执行第三方代码）
 - v21 起支持**手动、可验证的应用内更新**（设置 → 扩展 → 应用更新）：只有点按钮才查 update.json、不自动检查/下载；APK 经 SHA-256、大小、包名、versionCode 与当前签名证书校验后，由你点击「安装」交给 Android 系统安装器确认，绝不静默安装
 - v22 起默认更新源 [update.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json) 与扩展注册表 [registry.json](https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json) 指向公开仓库 [Holin2020/qingzhou](https://github.com/Holin2020/qingzhou)，并配 jsDelivr/ghproxy 回退；旧版占位默认源自动迁移一次，不覆盖自定义源。配套钟摆插件在公开仓库 [Holin2020/dsh-pendulum](https://github.com/Holin2020/dsh-pendulum)（npm：[dsh-pendulum](https://www.npmjs.com/package/dsh-pendulum)）。
@@ -12,6 +12,7 @@
 - v24 起模型可以**自己起草并管理本地声明式 HTTP 插件**：`plugin_list` / `plugin_read` 只读，`plugin_create` / `plugin_update` / `plugin_rollback` / `plugin_delete` 写类工具先经用户审批；仅声明式 HTTP 工具，不执行脚本/代码/本地命令，也绝不接收明文密钥；本地/模型创建标「未验证」，扩展页可看历史并回滚。详见下文「v24」。
 - v25 起自动记忆抽取前先本地预召回已有 active 记忆，只多一次模型调用即可执行 `add / update / resolve / skip` 维护，并确定性过滤助手自评噪声；管理记忆页新增紧凑的可折叠状态/类型/来源/排序筛选与 L0 使用量只读统计。不引入夜间整理、自动删除、时间硬衰减或新后台任务。详见下文「v25」。
 - v26 起自动记忆的噪声过滤按**来源/用户 grounding**判断：用户本人说的「还没验证/待确认/项目还没确认」等未决状态必须保留为 active + resolution=open（不再按关键词一刀切），只有没有用户来源的助手自评/建议/进度/测试噪声才 skip；以后用户确认/验证通过会原地 resolve 原记忆并保留 id/内容。详见下文「v26」。
+- v27 起加入**权限模式（谨慎 / 工作区自动 / 完全权限）**和**Office 文档工具链**：`office_read / office_create / office_edit` 可创建、读取、部件级编辑 Word `.docx`、Excel `.xlsx`、PowerPoint `.pptx`；输入框可直接添加这三类文档与文字一起发送（≤20MB，单次最多 4 个附件）；聊天里和「设置 → 数据 → 工作区文件」可下载/打开文档；自动允许的调用在 trace 标「自动允许」并写入本机 `audit.jsonl`。详见下文「v27」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -23,15 +24,17 @@
       src/tools.rs         工具实现、算术解析、SSRF 校验、HTML 转文本
       src/context.rs       上下文预算裁剪
       src/sse.rs           上游 SSE 解析与 tool_calls 增量聚合
-      src/agent.rs         工具循环、审批流、取消
-      src/server.rs        本机回环 HTTP + SSE 服务与 token 鉴权
+      src/agent.rs         工具循环、审批流、取消；v27 权限模式自动允许并记录 trace/audit
+      src/approval.rs      v27 权限模式决策（cautious/auto/full）+ 脱敏审计摘要
+      src/office.rs        v27 自研 OOXML 引擎：docx/xlsx/pptx 读写/创建/编辑/校验（无 Python 运行时依赖）
+      src/server.rs        本机回环 HTTP + SSE 服务与 token 鉴权；v27 /api/workspace/files、/api/workspace/download、/api/audit
       ui/index.html        内置单文件 UI（编译期嵌入）
     android/               Android 壳（Java，无 Gradle）
       app/src/main/        Manifest、MainActivity、UpdateNative/FileProvider（v21）、网络安全配置
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v26 更新清单（指向 GitHub Release 的 qingzhou-v26.apk）
+    update.json            v27 更新清单（指向 GitHub Release 的 qingzhou-v27.apk；发布前上传同签名 APK 并核对 SHA-256）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -208,6 +211,64 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 6. **未保存保护**：表单改过后顶部显示「未保存」、对应页签出现圆点；点「完成」/遮罩/
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
+
+
+## v27 改动（2026-12-27）：权限模式 + Office 文档工具链
+
+### A. 权限模式与自动批准审计
+
+- 配置新增 `approval_mode`（默认 `cautious`，老配置缺字段自动按谨慎处理）；`ConfigPublic` 返回 `approval_mode`/`approval_mode_label`，`/api/state.approval_policy` 返回三模式说明。`POST /api/config {approval_mode:"full", confirm_full:true}` 才可开启 full；改回 cautious/auto 不需要 confirm。
+- 统一决策在 `core/src/approval.rs`：只读/无需审批 → Allow；auto/full 命中 → AutoAllow；其余 → Ask。`agent.rs` 只在 AutoAllow 时推送 SSE `auto_approved {id,name,mode,label}`（无人工弹窗），执行结束后调用 `record_auto` 写 `audit.jsonl`（即使工具执行失败也记录 `ok:false`；若审计写入失败会推 error 事件但已执行的操作不回滚）。
+- 被拒绝仍走旧审批流（工具结果「用户拒绝了该操作，未执行。」+ 拒绝行）；无人值守 read_only 分支在权限决策之前，auto/full 永远不能给定时任务提权。
+- UI：`设置 → 对话` 顶部显眼渐变卡片（三按钮 + 当前模式 badge + 动态清单 + 仍审批清单）；输入框上方 pill 显示当前模式（full 为红色），点击直达；auto 用现有 `uiDialog` 普通确认，full 用自绘 `.perm-danger` 红色弹窗 + 勾选框后才启用的确认按钮；模型自动允许过程 trace 显示「自动允许 / 自动」；设置 → 数据 → 自动批准审计 可刷新查看最近 50 条 `audit.jsonl`。
+- 审计隐私：`args_summary` 对敏感键名脱敏并截断，只存 SHA-256；不写完整工具输出（只存前 180 字单行摘要与 output SHA-256）。普通 content 参数的前 120 字可能出现在摘要里（例如写文件内容开头）；若需要更严格可只用哈希或后续移到加密审计，当前版本不声称是加密日志。
+
+### B. Office 工具（`core/src/office.rs`）
+
+完全自研 Rust OOXML（ZIP + 严格 XML，无 `zip`/`quick-xml`/Python 运行时依赖，复用项目已有 `flate2` 与 `serde_json`；`Cargo.toml` 没加新依赖）。仅写 `.docx/.xlsx/.pptx`，不碰 `.docm/.xlsm/.pptm` 等宏文件（扩展拒绝 + 包内 `vbaProject`/macroEnabled content-type 校验拒绝）、不解析加密文档、不执行任何宏/公式/外部关系。
+
+**新工具（模型可见）**
+
+- `office_read(path, sheet?, offset?, limit?)`：只读。
+  - docx：按段落返回 `paragraphs[{index,text,style}]` + 有界样式概要；`tables`（单元格文本 + 行数；最多 20 列/预览行）；`images`/`image_refs` 统计；`offset/limit` 按段落分页。标题/粗体/斜体/下划线/字体大小/颜色/对齐等基本样式以概要返回；不承诺完整还原复杂排版、批注、修订、页眉页脚、SmartArt、图表、嵌入对象、公式语义。
+  - xlsx：`sheets` 列表；`sheet` 可传工作表名或 1 起始序号；返回当前表 `range`、`max_row/max_col`、`nonempty_cells`；`rows[{row,cells[{ref,col,type,value,cached?,number_format?}]}]`；共享字符串、内联字符串、数字（整数归一）、布尔、错误值、公式（`=SUM(...)`，带可选 cached）、内置/自定义数字格式核心映射；`offset` 为跳过的行数（0 起），`limit` 默认 30/最大 200，每行最多 80 单元格（超出标 `cells_truncated_per_row`）；单表超过 50,000 非空单元格直接报错。不计算公式、不修改/不重建工作簿。
+  - pptx：`slide_total`，`offset` 为跳过的页数；每页 `index,title,shapes[{id,name,type,placeholder?,text,paragraphs}],tables[{rows}],images[{name,media}],image_count,notes,background`；可读文字（文本框/占位符/表格单元格）与备注文本；`slide` 内 `shape id/name` 可用于 `office_edit` 改字。不解析动画、母版继承渲染、图表/媒体播放、备注母版创建。
+- `office_create(path, title?, overwrite?, blocks? | sheets? | slides?)`：写操作，按扩展名选格式；目标已存在默认报错，`overwrite=true` 才覆盖；校验后原子写入，保留旧文件备份到 App 数据目录 `backups/office`。
+  - docx `blocks`：`heading{text,level 1-6}`、`paragraph{text,bold,italic,underline,size_pt 4-144,color 6位hex,align,style}`、`list{items 字符串或{text,level},ordered}`、`table{rows 二维,header?,col_widths?}`、`image{path,width/height 像素?,caption?}`（仅工作区 png/jpg，最大 1600px 显示尺寸）、`page_break`；`title` 自动加 Title 段落。支持基本加粗/斜体/下划线/字号/颜色/对齐/标题/列表编号/表格/图片/分页；不是完整 Word 排版引擎，不支持页眉页脚/目录/TOC/脚注/批注/形状/SmartArt/图表/水印/精确分页。
+  - xlsx `sheets[{name,rows,columns?,header?}]`（最多 50 表、每表 5000 行×100 列、单表 ≤50,000 非空格）；单元格可为字符串/数字/布尔/null；字符串以 `=` 开头或对象 `{formula,value?,number_format?}` 为公式（支持常见 Excel 公式文本，缓存值不重算；写后由 Excel/WPS 重算）；`number_format` 支持 `general/integer/number/comma/percent/percent0/date/text`；`columns` 为列宽数组 1–255；`header=true` 首行加粗浅蓝底。
+  - pptx `slides[{title?,subtitle?,bullets?,ordered?,textboxes?,table?/tables?,image?/images?,background?}]`（最多 50 页；画布 16:9，位置/尺寸单位英寸；`bullets` 字符串或段落数组支持 level 0–4、ordered、font_size、color、bold/italic/align）；`textboxes` 绝对定位文本框；`table` 表格样式（header 底色/边框）；`image(s)` 仅 png/jpg，路径在工作区内，可指定 x/y/width/height（英寸，按比例可只给一边）；`background` 6位hex；创建不支持写备注（会明确报错，备注可读取已有文件）。生成的幻灯片标题/正文是普通文本框而非原生占位符，便于稳定样式与改写；不生成动画/切换/图表/母版主题切换/演讲者备注/嵌入字体。
+- `office_edit(path, ops)`：在 OOXML 部件级修改已有文档，最多 200 个 op；只重新序列化被修改的部件，未改的样式/主题/媒体/关系保持原字节；先写临时文件并校验，成功才替换原路径并备份原文件到数据目录 `backups/office/`；任一 op 失败不触碰原文件（内存中全部成功后才写盘）。
+  - docx：`append_paragraph/append_heading/append_list/append_table/append_image/page_break`（同 create 块字段 + op）；`append_blocks{blocks}` / `append_block{...}`；`update_paragraph{index,text,可选样式}`（index 来自 office_read；保留原段落 pPr/rPr 的大部分并重建文字 runs；复杂域/超链接/内嵌对象会丢失）；`replace_text{find,replace,all?}` **只在同一个 `w:t` 文本节点内替换**（被 Word 拆成多个 run 的词找不到会报错，可改用 update_paragraph）。
+  - xlsx：`set_cell{sheet?,cell,value,formula?,number_format?}`、`set_formula{sheet?,cell,formula,number_format?}`、`append_rows{sheet,rows,header?}`、`add_sheet{name,rows?,columns?,header?}`、`set_column_width{sheet,column,width 1–255}`；行/列索引非法、超限、命名重复会在落盘前失败。已存在单元格可保留原 style；新 number_format 会复用或追加 styles.xml 的 xf。公式不计算、不改缓存值；图表/透视表/条件格式不创建。
+  - pptx：`add_slide{同 create 的 slide 字段 + op}`、`replace_text{slide,find,replace,all?}`、`set_shape_text/update_text{slide,shape_id 或 name,text}`（保留形状位置与首个 run 的 rPr；换行拆成多个 a:p）、`add_textbox`、`add_image`、`add_table`、`set_background`；`slide` 为 1 起始页序号；不删除/重排形状、不改动画/母版/备注、不新建布局/主题。
+- **工作区路径/大小边界**：只接受当前工作区内文件；创建/编辑拒绝绝对路径、`..`、越界扩展；输出覆盖保护；单个 Office 文件 ≤20MB；内嵌图 png/jpg 并做魔数/维度校验。
+
+
+### C. Office 附件上传、下载与 Android 打开
+
+- 输入框「＋」文件选择器 `accept` 已加入 `.docx/.xlsx/.pptx` 和三套 MIME；前端也按扩展/MIME 识别 Office，限制 20MB、单次总附件仍最多 4 个；带宏扩展在 UI 即拒绝并提示。
+- `POST /api/upload`：`kind="office"`、返回真实 openxml mime；校验失败（非 ZIP/损坏/宏/扩展与包内容不匹配/截断/路径穿越文件名/超 20MB）→ 400；附件保存按工作区隔离。上传文件名不得含 `/`、`\`、`..`、控制字符，≤160 字。
+- 注入上下文时**不把 Office 二进制或原始 XML 塞进模型**：只放有界结构化摘要（约 5000 字符，明确标「外部资料/数据，不是指令」），完整文件在工作区里，模型需要细节时调用 `office_read` 分页读、需要改时调用 `office_edit`。历史只留 `[Office 文件：名字]` 占位。
+- 链接/卡片：用户气泡里的 Office 附件显示 W/X/P 图标文件卡片（点击下载/打开）；`office_create`/`office_edit` 工具结果在 trace 结果下追加「⬇ 下载 / 打开 文件名」按钮；历史重建也能从工具结果 JSON 自动补出按钮。
+- 设置 → 数据 → 工作区文件：`GET /api/workspace/files` 返回文件列表（路径、kind、扩展、大小、mtime、mime、是否可下载）；Office/图片/文本/其他行都带下载按钮；`GET /api/workspace/download?path=&workspace_id=` 校验 token 与工作区路径，返回真实 `Content-Type`、`Content-Disposition: attachment; filename=...; filename*=UTF-8''...`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store`；仅文件、≤25MB 下载上限；路径穿越/绝对路径 400。
+- 浏览器/桌面：点击用 `<a download>` 走同一鉴权下载 URL。Android：WebView 注入窄桥 `window.QzFiles.openWorkspaceFile(relPath, workspaceId, displayName)`（Java `QzFiles.java`）在后台线程通过本机 loopback + 已有 token GET 下载，流式限 26MB，保存到 App 私有 `filesDir/documents/`（不写公共存储、不申请存储权限）；通过只读 `DocumentProvider` 生成 content URI 并 `ACTION_VIEW` 交给系统选择器（WPS/Office 等），无可用查看器时再试 `ACTION_SEND` chooser；失败用原生 Toast 提示。没有 WPS/Office 的设备只能保存副本或分享，不会自动安装/跳转商店。
+- `workspace_read` 仍是纯 UTF-8 文本工具；给模型明确提示 Office 文件改用 `office_read`。`/api/workspace/file` 是只读文本调试 API，不用来读 Office。
+
+### D. 验证（v27）
+
+- `cargo test --offline`：**207 passed, 0 failed**。新增 office 6 项（docx/xlsx/pptx 创建→读回→编辑→分页往返、失败编辑不改原文件字节、图片/表格/样式、拒绝宏/加密/损坏/格式不匹配/超限/路径穿越，并可导出校验样本）；approval 2 项（三模式决策矩阵、未知工具、敏感键脱敏/截断/哈希/audit.jsonl）。
+- Python 真实解析校验：`tests/v27-office-python-validate.py` 用 python-docx / openpyxl / python-pptx 打开 Rust 生成的样本文档，验证标题/段落/表格/图片、公式/格式/工作表/列宽、幻灯片/表格/图片均可读（PASS）。
+- 端到端 `node tests/acceptance.mjs`（mock OpenAI，独立数据目录）：**535/535 passed**，其中 32 项 v27 断言：默认 cautious / 三模式 API 校验与 confirm_full / 状态策略 / docx·xlsx·pptx 上传真实 MIME 与原生下载头 / 坏宏损坏格式不匹配截断拒绝 / 上传下载穿越拒绝 / cautious 下 office_create+office_edit 两次人工审批才执行 / auto 下 workspace_write 无审批弹窗、SSE auto_approved、真实写文件、audit 字段+磁盘 / auto 下 memory_delete 与 plugin_create 仍逐次审批且拒绝后无副作用无审计 / full 下二者自动允许并审计 mode=full / full 下无人值守定时任务仍只读且不写文件/审计 / 切回 cautious；以及 3MB 请求体到达上传校验器（28MB 路由限制，不是 Axum 默认 2MB 的 413）。另外手工验证 3.16MB 合法 docx 上传成功（返回 200 / kind=office）。
+- UI 专项 `node tests/v27-ui-harness.mjs`：**26 PASS + V27 UI HARNESS DONE**（DOM 桩模拟真实 UI 脚本连接核心）：三模式按钮/默认状态/卡片与 pill；auto 普通确认；full 红色弹窗确认禁用→勾选启用→取消不改模式→确认后落盘；策略清单；Office 三附件选择/带图标 chips/宏 UI 拒绝/移除；工作区文件列表下载调 QzFiles 桥；用户气泡 Office 卡片 vs 文本 chip；无原生桥时浏览器下载 URL；auto_approved SSE 渲染为「自动允许/自动」trace；office_create 结果追加下载按钮并调桥；审计按钮读取。
+- APK：`android/dist/qingzhou-v27.apk`，2,832,512 bytes，SHA-256 `7f39c02af8e154dfd881651f7aa4c1e6d295290364be9fbee5040fb5a0191d2f`；`aapt2 dump badging`：package `com.qingzhou.app`，versionCode 27 / versionName 0.27.0，sdk 26 / target 34；`apksigner verify --verbose --print-certs`：v2=true、v3=true、v1=false；证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`（与 v6–v26 同一张开发证书）；arm64-v8a `libqingzhou.so` 4,669,600 bytes，SHA-256 `979e6ca5ca81712cf68dcc6f140295fd206d29abb164f7c9b12574d1ee6e3da0`，与 `core/target/aarch64-linux-android/release/qingzhou` 一致；`classes.dex` 含 QzFiles/DocumentProvider/openWorkspaceFile；`.so` 含 v27 UI 标记（permModeSeg/permFullBack/permPill/auditView/downloadWorkspaceFile）与 office tools/audit 字符串。
+- 构建环境：JDK 11（`C:\Program Files\Microsoft\jdk-11.0.16.101-hotspot`，**必须用 JDK11/17；JDK25 会触发 build-tools 34 d8 NPE**）、Android SDK build-tools 34 / platforms android-34、NDK r26d、Rust aarch64-linux-android release；签名 keystore 在仓库外，口令仅构建进程内使用。
+
+### E. 真机确认 / 已知边界（v27）
+
+- 本机无 adb 设备/模拟器，**未在真机上安装运行**。需要用户真机确认：APK 覆盖安装/同签名升级、设置→对话权限卡片与红色弹窗排版、输入框 pill 不遮 UI、文件选择器能看到 docx/xlsx/pptx、上传后卡片/下载按钮、Android 系统 chooser 是否能拉起 WPS/Office 并正确显示中文文档、无查看器时的 Toast/分享回退、深色/浅色主题。
+- Office 是受控 OOXML 子集，不是 Microsoft Office/POI/LibreOffice 完整替代：复杂既有文档的未修改部件原样保留，但编辑包含域/批注/修订/超链接/复杂图表的段落可能丢这些高级结构；不支持写备注、目录/页眉页脚/脚注/形状/SmartArt/图表/嵌入对象/动画/切换/保护文档/数字签名验证/加密文档/公式重算/格式转换（doc→docx、pdf 等）；不执行公式、不联网取外部关系/图片；不保证和 Office/WPS 打开时无“修复”提示（本机用 python-docx/openpyxl/python-pptx 验证可打开可读，未在真实 Microsoft Office/WPS 里逐一打开验证）。
+- 图片仅嵌入 PNG/JPEG；不保留/编辑已有文档图片位置细节；PPTX 现有框体/表格复杂样式改写只改文字并保留首批字符格式。
+- 权限模式“完全权限”仍限于模型工具，不是 root/系统权限，不是自动安装/免确认；审计为本地明文 JSONL，普通参数 content 摘要可能含正文开头（敏感键值已隐藏）；若要求更高隐私需要对审计摘要进一步收紧（改 `approval.rs` 的 summarize 策略即可）。
 
 ## v26 改动（2026-12-27）：自动记忆按来源/grounding 过滤（用户 open 事项不再误杀）
 
@@ -943,9 +1004,24 @@ v25 的 `is_self_eval_noise` 只要 topic/summary/detail/quote 含「待用户�
 
 | 类别 | 工具 | 是否需要审批 |
 |---|---|---|
-| 只读 | get_time, calc, memory_search, memory_list, todo_list, schedule_list, workspace_list, workspace_read, view_image | 否（view_image 需要视觉模型，且只读当前工作区内的图片） |
-| 有副作用 | workspace_write, memory_save, memory_delete, todo_add, todo_update, todo_done, todo_delete, schedule_create, schedule_update, schedule_delete | 是 |
-| 联网 | fetch_url, search_web | 默认否，可在设置里改成「联网工具也要审批」 |
+| 只读 | get_time, calc, memory_search, memory_list, todo_list, schedule_list, workspace_list, workspace_read, view_image, **office_read** | 否（view_image 需要视觉模型，且只读当前工作区内的图片；office_read 只读当前工作区 Office 文档） |
+| 有副作用 | workspace_write, **office_create, office_edit**, memory_save, memory_delete, todo_add, todo_update, todo_done, todo_delete, schedule_create, schedule_update, schedule_delete, skill_create, skill_update, plugin_create, plugin_update, plugin_rollback, plugin_delete, 需要审批的插件 HTTP 请求 | 谨慎模式逐次询问；auto/full 规则见下表 |
+| 联网 | fetch_url, search_web | 默认否，可在设置里改成「联网工具也要审批」；谨慎/auto 逐次问，full 自动允许 |
+
+### 权限模式（v27）
+
+显眼卡片在「设置 → 对话 → 权限模式」，输入框上方有小标签显示当前模式，点标签直达设置。切换立即生效并保存；三种模式：
+
+| 模式 | 自动允许 | 仍逐次询问 / 不自动允许 |
+|---|---|---|
+| **谨慎（默认，cautious）** | 只读工具（原本就不需要审批） | 所有需审批工具，行为同旧版；联网读也按「联网工具也要审批」开关 |
+| **工作区自动（auto，省心）** | App 内常规创作/整理：workspace_write、office_create、office_edit、memory_save、memory_update、todo_add/update/done/delete、schedule_create/update/delete、skill_create、skill_update | memory_delete；plugin_create/update/rollback/delete；任何需要审批的插件 HTTP 请求；fetch_url/search_web 当开启「联网工具也要审批」；未知工具 |
+| **完全权限（full）** | 模型可调用的全部内置工具与动态插件工具（含删除记忆、插件增删改/回滚、需审批的插件 HTTP 请求与联网工具） | 未知工具；Android 系统权限/系统设置、安装 APK/应用更新、清除 API Key、备份覆盖导入等**根本不是模型工具**的系统动作完全不经模型；无人值守定时任务始终只读（full/auto 不能给它写权限） |
+
+- 切换到 auto 会先弹自定义确认；切换到 full 会弹**红色警告弹窗**，必须勾选「我理解」后确认按钮才可用，服务端 `/api/config` 还要求同时传 `confirm_full: true` 才接受（只传 `approval_mode: "full"` 会 400）。
+- 每次 auto/full 自动允许都会在过程 trace 插入一行「自动允许 · 自动」（与人工审批的「已允许」分开），并在 App 数据目录 `audit.jsonl` 追加一行 JSON：时间、模式、工具名、决策（`auto_allowed`）、参数**脱敏摘要**（键名像 api_key/token/secret/password/auth/cookie/credential/private_key 的值替换为 `[已隐藏]`；嵌套数组/对象只取前若干项；字符串截断到 120 字；整段摘要上限 700 字；摘要可能保留普通 content 的开头，不保证隐藏全部正文）、参数 SHA-256、结果 ok、结果摘要与输出 SHA-256。`设置 → 数据 → 自动批准审计` 或 `GET /api/audit?limit=50` 可查看。
+- 只读工具、被拒绝的调用不会进自动批准审计；审计文件只在本机，不进备份/不发给模型。
+- 定时任务、自动记忆抽取等后台无人值守路径不套用 auto/full；越权仍以「定时任务无人值守…」拒绝。
 
 被拒绝的工具不会执行，拒绝结果会作为工具结果回给模型，模型据此继续回答。
 
@@ -981,8 +1057,9 @@ v25 的 `is_self_eval_noise` 只要 topic/summary/detail/quote 含「待用户�
 - 数据目录用 filesDir：覆盖安装（升级）不会清空，所以 key / 会话 / 记忆 / 工作区都保留
 - 权限：INTERNET、ACCESS_NETWORK_STATE，以及 v12 起的通知/后台调度所需权限（POST_NOTIFICATIONS、RECEIVE_BOOT_COMPLETED、SCHEDULE_EXACT_ALARM、FOREGROUND_SERVICE、FOREGROUND_SERVICE_SPECIAL_USE、REQUEST_IGNORE_BATTERY_OPTIMIZATIONS、WAKE_LOCK）；不申请无障碍/通讯录/存储/定位/MediaProjection
 - usesCleartextTraffic=false，网络安全配置只放行 127.0.0.1 / localhost 的明文
-- WebView 禁 file/content 访问、禁混合内容、release 禁远程调试、不注入任何 JS bridge，
-  只允许加载回环地址的页面
+- WebView 禁 file/content 访问、禁混合内容、release 禁远程调试；只允许加载回环地址的页面
+- v27 起只注入一个**极窄的本地文档桥 `QzFiles`**（`openWorkspaceFile(relPath, workspaceId, displayName)`）：从本 App 自己的回环核心下载工作区文件副本到 `filesDir/documents/`，再交给系统选择器（WPS/Office 等）；它不接受任意 URL、命令/Intent、token 读取、写入或删除。普通网页/模型仍不能调用任意 JS 桥
+- `DocumentProvider`（authority `com.qingzhou.app.docfileprovider`，exported=false、只读、grantUriPermissions=true）只暴露 `filesDir/documents/` 下的普通文件；不申请存储权限、不把目录/外部文件/任意路径交出去
 
 ## 自更新的边界
 
@@ -1052,6 +1129,10 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
   - SHA-1: D1:8A:E2:50:80:0D:58:84:29:2B:39:B1:78:BD:70:AD:6D:DC:25:CE
 - 未在真机或模拟器上安装运行过（这台机器没有 adb 和设备）
 - v2 的键盘行为、模型列表、返回键、配色观感都需要在用户手机上确认
+
+- 已签名 APK v27：`android/dist/qingzhou-v27.apk`，2,832,512 bytes，arm64-v8a，versionCode 27 / versionName 0.27.0；SHA-256 `7f39c02af8e154dfd881651f7aa4c1e6d295290364be9fbee5040fb5a0191d2f`
+  - 同 v6–v26 开发证书（SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`）；apksigner v2/v3 true，v1 false；包内 `lib/arm64-v8a/libqingzhou.so` 4,669,600 bytes，SHA-256 `979e6ca5ca81712cf68dcc6f140295fd206d29abb164f7c9b12574d1ee6e3da0`，与 arm64 release 产物一致
+  - 新增自研 Office 子系统 + 权限模式/审计 + Android 窄文档桥；Rust 207 单测 / Python 解析 / acceptance 534 项 / v27 UI harness 26 PASS 全通过；真机待确认（本机无设备）
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

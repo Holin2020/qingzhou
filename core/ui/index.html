@@ -665,6 +665,48 @@ header #btnSettings span{white-space:nowrap;flex:none}
 .update-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;align-items:center}
 .update-actions .btn{min-height:40px;padding:6px 11px;font-size:12.5px;white-space:nowrap}
 @media(max-width:360px){.update-actions .btn{font-size:12px;padding:5px 9px}.update-msg{font-size:11.5px}}
+
+/* ---------- v27: permission modes + Office attachments/downloads ---------- */
+.perm-card{border:1px solid var(--accent-line) !important;background:linear-gradient(180deg,var(--accent-soft),transparent 70%);}
+.perm-card .group-head{margin-bottom:10px}
+.perm-seg{display:flex;gap:7px;margin:2px 0 10px}
+.perm-seg .pbtn{flex:1;min-height:44px;padding:8px 6px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font:600 12.5px/1.35 inherit;cursor:pointer}
+.perm-seg .pbtn.on{border-color:var(--accent);background:var(--accent-soft);color:var(--text);box-shadow:0 0 0 1px var(--accent) inset}
+.perm-seg .pbtn.danger{color:var(--bad)}
+.perm-seg .pbtn.danger.on{border-color:var(--bad);background:rgba(226,119,111,.14);box-shadow:0 0 0 1px var(--bad) inset}
+.perm-list{margin:6px 0 2px;padding-left:18px;font-size:11.5px;line-height:1.65;color:var(--muted)}
+.perm-list li{margin:1px 0}
+.permpill{display:block;margin:0 auto 6px;min-height:28px;padding:2px 11px;border-radius:999px;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--muted);font:600 11px/1.4 inherit;cursor:pointer;white-space:nowrap}
+.permpill.auto{color:var(--accent);border-color:var(--accent)}
+.permpill.full{color:var(--bad);border-color:rgba(226,119,111,.65);background:rgba(226,119,111,.12)}
+.perm-danger{border:2px solid var(--bad) !important;box-shadow:0 0 0 4px rgba(226,119,111,.15),0 18px 60px rgba(0,0,0,.5) !important}
+.perm-danger .dialog-title{color:var(--bad)}
+.perm-danger b{color:var(--text)}
+.perm-ack{display:flex;align-items:flex-start;gap:9px;margin:12px 0 14px;padding:10px 11px;border:1px solid rgba(226,119,111,.45);border-radius:11px;background:rgba(226,119,111,.08);font-size:12.5px;line-height:1.6;color:var(--text);cursor:pointer}
+.perm-ack input{width:19px;height:19px;margin:1px 0 0;flex:none;accent-color:var(--bad)}
+.perm-ack+ .btn-row{align-items:stretch}
+.filecard{display:flex;align-items:center;gap:10px;width:100%;max-width:100%;text-align:left;padding:10px 11px;border:1px solid var(--accent-line);border-radius:13px;background:var(--panel2);color:var(--text);cursor:pointer;font:inherit}
+.msg.me .filecard{background:rgba(0,0,0,.16);border-color:rgba(255,255,255,.22);color:var(--me-text)}
+.fileico{flex:none;width:38px;height:42px;border-radius:9px;display:grid;place-items:center;font:800 16px/1 inherit;color:#fff;background:linear-gradient(160deg,#4f8ccf,#2b5c9e);box-shadow:0 3px 8px rgba(0,0,0,.25)}
+.filecard.excel .fileico{background:linear-gradient(160deg,#52a67b,#226b4d)}
+.filecard.ppt .fileico{background:linear-gradient(160deg,#e08a54,#b04a2c)}
+.fmeta{display:flex;flex-direction:column;min-width:0;gap:3px;flex:1}
+.fname{font-size:13px;font-weight:650;line-height:1.4;overflow-wrap:anywhere;word-break:break-word}
+.fsub{font-size:11px;line-height:1.4;color:var(--muted);opacity:.95}
+.msg.me .fsub{color:var(--me-text);opacity:.78}
+.fdl{flex:none;font-size:11px;font-weight:700;color:var(--accent);white-space:nowrap}
+.msg.me .fdl{color:#fff}
+.office-result{padding:9px 11px 3px;border-top:1px dashed var(--line)}
+.office-result .btn{width:100%;min-height:38px;justify-content:center}
+.office-result .office-err{font-size:11.5px;color:var(--muted)}
+.wfile-list{display:flex;flex-direction:column;gap:7px;max-height:280px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.wfile-row{display:flex;align-items:center;gap:9px;padding:8px 9px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);min-width:0}
+.wfile-row .fileico{width:30px;height:34px;font-size:13px;border-radius:7px}
+.wfile-row .fmeta{gap:1px}
+.wfile-row .fname{font-size:12.5px}
+.wfile-row .fsub{font-size:10.5px;color:var(--muted);overflow-wrap:anywhere}
+.wfile-dl{flex:none;min-height:36px;padding:0 12px;font-size:12px}
+
 </style>
 </head>
 <body>
@@ -721,6 +763,7 @@ header #btnSettings span{white-space:nowrap;flex:none}
 </div>
 
 <footer>
+  <button type="button" class="permpill" id="permPill" aria-label="当前权限模式，点击打开设置" title="当前权限模式 · 点击查看/切换（设置 → 对话）">权限 · 谨慎</button>
   <div class="chips" id="chips" hidden></div>
   <div class="composer">
     <button class="attach" id="btnAttach" aria-label="添加附件" title="添加附件">
@@ -731,7 +774,7 @@ header #btnSettings span{white-space:nowrap;flex:none}
     <button class="stop" id="btnStop" hidden>停止</button>
   </div>
   <input type="file" id="fileInput" multiple
-    accept="image/jpeg,image/png,image/webp,text/plain,text/markdown,application/json,text/csv,.txt,.md,.json,.csv,.tsv,.log,.yaml,.yml,.toml,.rs,.py,.js,.ts,.java,.c,.h,.cpp,.go,.rb,.sh,.sql,.html,.css"
+    accept="image/jpeg,image/png,image/webp,text/plain,text/markdown,application/json,text/csv,.txt,.md,.json,.csv,.tsv,.log,.yaml,.yml,.toml,.rs,.py,.js,.ts,.java,.c,.h,.cpp,.go,.rb,.sh,.sql,.html,.css,.docx,.xlsx,.pptx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation"
     style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px" aria-hidden="true" tabindex="-1">
   <div class="ctx" id="ctx" hidden>
     <span id="ctxText">上下文</span>
@@ -854,6 +897,17 @@ header #btnSettings span{white-space:nowrap;flex:none}
 
     <section class="spane" id="spaneTalk" role="tabpanel" aria-labelledby="tabTalk" hidden>
       <div class="pane-lead"><h3>对话体验</h3><p>外观立即生效；其余选项在点「保存对话设置」后用于下一条消息。</p></div>
+      <div class="group perm-card" id="permGroup">
+        <div class="group-head"><span class="group-title">权限模式</span><span class="group-note" id="permCurBadge">谨慎（默认）</span></div>
+        <div class="perm-seg" id="permModeSeg" role="radiogroup" aria-label="权限模式">
+          <button type="button" class="pbtn" data-mode="cautious" role="radio" aria-checked="false">谨慎</button>
+          <button type="button" class="pbtn" data-mode="auto" role="radio" aria-checked="false">工作区自动</button>
+          <button type="button" class="pbtn danger" data-mode="full" role="radio" aria-checked="false">完全权限</button>
+        </div>
+        <div class="hintline" id="permHint">谨慎（默认）：每次需要审批的工具都先问你。</div>
+        <ul class="perm-list" id="permList"></ul>
+        <div class="hintline">切换立即生效并保存；自动允许会在过程 trace 里标记「自动允许」，并写入本机 audit.jsonl（参数脱敏摘要 + SHA-256），设置→数据 可查看。</div>
+      </div>
       <div class="group">
         <div class="group-head"><span class="group-title">外观</span><span class="group-note">即时生效</span></div>
         <div class="field"><label>主题</label>
@@ -994,9 +1048,15 @@ header #btnSettings span{white-space:nowrap;flex:none}
         <div class="hintline" id="nativeHint"></div>
       </div>
       <div class="group">
-        <div class="group-head"><span class="group-title">工作区文件</span><span class="group-note">只读浏览</span></div>
-        <div class="hintline" style="margin:0 0 8px">写文件由模型发起并需你批准。</div>
+        <div class="group-head"><span class="group-title">工作区文件</span><span class="group-note">下载 / 打开</span></div>
+        <div class="hintline" style="margin:0 0 8px">写文件由模型发起，是否逐次确认取决于权限模式。点击 Word / Excel / PowerPoint 的「下载」会用本机 WPS 或你选择的其他应用打开；不会改动工作区原文件。</div>
         <div id="wsList"></div>
+      </div>
+      <div class="group">
+        <div class="group-head"><span class="group-title">自动批准审计</span><span class="group-note">本机 audit.jsonl</span></div>
+        <div class="hintline">记录「工作区自动 / 完全权限」模式自动允许的工具调用；参数只留脱敏摘要与 SHA-256，密钥类字段隐藏。只读，不联网。</div>
+        <div class="btn-row"><button class="btn" id="btnAuditLoad" type="button">刷新审计记录</button></div>
+        <pre id="auditView" class="ws-view" hidden style="margin-top:8px"></pre>
       </div>
     </section>
     <section class="spane" id="spaneExtensions" role="tabpanel" aria-labelledby="tabExtensions" hidden>
@@ -1224,6 +1284,15 @@ header #btnSettings span{white-space:nowrap;flex:none}
   <div class="lb-state" id="lightboxState" hidden>图片加载中…</div>
   <div class="lb-cap" id="lightboxCap"></div>
 </div>
+<div class="dialog-back" id="permFullBack" hidden>
+  <div class="dialog perm-danger" role="alertdialog" aria-modal="true" aria-labelledby="permFullTitle">
+    <h3 class="dialog-title" id="permFullTitle">⚠ 开启「完全权限」模式？</h3>
+    <p class="dialog-msg">开启后，模型在一次对话里调用<b>全部可用工具</b>会自动允许、不再逐次弹窗：包括写文件、创建/编辑 Office 文档、保存或<b>删除记忆</b>、创建/更新/回滚/删除插件，以及需要审批的插件 HTTP 写请求。</p>
+    <p class="dialog-msg"><b>不会</b>绕过：Android 系统权限、安装 APK、清除 API Key、备份覆盖导入；定时任务无人值守时仍只读。所有自动允许都会记入 audit.jsonl。</p>
+    <label class="perm-ack"><input type="checkbox" id="permFullAck"> 我理解：模型操作会直接生效，可能改写本地文件、插件和记忆。</label>
+    <div class="btn-row"><button type="button" class="btn" id="permFullCancel">取消</button><button type="button" class="btn danger-solid" id="permFullConfirm" disabled>确认开启完全权限</button></div>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script>
@@ -1368,6 +1437,33 @@ function makeThumb(att, ws){
   btn.append(img, st);
   return btn;
 }
+function humanBytes(n){
+  n = Number(n) || 0;
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
+  return (n / 1024 / 1024).toFixed(1) + " MB";
+}
+function isOfficeName(name){ return /.(docx|xlsx|pptx)$/i.test(String(name || "")); }
+function officeKindLabel(name){
+  const ext = String(name || "").toLowerCase().split(".").pop();
+  return ext === "docx" ? "Word 文档" : ext === "xlsx" ? "Excel 工作簿" : ext === "pptx" ? "PowerPoint 演示" : "Office 文档";
+}
+function makeFileCard(att, ws){
+  const name = String(att.name || "文档");
+  const ext = name.toLowerCase().split(".").pop();
+  const btn = document.createElement("button"); btn.type = "button"; btn.className = "filecard " + (ext === "docx" ? "word" : ext === "xlsx" ? "excel" : "ppt");
+  btn.dataset.kind = "office"; btn.dataset.name = name;
+  btn.title = "下载 / 用其他应用打开 " + name; btn.setAttribute("aria-label", "下载或用其他应用打开 " + name);
+  const ico = document.createElement("span"); ico.className = "fileico"; ico.setAttribute("aria-hidden", "true"); ico.textContent = ext === "docx" ? "W" : ext === "xlsx" ? "X" : "P";
+  const meta = document.createElement("span"); meta.className = "fmeta";
+  const nm = document.createElement("span"); nm.className = "fname"; nm.textContent = name;
+  const sub = document.createElement("span"); sub.className = "fsub"; sub.textContent = officeKindLabel(name) + (att.size ? " · " + humanBytes(att.size) : "") + " · 点击下载/打开";
+  meta.append(nm, sub);
+  const dl = document.createElement("span"); dl.className = "fdl"; dl.textContent = "下载";
+  btn.append(ico, meta, dl);
+  btn.onclick = function(ev){ if (ev && ev.stopPropagation) ev.stopPropagation(); downloadWorkspaceFile(name, name, "office", ws); };
+  return btn;
+}
 function appendUserMedia(bubbleEl, attachments, ws){
   const list = Array.isArray(attachments) ? attachments : [];
   if (!list.length) return;
@@ -1375,9 +1471,34 @@ function appendUserMedia(bubbleEl, attachments, ws){
   list.forEach(function(att){
     if (!att || !att.name) return;
     if (att.kind === "image"){ box.appendChild(makeThumb(att, ws)); }
+    else if (att.kind === "office" || isOfficeName(att.name)){ box.appendChild(makeFileCard(att, ws)); }
     else { const f = document.createElement("span"); f.className = "filechip"; f.textContent = "文件 · " + att.name; box.appendChild(f); }
   });
   if (box.children.length) bubbleEl.appendChild(box);
+}
+/* v27: download through Android QzFiles bridge (ContentProvider + system viewer/share chooser) or browser download */
+function downloadWorkspaceFile(rel, name, kind, ws){
+  const wsId = ws || currentSessionWorkspace || activeWorkspaceId || "default";
+  const displayName = name || String(rel || "").split("/").pop() || "download";
+  if (window.QzFiles && typeof window.QzFiles.openWorkspaceFile === "function"){
+    try { window.QzFiles.openWorkspaceFile(String(rel), String(wsId), String(displayName)); showToast("正在打开 " + displayName + "…", "ok"); return; }
+    catch(e){ showToast("打开失败：" + e.message + "，改用浏览器下载", "bad"); }
+  }
+  const url = "/api/workspace/download?" + qs({token: TOKEN, path: rel, workspace_id: wsId});
+  const a = document.createElement("a"); a.href = url; a.download = displayName; a.rel = "noopener"; a.style.display = "none";
+  document.body.appendChild(a); a.click(); setTimeout(function(){ try{ a.remove(); }catch(e){} }, 800);
+}
+function appendOfficeResultLink(step, toolName, output, ws){
+  if (!step || (toolName !== "office_create" && toolName !== "office_edit")) return;
+  let d = null; try { d = JSON.parse(String(output || "")); } catch(e){ return; }
+  if (!d || !d.ok || !d.path) return;
+  const rel = String(d.path), name = rel.split("/").pop() || rel;
+  const wrap = document.createElement("div"); wrap.className = "office-result";
+  const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn"; btn.textContent = "⬇ 下载 / 打开 " + name;
+  btn.title = (d.format === "docx" ? "Word 文档 " : d.format === "xlsx" ? "Excel 工作簿 " : "PowerPoint 演示 ") + rel;
+  btn.setAttribute("aria-label", "下载或打开 " + name);
+  btn.onclick = function(ev){ if (ev && ev.stopPropagation) ev.stopPropagation(); downloadWorkspaceFile(rel, name, "office", ws); };
+  wrap.appendChild(btn); step.detail.appendChild(wrap);
 }
 function openLightbox(src, name){
   const lb = $("lightbox"), img = $("lightboxImg"), cap = $("lightboxCap"), st = $("lightboxState");
@@ -1654,7 +1775,8 @@ function renderHistory(msgs){
         if (MUTATING[m.name]){
           addStep(tr, {kind: "approval", label: "审批", peek: "已允许 · " + (m.name || "") + " 已执行", detail: "该操作在对话中已获允许并执行。", tag: "已允许", tagClass: "ok", className: "approve"});
         }
-        addStep(tr, {kind: "result", label: "结果", peek: ((m.name ? m.name + " · " : "") + content), detail: content, mono: true, tag: failed ? "失败" : "", tagClass: failed ? "bad" : "", className: failed ? "failed" : ""});
+        const histStep = addStep(tr, {kind: "result", label: "结果", peek: ((m.name ? m.name + " · " : "") + content), detail: content, mono: true, tag: failed ? "失败" : "", tagClass: failed ? "bad" : "", className: failed ? "failed" : ""});
+        appendOfficeResultLink(histStep, m.name, content, currentSessionWorkspace);
       }
     }
   });
@@ -2249,6 +2371,8 @@ async function confirmDeleteWorkspace(){
 const MAX_ATTACH = 4;
 const MAX_IMG = 4 * 1024 * 1024;
 const MAX_TXT = 1024 * 1024;
+const MAX_OFFICE = 20 * 1024 * 1024;
+let approvalMode = "cautious";
 
 function pendingCount(){ return pending.length; }
 
@@ -2262,7 +2386,7 @@ function renderChips(){
       const img = document.createElement("img"); img.src = a.preview; img.alt = "";
       chip.appendChild(img);
     }
-    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = a.name;
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = (a.kind === "office" ? (a.name.toLowerCase().endsWith(".docx") ? "W " : a.name.toLowerCase().endsWith(".xlsx") ? "X " : "P ") : "") + a.name;
     const x = document.createElement("button"); x.className = "x"; x.type = "button"; x.textContent = "\u00d7";
     x.setAttribute("aria-label", "移除 " + a.name);
     x.onclick = function(){ pending.splice(i, 1); renderChips(); };
@@ -2290,10 +2414,15 @@ async function addFiles(files){
       showToast("一次最多 " + MAX_ATTACH + " 个附件", "bad");
       break;
     }
-    const isImage = /^image\/(jpeg|png|webp)$/i.test(f.type || "");
-    const limit = isImage ? MAX_IMG : MAX_TXT;
+    if (/\.(docm|xlsm|pptm|dotm|xltm|potm|xlam|ppam)$/i.test(f.name || "")){
+      showToast("不支持带宏的 Office 文件：" + f.name + "，请另存为 .docx/.xlsx/.pptx 后再上传", "bad");
+      continue;
+    }
+    const isOffice = isOfficeName(f.name) || /^application\/vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation)$/i.test(f.type || "");
+    const isImage = !isOffice && /^image\/(jpeg|png|webp)$/i.test(f.type || "");
+    const limit = isOffice ? MAX_OFFICE : (isImage ? MAX_IMG : MAX_TXT);
     if (f.size > limit){
-      showToast((isImage ? "图片" : "文本文件") + "太大：" + f.name + "（上限 " + (limit / 1024 / 1024) + " MB）", "bad");
+      showToast((isOffice ? "Office 文档" : isImage ? "图片" : "文本文件") + "太大：" + f.name + "（上限 " + (limit / 1024 / 1024) + " MB）", "bad");
       continue;
     }
     try {
@@ -2422,13 +2551,19 @@ function handleEvent(raw, ensureReply, ensureTrace){
     if (!tr) return;
     const ok = p.ok !== false;
     if (!ok) tr.failed = true;
-    addStep(tr, {kind: "result", label: "结果", peek: ((p.name ? p.name + " · " : "") + (p.output || "")), detail: p.output || "", mono: true, tag: ok ? "" : "失败", tagClass: ok ? "" : "bad", className: ok ? "" : "failed"});
+    const resStep = addStep(tr, {kind: "result", label: "结果", peek: ((p.name ? p.name + " · " : "") + (p.output || "")), detail: p.output || "", mono: true, tag: ok ? "" : "失败", tagClass: ok ? "" : "bad", className: ok ? "" : "failed"});
+    if (ok) appendOfficeResultLink(resStep, p.name, p.output || "", currentSessionWorkspace);
   }
   else if (name === "summarizing"){
     if (activeTrace){
       activeTrace.note = "工具轮数已用完，正在整理回答…";
       activeTrace.title.textContent = activeTrace.note;
     } else renderNote("工具轮数已达上限，正在整理回答…");
+  }
+  else if (name === "auto_approved"){
+    const tr = withTrace();
+    if (!tr) return;
+    addStep(tr, {kind: "approval", label: "自动允许", peek: (p.label || "权限模式自动批准") + " · " + (p.name || ""), detail: "权限模式自动批准（" + (p.label || p.mode || "") + "）：本次 " + (p.name || "工具") + " 没有弹出人工审批，已自动执行。", tag: "自动", tagClass: "ok", className: "approve"});
   }
   else if (name === "approval_request"){ showApproval(p, ensureTrace); }
   else if (name === "approval"){
@@ -2889,6 +3024,66 @@ async function createProviderInteractive(){
     }
   } catch(e){ showToast("新建失败：" + e.message, "bad"); }
 }
+const PERM_LABELS = {cautious:"谨慎（默认）", auto:"工作区自动", full:"完全权限"};
+const PERM_BLURB = {
+  cautious: "谨慎（默认）：每次需要审批的工具都先问你。",
+  auto: "工作区自动：常规 App 内创作/整理自动放行；插件写操作、删记忆仍逐次问你。",
+  full: "完全权限：模型可调用的全部 App 内工具自动放行；系统权限/安装 APK/清 Key/备份覆盖导入仍不经模型。"
+};
+const PERM_LISTS = {
+  cautious: ["所有需审批工具逐次弹窗确认（默认）", "只读工具照常使用", "处理重要文件或不确定时推荐"],
+  auto: ["自动允许：写工作区文件、创建/编辑 Word/Excel/PPT、保存或更新记忆、待办增删改、定时任务增删改、创建/更新技能", "仍逐次确认：删除记忆、插件创建/更新/回滚/删除、插件 HTTP 写请求", "自动允许步骤在 trace 标「自动允许」，并记入 audit.jsonl"],
+  full: ["自动允许：模型可调用的全部工具，包括删除记忆、插件创建/更新/回滚/删除、插件 HTTP 写请求", "仍需你操作：Android 系统权限、安装 APK、清除 API Key、备份覆盖导入；无人值守定时任务仍只读", "每次自动允许写入 audit.jsonl；只在你信任当前模型与工作区时开启"]
+};
+function renderPermMode(){
+  const mode = PERM_LABELS[approvalMode] ? approvalMode : "cautious";
+  Array.prototype.forEach.call(document.querySelectorAll("#permModeSeg .pbtn"), function(b){
+    const on = b.getAttribute("data-mode") === mode;
+    if (on) b.classList.add("on"); else b.classList.remove("on"); b.setAttribute("aria-checked", on ? "true" : "false");
+  });
+  if ($("permCurBadge")) $("permCurBadge").textContent = PERM_LABELS[mode];
+  if ($("permHint")) $("permHint").textContent = PERM_BLURB[mode];
+  const ul = $("permList"); if (ul){ ul.textContent = ""; (PERM_LISTS[mode] || []).forEach(function(x){ const li = document.createElement("li"); li.textContent = x; ul.appendChild(li); }); }
+  const pill = $("permPill");
+  if (pill){ pill.textContent = "权限 · " + (mode === "cautious" ? "谨慎" : mode === "auto" ? "工作区自动" : "完全权限"); if (mode === "auto") pill.classList.add("auto"); else pill.classList.remove("auto");
+    if (mode === "full") pill.classList.add("full"); else pill.classList.remove("full"); }
+}
+function openFullPermDialog(){
+  return new Promise(function(resolve){
+    const back = $("permFullBack"), ack = $("permFullAck"), ok = $("permFullConfirm"), cancel = $("permFullCancel");
+    if (!back || !ack || !ok || !cancel){ resolve(false); return; }
+    ack.checked = false; ok.disabled = true; back.hidden = false;
+    let finished = false;
+    const done = function(v){
+      if (finished) return; finished = true;
+      back.hidden = true; ack.onchange = null; cancel.onclick = null; ok.onclick = null; back.onclick = null;
+      resolve(!!v);
+    };
+    ack.onchange = function(){ ok.disabled = !ack.checked; };
+    cancel.onclick = function(){ done(false); };
+    ok.onclick = function(){ if (ack.checked) done(true); };
+    back.onclick = function(ev){ if (ev && ev.target === back) done(false); };
+    try { cancel.focus(); } catch(e){}
+  });
+}
+async function applyApprovalMode(mode){
+  if (!PERM_LABELS[mode]) return false;
+  if (mode === approvalMode){ renderPermMode(); return true; }
+  if (mode === "full"){
+    const okFull = await openFullPermDialog();
+    if (!okFull){ renderPermMode(); return false; }
+  } else if (mode === "auto"){
+    const r = await uiDialog({title:"切换到「工作区自动」？", message:"自动允许：写工作区文件、创建/编辑 Word/Excel/PPT、保存/更新记忆、待办增删改、定时任务增删改、创建/更新技能。\n仍逐次询问：删除记忆、插件创建/更新/回滚/删除、需审批的插件 HTTP 请求；不会获得 Android 系统权限。\n每次自动允许都会在 trace 标出并写入本机 audit.jsonl。", confirmText:"切换到工作区自动", cancelText:"取消"});
+    if (!(r && r.ok)){ renderPermMode(); return false; }
+  }
+  try {
+    const body = {approval_mode: mode}; if (mode === "full") body.confirm_full = true;
+    const c = await api("/api/config", {method:"POST", headers:J, body:JSON.stringify(body)});
+    approvalMode = c.approval_mode || mode; renderPermMode();
+    showToast("权限模式已切换为「" + (PERM_LABELS[approvalMode] || approvalMode) + "」", "ok");
+    return true;
+  } catch(e){ renderPermMode(); showToast("切换权限模式失败：" + e.message, "bad"); return false; }
+}
 async function loadConfig(){
   const c = await api("/api/config");
   applyProviderData(c);
@@ -2901,6 +3096,7 @@ async function loadConfig(){
   $("cfgReader").value = c.reader_proxy || "";
   $("cfgApproveNet").checked = !!c.approve_network;
   $("cfgTools").checked = !!c.tools_enabled;
+  approvalMode = c.approval_mode || "cautious"; renderPermMode();
   if ($("cfgAutoMemory")) $("cfgAutoMemory").checked = !!c.auto_memory;
   if ($("cfgMemoryExpand")) $("cfgMemoryExpand").checked = c.memory_semantic_expand !== false;
   if ($("cfgAutoCompact")) $("cfgAutoCompact").checked = c.auto_compact !== false;
@@ -2981,6 +3177,7 @@ async function saveTalkConfig(){
   $("cfgReader").value = c.reader_proxy || "";
   $("cfgApproveNet").checked = !!c.approve_network;
   $("cfgTools").checked = !!c.tools_enabled;
+  approvalMode = c.approval_mode || approvalMode; renderPermMode();
   effortValue = c.reasoning_effort || "";
   if (paintEffort) paintEffort(effortValue);
   return c;
@@ -3793,12 +3990,52 @@ $("btnMemCancel").onclick = closeMemoryEditor;
 $("btnMemSave").onclick = saveMemoryEditor;
 $("memEditBack").onclick = function(ev){ if (ev && ev.target === $("memEditBack")) closeMemoryEditor(); };
 
+async function loadAudit(){
+  const view = $("auditView"); if (!view) return;
+  try {
+    const d = await api("/api/audit?limit=50");
+    const entries = Array.isArray(d.entries) ? d.entries : [];
+    view.hidden = false;
+    if (!entries.length){ view.textContent = "还没有自动批准记录。"; return; }
+    view.textContent = entries.slice().reverse().map(function(e){
+      let t = ""; try { t = e.ts ? new Date(Number(e.ts) * 1000).toLocaleString("zh-CN", {hour12:false}) : ""; } catch(_){ t = String(e.ts || ""); }
+      return "[" + t + "] " + (e.mode_label || e.mode || "") + " · " + (e.tool || "") + "\n  " + (e.decision_label || "自动允许") + " · " + (e.ok ? "成功" : "失败") + "\n  参数：" + (e.args_summary || "") + "\n  SHA-256：" + (e.args_sha256 || "");
+    }).join("\n\n");
+  } catch(e){ view.hidden = false; view.textContent = "读取审计记录失败：" + e.message; }
+}
 async function loadWorkspace(){
   const box = $("wsList"); box.textContent = "";
   try {
-    const d = await api("/api/workspace");
-    const pre = document.createElement("pre"); pre.className = "ws-view";
-    pre.textContent = d.listing; box.appendChild(pre);
+    const d = await api("/api/workspace/files");
+    const files = Array.isArray(d.files) ? d.files : [];
+    if (!files.length){ const h = document.createElement("div"); h.className = "hintline"; h.textContent = "这个工作区还没有文件。可以让模型创建 Word / Excel / PowerPoint 文档。"; box.appendChild(h); return; }
+    const list = document.createElement("div"); list.className = "wfile-list";
+    files.forEach(function(f){
+      const row = document.createElement("div"); row.className = "wfile-row"; row.dataset.path = f.path; row.dataset.kind = f.kind || "file";
+      const ext = String(f.ext || "").toLowerCase();
+      const ico = document.createElement("span"); ico.className = "fileico"; ico.setAttribute("aria-hidden", "true");
+      ico.textContent = f.kind === "office" ? (ext === "docx" ? "W" : ext === "xlsx" ? "X" : "P") : f.kind === "image" ? "🖼" : f.kind === "text" ? "T" : "F";
+      if (ext === "xlsx") ico.style.background = "linear-gradient(160deg,#52a67b,#226b4d)";
+      else if (ext === "pptx") ico.style.background = "linear-gradient(160deg,#e08a54,#b04a2c)";
+      else if (f.kind !== "office") ico.style.background = "linear-gradient(160deg,#61798a,#394c59)";
+      const meta = document.createElement("div"); meta.className = "fmeta";
+      const nm = document.createElement("div"); nm.className = "fname"; nm.textContent = String(f.name || f.path);
+      let subText = humanBytes(f.size || 0);
+      if (f.kind === "office") subText += " · " + officeKindLabel(f.name);
+      else if (f.kind === "image") subText += " · 图片";
+      else if (f.kind === "text") subText += " · 文本";
+      else subText += " · 文件";
+      const sub = document.createElement("div"); sub.className = "fsub"; sub.textContent = subText; sub.title = f.path;
+      meta.append(nm, sub); row.append(ico, meta);
+      if (f.downloadable !== false){
+        const dl = document.createElement("button"); dl.type = "button"; dl.className = "btn wfile-dl"; dl.textContent = "下载"; dl.setAttribute("aria-label", "下载 " + (f.name || f.path));
+        dl.onclick = function(){ downloadWorkspaceFile(f.path, f.name, f.kind, d.workspace_id || activeWorkspaceId); };
+        row.appendChild(dl);
+      }
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+    if (d.truncated){ const h = document.createElement("div"); h.className = "hintline"; h.textContent = "文件较多，仅显示前 500 个。"; box.appendChild(h); }
   } catch(e){ const h = document.createElement("div"); h.className = "hintline"; h.textContent = "读取失败：" + e.message; box.appendChild(h); }
 }
 
@@ -4783,6 +5020,15 @@ syncSettingsDirty();
   };
 });
 ["cfgApproveNet","cfgTools","cfgAutoMemory","cfgMemoryExpand","cfgAutoCompact"].forEach(function(id){ const el = $(id); if (el) el.onchange = function(){ markSettingsDirty("talk"); }; });
+
+Array.prototype.forEach.call(document.querySelectorAll("#permModeSeg .pbtn"), function(b){
+  b.onclick = function(){ applyApprovalMode(b.getAttribute("data-mode")).catch(function(e){ showToast("切换权限模式失败：" + e.message, "bad"); }); };
+});
+if ($("permPill")) $("permPill").onclick = function(){
+  openDrawer("settings"); showSettingsTab("talk"); loadConfig().catch(function(){});
+};
+if ($("btnAuditLoad")) $("btnAuditLoad").onclick = function(){ loadAudit().catch(function(){}); };
+renderPermMode();
 
 /* ---------- keyboard: keep the composer above the soft keyboard ---------- */
 function keepInputVisible(){

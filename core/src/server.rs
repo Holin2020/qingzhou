@@ -111,7 +111,7 @@ pub fn router(state: Shared) -> Router {
         .route("/", get(index))
         .route("/api/state", get(api_state))
         .route("/api/context", get(api_context))
-        .route("/api/upload", post(api_upload))
+        .route("/api/upload", post(api_upload).layer(DefaultBodyLimit::max(28_000_000)))
         .route("/api/attachment", get(api_attachment))
         .route("/api/backup", get(api_backup))
         .route("/api/backup/import", post(api_backup_import).layer(DefaultBodyLimit::max(20_000_000)))
@@ -148,6 +148,9 @@ pub fn router(state: Shared) -> Router {
         .route("/api/todos/{id}", post(api_todo_update).delete(api_todo_del))
         .route("/api/workspace", get(api_ws_list))
         .route("/api/workspace/file", get(api_ws_read))
+        .route("/api/workspace/files", get(api_ws_files))
+        .route("/api/workspace/download", get(api_ws_download))
+        .route("/api/audit", get(api_audit))
         .route("/api/workspaces", get(api_workspaces).post(api_workspace_new))
         .route("/api/workspaces/{id}", axum::routing::patch(api_workspace_patch).delete(api_workspace_delete))
         .route("/api/workspaces/{id}/activate", post(api_workspace_activate))
@@ -185,6 +188,7 @@ async fn api_state(
     let active_ws = state.store.workspace(&active);
     Json(json!({
         "config": state.store.config_public(),
+        "approval_policy": crate::approval::mode_policy_public(),
         "active_workspace": active,
         "active_workspace_name": active_ws.as_ref().map(|w| w.name.clone()).unwrap_or_default(),
         "workspaces": state.store.workspaces_public(),
@@ -289,6 +293,9 @@ async fn api_upload(
     if name.trim().is_empty() {
         return err(StatusCode::BAD_REQUEST, "缺少文件名");
     }
+    if name.contains('/') || name.contains('\\') || name.contains("..") || name.chars().any(|c| c.is_control()) || name.chars().count() > 160 {
+        return err(StatusCode::BAD_REQUEST, "文件名不能包含路径分隔符、..、控制字符，且不超过 160 字");
+    }
     if data.is_empty() {
         return err(StatusCode::BAD_REQUEST, "缺少文件内容");
     }
@@ -303,6 +310,15 @@ async fn api_upload(
     if let Err(e) = crate::upload::check_size(kind, bytes.len()) {
         return err(StatusCode::BAD_REQUEST, e);
     }
+    if kind == "office" {
+        if let Err(e) = crate::office::validate_upload(name, &bytes) { return err(StatusCode::BAD_REQUEST, e); }
+    }
+    let mime_out = if kind == "office" {
+        crate::office::kind_of(name).map(crate::office::mime_of).unwrap_or("application/octet-stream").to_string()
+    } else if kind == "image" {
+        let ext = crate::upload::extension_of(name);
+        match ext.as_str() { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", _ => if mime.is_empty() { "image/png" } else { mime } }.to_string()
+    } else if mime.is_empty() { "text/plain; charset=utf-8".to_string() } else { mime.to_string() };
     let stored = match state.store.save_attachment_in(&target_ws, name, &bytes) {
         Ok(n) => n,
         Err(e) => return err(StatusCode::BAD_REQUEST, e),
@@ -311,7 +327,7 @@ async fn api_upload(
         "ok": true,
         "kind": kind,
         "name": stored,
-        "mime": mime,
+        "mime": mime_out,
         "size": bytes.len(),
         "workspace_id": target_ws
     }))
@@ -1368,6 +1384,87 @@ async fn api_ws_read(
         Ok(content) => Json(json!({"path": path, "content": content, "workspace_id": target})).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }
+}
+
+async fn api_ws_files(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    let target = match resolve_workspace(&state, &q, None) { Ok(v) => v, Err(r) => return r };
+    let base = match state.store.resolve_ws_in(&target, "__probe__") { Ok(p) => p.parent().map(|x| x.to_path_buf()).unwrap_or_default(), Err(_) => return err(StatusCode::BAD_REQUEST, "工作区路径不可用") };
+    let _ = base;
+    let root_dir = state.store.root().to_path_buf();
+    let ws_base = if target == "default" { root_dir.join("workspace") } else { root_dir.join("workspaces").join(&target).join("files") };
+    let mut files: Vec<Value> = Vec::new();
+    fn walk(dir: &std::path::Path, prefix: &str, out: &mut Vec<Value>, depth: usize) {
+        if depth > 5 || out.len() >= 500 { return; }
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with(".qz-") || name.ends_with(".qz.tmp") || name.contains(".qz-") && name.ends_with(".tmp") { continue; }
+            let rel = if prefix.is_empty() { name.clone() } else { format!("{}/{}", prefix, name) };
+            let Ok(meta) = e.metadata() else { continue }; if meta.file_type().is_symlink() { continue; }
+            if meta.is_dir() { walk(&e.path(), &rel, out, depth + 1); continue; }
+            if !meta.is_file() || out.len() >= 500 { continue; }
+            let ext = crate::upload::extension_of(&name);
+            let kind = if matches!(ext.as_str(), "docx" | "xlsx" | "pptx") { "office" } else if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") { "image" } else if matches!(ext.as_str(), "txt" | "md" | "markdown" | "csv" | "json" | "log") { "text" } else { "file" };
+            let mime = if kind == "office" { crate::office::kind_of(&name).map(crate::office::mime_of).unwrap_or("application/octet-stream").to_string() } else if kind == "image" { match ext.as_str() { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", "gif" => "image/gif", _ => "application/octet-stream" }.to_string() } else if kind == "text" { "text/plain; charset=utf-8".to_string() } else { "application/octet-stream".to_string() };
+            let modified = meta.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+            out.push(json!({"path": rel, "name": name, "kind": kind, "ext": ext, "size": meta.len(), "modified_at": modified, "mime": mime, "downloadable": meta.len() <= 25 * 1024 * 1024}));
+        }
+    }
+    walk(&ws_base, "", &mut files, 0);
+    files.sort_by(|a, b| a["path"].as_str().unwrap_or("").cmp(b["path"].as_str().unwrap_or("")));
+    Json(json!({"workspace_id": target, "files": files, "truncated": files.len() >= 500})).into_response()
+}
+
+fn percent_encode_filename(raw: &str) -> String {
+    let mut o = String::new();
+    for b in raw.as_bytes() { if b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.' | b'~') { o.push(*b as char); } else { o.push_str(&format!("%{:02X}", b)); } }
+    o
+}
+
+async fn api_ws_download(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    let target = match resolve_workspace(&state, &q, None) { Ok(v) => v, Err(r) => return r };
+    let path = match q.get("path").map(|s| s.trim()).filter(|s| !s.is_empty()) { Some(p) => p.to_string(), None => return err(StatusCode::BAD_REQUEST, "path is required") };
+    let p = match state.store.resolve_ws_in(&target, &path) { Ok(p) => p, Err(e) => return err(StatusCode::BAD_REQUEST, e) };
+    let meta = match std::fs::metadata(&p) { Ok(m) => m, Err(e) => return err(StatusCode::NOT_FOUND, format!("文件不存在：{}", e)) };
+    if !meta.is_file() { return err(StatusCode::BAD_REQUEST, "只能下载文件"); }
+    if meta.len() > 25 * 1024 * 1024 { return err(StatusCode::BAD_REQUEST, "文件超过 25MB 下载上限"); }
+    let bytes = match std::fs::read(&p) { Ok(b) => b, Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, format!("读取文件失败：{}", e)) };
+    let name = p.file_name().and_then(|x| x.to_str()).unwrap_or("download.bin").to_string();
+    let ext = crate::upload::extension_of(&name);
+    let mime = if let Some(k) = crate::office::kind_of(&name) { crate::office::mime_of(k).to_string() } else { match ext.as_str() { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", "gif" => "image/gif", "pdf" => "application/pdf", "txt" | "md" | "markdown" | "csv" | "json" | "log" => "text/plain; charset=utf-8", "zip" => "application/zip", _ => "application/octet-stream" }.to_string() };
+    let ascii_fallback: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).collect();
+    let cd = format!("attachment; filename=\"{}\"; filename*=UTF-8''{}", ascii_fallback, percent_encode_filename(&name));
+    let mut res = bytes.into_response();
+    if let Ok(hv) = HeaderValue::from_str(&mime) { res.headers_mut().insert(CONTENT_TYPE, hv); }
+    if let Ok(hv) = HeaderValue::from_str(&cd) { res.headers_mut().insert(axum::http::header::CONTENT_DISPOSITION, hv); }
+    res.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    res
+}
+
+async fn api_audit(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    let limit = q.get("limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(50).clamp(1, 200);
+    let path = state.store.root().join("audit.jsonl");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let start = lines.len().saturating_sub(limit);
+    let entries: Vec<Value> = lines[start..].iter().filter_map(|l| serde_json::from_str::<Value>(l).ok()).collect();
+    Json(json!({"entries": entries, "total": lines.len(), "path": "audit.jsonl"})).into_response()
 }
 
 // ---- v12: image display / scheduled tasks / notification queue / native status ----

@@ -1,0 +1,166 @@
+//! v27 全局权限 / 自动批准模式 + 自动批准审计日志。
+use crate::store::Store;
+use serde_json::{json, Value};
+use std::io::Write;
+
+pub const MODE_CAUTIOUS: &str = "cautious";
+pub const MODE_AUTO: &str = "auto";
+pub const MODE_FULL: &str = "full";
+
+pub fn normalize_mode(raw: &str) -> Option<String> {
+    match raw.trim().to_lowercase().as_str() {
+        "cautious" | "谨慎" => Some(MODE_CAUTIOUS.to_string()),
+        "auto" | "workspace_auto" | "工作区自动" | "省心" => Some(MODE_AUTO.to_string()),
+        "full" | "完全权限" => Some(MODE_FULL.to_string()),
+        _ => None,
+    }
+}
+pub fn valid_mode(raw: &str) -> bool { normalize_mode(raw).is_some() }
+pub fn mode_label(mode: &str) -> &'static str {
+    match mode { MODE_AUTO => "工作区自动", MODE_FULL => "完全权限", _ => "谨慎" }
+}
+
+/// auto 模式自动批准的 App 内常规非破坏性/低风险变更工具。
+/// 插件相关写操作（plugin_create/update/rollback/delete 与任何需要审批的插件 HTTP 调用）以及
+/// 记忆删除仍逐次审批。完整清单同步写入 README 与 UI。
+pub const AUTO_ALLOW_TOOLS: &[&str] = &[
+    "workspace_write", "office_create", "office_edit",
+    "memory_save", "memory_update",
+    "todo_add", "todo_update", "todo_done", "todo_delete",
+    "schedule_create", "schedule_update", "schedule_delete",
+    "skill_create", "skill_update",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    /// 不需要审批（只读工具或无需审批的插件 GET）
+    Allow,
+    /// 权限模式自动批准（需写入 trace + audit.jsonl）
+    AutoAllow { mode: String, label: String },
+    /// 逐次询问用户
+    Ask,
+}
+
+/// 统一的审批决策入口：内置工具与动态插件工具都通过这里。
+pub fn decide(store: &Store, mode: &str, name: &str, approve_network: bool) -> Decision {
+    let needs = crate::tools::needs_approval_in(store, name, approve_network);
+    if !needs { return Decision::Allow; }
+    let mode = normalize_mode(mode).unwrap_or_else(|| MODE_CAUTIOUS.to_string());
+    let builtin = crate::tools::find_tool(name);
+    match mode.as_str() {
+        MODE_FULL => {
+            if builtin.is_some() || crate::extensions::plugin_needs_approval(store, name, approve_network).is_some() {
+                Decision::AutoAllow { mode, label: format!("自动允许（模式：{}）", mode_label(MODE_FULL)) }
+            } else { Decision::Ask }
+        }
+        MODE_AUTO => {
+            if builtin.is_some() && AUTO_ALLOW_TOOLS.contains(&name) {
+                Decision::AutoAllow { mode: mode.clone(), label: format!("自动允许（模式：{}）", mode_label(&mode)) }
+            } else { Decision::Ask }
+        }
+        _ => Decision::Ask,
+    }
+}
+
+fn key_sensitive(k: &str) -> bool {
+    let l = k.to_lowercase();
+    ["api_key", "apikey", "token", "secret", "password", "passwd", "authorization", "cookie", "private_key", "credential", "auth"]
+        .iter().any(|x| l.contains(x))
+}
+fn summarize_value(v: &Value, depth: usize) -> Value {
+    if depth > 4 { return json!("…"); }
+    match v {
+        Value::Object(o) => { let mut m = serde_json::Map::new(); for (k, x) in o.iter().take(30) { if key_sensitive(k) { m.insert(k.clone(), json!("[已隐藏]")); } else { m.insert(k.clone(), summarize_value(x, depth + 1)); } } Value::Object(m) }
+        Value::Array(a) => Value::Array(a.iter().take(12).map(|x| summarize_value(x, depth + 1)).collect()),
+        Value::String(s) => { let c: String = s.chars().take(120).collect(); if s.chars().count() > 120 { Value::String(format!("{}…（{} 字）", c, s.chars().count())) } else { Value::String(c) } }
+        other => other.clone(),
+    }
+}
+fn args_summary(args_raw: &str) -> String {
+    let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
+    let s = match &v { Value::Null => "(非 JSON 参数)".to_string(), _ => serde_json::to_string(&summarize_value(&v, 0)).unwrap_or_default() };
+    s.chars().take(700).collect()
+}
+fn args_sha256(args_raw: &str) -> String {
+    let d = ring::digest::digest(&ring::digest::SHA256, args_raw.as_bytes());
+    d.as_ref().iter().map(|b| format!("{:02x}", b)).collect()
+}
+fn result_brief(out: &str) -> String {
+    let flat: String = out.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let one: String = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+    let c: String = one.chars().take(180).collect(); if one.chars().count() > 180 { format!("{}…", c) } else { c }
+}
+
+/// 自动批准后写本地审计日志（%data%/audit.jsonl）。不记录完整密钥/参数；哈希用于追溯原始参数。
+pub fn record_auto(store: &Store, mode: &str, tool: &str, args_raw: &str, decision_label: &str, ok: bool, output: &str) -> Result<(), String> {
+    let entry = json!({
+        "ts": crate::store::now_ts(),
+        "mode": normalize_mode(mode).unwrap_or_else(|| MODE_CAUTIOUS.to_string()),
+        "mode_label": mode_label(mode),
+        "tool": tool,
+        "decision": "auto_allowed",
+        "decision_label": decision_label,
+        "args_sha256": args_sha256(args_raw),
+        "args_summary": args_summary(args_raw),
+        "ok": ok,
+        "result_summary": result_brief(output),
+        "output_sha256": args_sha256(output),
+    });
+    let path = store.root().join("audit.jsonl");
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| format!("写入审计日志失败：{}", e))?;
+    let line = serde_json::to_string(&entry).map_err(|e| format!("序列化审计日志失败：{}", e))?;
+    writeln!(f, "{}", line).map_err(|e| format!("写入审计日志失败：{}", e))?;
+    f.flush().map_err(|e| format!("刷新审计日志失败：{}", e))?;
+    Ok(())
+}
+
+/// 给 UI/测试用：当前模式允许与仍审批的清单（静态说明）。
+pub fn mode_policy_public() -> Value {
+    json!({
+        "modes": [
+            {"id": "cautious", "label": "谨慎（默认）", "summary": "所有需审批的工具逐次弹窗确认；只读工具保持原样。"},
+            {"id": "auto", "label": "工作区自动（省心）", "summary": "自动批准 App 内常规创作/整理操作；插件写操作、插件 HTTP 写请求、删除记忆仍逐次确认。" , "auto_allow": AUTO_ALLOW_TOOLS},
+            {"id": "full", "label": "完全权限 · App 内", "summary": "模型可调用的全部工具（含插件创建/更新/回滚/删除/HTTP 写请求）自动允许；仍不授予 Android/system/root 权限，不能自动安装 APK、改系统设置、清 Key、备份覆盖导入。开启需红色二次确认。", "auto_allow": ["* 模型可调用的全部内置/动态工具"]}
+        ],
+        "auto_always_ask": ["memory_delete", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete", "需要审批的插件 HTTP 请求", "approve_network 开启时的 fetch_url/search_web（auto 模式不自动放宽网络读）"],
+        "auto_full_never_bypass": ["Android 系统权限/系统设置", "安装 APK/应用更新（属于 UI/系统动作）", "清除 API Key", "备份覆盖导入/回滚点", "无人值守定时任务仍只读，权限模式不能给它开写权限"],
+        "audit_log": "audit.jsonl"
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn store() -> (tempfile::TempDir, Store) { let d = tempfile::tempdir().unwrap(); let s = Store::open(d.path()).unwrap(); (d, s) }
+    #[test]
+    fn modes_decide_builtin_tools_as_specified() {
+        let (_d, s) = store();
+        // reads never ask, regardless of mode or approve_network
+        for mode in ["cautious", "auto", "full"] { assert_eq!(decide(&s, mode, "workspace_read", false), Decision::Allow); assert_eq!(decide(&s, mode, "office_read", false), Decision::Allow); assert_eq!(decide(&s, mode, "office_read", true), Decision::Allow); }
+        // cautious asks for every mutating/network-approval tool
+        for name in ["workspace_write", "office_create", "office_edit", "memory_save", "memory_delete", "plugin_create", "plugin_delete", "schedule_create"] { assert_eq!(decide(&s, "cautious", name, false), Decision::Ask, "{}", name); }
+        assert_eq!(decide(&s, "cautious", "fetch_url", true), Decision::Ask);
+        assert_eq!(decide(&s, "cautious", "fetch_url", false), Decision::Allow);
+        assert_eq!(decide(&s, "cautious", "search_web", false), Decision::Allow);
+        // auto: App-internal regular creation/organising auto-allowed, with traceable mode/label
+        for name in AUTO_ALLOW_TOOLS { match decide(&s, "auto", name, false) { Decision::AutoAllow { mode, label } => { assert_eq!(mode, "auto"); assert!(label.contains("工作区自动")); }, other => panic!("{} expected auto allow, got {:?}", name, other) } }
+        // auto still asks for dangerous/external changes
+        for name in ["memory_delete", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete"] { assert_eq!(decide(&s, "auto", name, false), Decision::Ask, "{}", name); }
+        assert_eq!(decide(&s, "auto", "fetch_url", true), Decision::Ask);
+        assert_eq!(decide(&s, "auto", "fetch_url", false), Decision::Allow);
+        assert_eq!(decide(&s, "auto", "totally_unknown_tool", false), Decision::Ask);
+        // full: all model-callable built-ins (including destructive/memory/plugin) auto allowed, unknown still asks
+        for name in ["memory_delete", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete", "office_edit", "workspace_write", "fetch_url"] { match decide(&s, "full", name, true) { Decision::AutoAllow { mode, label } => { assert_eq!(mode, "full"); assert!(label.contains("完全权限")); }, other => panic!("{} expected full allow, got {:?}", name, other) } }
+        assert_eq!(decide(&s, "full", "no_such_tool", false), Decision::Ask);
+    }
+    #[test]
+    fn mode_normalization_and_audit_log() {
+        assert_eq!(normalize_mode("auto").as_deref(), Some("auto")); assert_eq!(normalize_mode(" 完全权限 ").as_deref(), Some("full")); assert_eq!(normalize_mode("unknown"), None); assert!(valid_mode("cautious"));
+        let (_d, s) = store();
+        let raw = json!({"path": "a.txt", "api_key": "sk-should-not-leak", "content": "some private body text here which should be truncated in summary beyond one hundred and twenty chars xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}).to_string();
+        assert!(!args_summary(&raw).contains("sk-should-not-leak")); assert!(args_summary(&raw).contains("[已隐藏]"));
+        record_auto(&s, "auto", "workspace_write", &raw, "自动允许（模式：工作区自动）", true, "已写入 a.txt").unwrap();
+        let txt = std::fs::read_to_string(s.root().join("audit.jsonl")).unwrap(); assert!(!txt.contains("sk-should-not-leak")); assert!(!txt.contains("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")); assert!(txt.len() < 2000, "audit line must stay a bounded summary"); let v: Value = serde_json::from_str(txt.lines().next().unwrap()).unwrap();
+        assert_eq!(v["mode"], "auto"); assert_eq!(v["tool"], "workspace_write"); assert_eq!(v["decision"], "auto_allowed"); assert_eq!(v["ok"], true); assert_eq!(v["args_sha256"].as_str().unwrap().len(), 64); assert!(v["args_summary"].as_str().unwrap().contains("a.txt"));
+    }
+}
