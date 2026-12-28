@@ -274,7 +274,7 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 - **APK**：`android/dist/qingzhou-v28.apk`，**3,250,304 bytes**，arm64-v8a，versionCode 28 / versionName 0.28.0；SHA-256 `1b5c6cc2cce651237c7a4e511e04abf4a92d51925c466408065253a28b9a42cf`。相比 v27（2,832,512 bytes）增加 **417,792 bytes（约 408KB，+14.7%）**。`apksigner verify --verbose --print-certs`：v2=true、v3=true、v1=false，证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`（与 v6–v27 同一开发证书），SHA-1 `d18ae250800d5884292b39b178bd70ad6ddc25ce`；`aapt2 dump badging`：package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34、native-code arm64-v8a。
 - 包内 `lib/arm64-v8a/libqingzhou.so` **5,543,008 bytes**（v27 4,669,600，+873,408 bytes），SHA-256 `a9cf2c4e012f76dd5408d1d29e102e4c6b76eae4de452353454a6c2d915e849e`，与 `core/target/aarch64-linux-android/release/qingzhou` 一致；`.so` 含 `code_run`/`jssandbox`/`__qz_log`/`QuickJS`/`0.28.0` 与 v27 UI 标记（permModeSeg/auditView/downloadWorkspaceFile/office_read）。
 - 构建环境：Rust 1.100.1（`aarch64-linux-android` + `x86_64-pc-windows-msvc`）、NDK r26d clang、Android SDK build-tools 34（`android-14`）/ platform android-34、JDK 11（Microsoft 11.0.16.101）；cargo 首次需联网拉取 `rquickjs`/`rquickjs-core` 等新依赖（已在 `Cargo.lock` 锁定），之后可 `CARGO_NET_OFFLINE=true` 离线构建；签名 keystore 在仓库外，口令仅构建进程内存使用，不写入仓库/日志/README。
-- 发布：Release v28 与 `update.json` 上传/核对结果见下方「构建结果记录」；备份位于 `.backup/before-v28-20261228`。
+- 发布物（2026-12-28 已上传）：公开仓库 [Holin2020/qingzhou](https://github.com/Holin2020/qingzhou) `main` 提交 `c3db03e7e0d0647cf7757cd3c9ddc07ea5653937`（52 个文件变更：新增 `jssandbox.rs` 与 `core/vendor/rquickjs-sys/`，更新 Cargo/源码/测试/文档/update.json）；Release v28 <https://github.com/Holin2020/qingzhou/releases/tag/v28>（id 500657299，asset `qingzhou-v28.apk` id 957609716，3,250,304 bytes，GitHub API `digest=sha256:1b5c6cc2…b9a42cf` 与本地一致，tag `v28` 指向该提交）；`main` 的 `update.json` 与本地逐字节一致（API contents 校验 sha `c8537b1657e89aa4c1e95faac4d2374d20e93582`），latest release 为 v28、draft/prerelease 均为 false；发布 PAT 仅从仓库外临时文件读入进程内存，未写入仓库/README/APK。备份位于 `.backup/before-v28-20261228`。
 
 ### G. 真机确认 / 已知边界（v28）
 
@@ -1210,6 +1210,7 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - 已签名 APK v28：`android/dist/qingzhou-v28.apk`，3,250,304 bytes，arm64-v8a，versionCode 28 / versionName 0.28.0；SHA-256 `1b5c6cc2cce651237c7a4e511e04abf4a92d51925c466408065253a28b9a42cf`
   - 同 v6–v27 开发证书（SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`）；apksigner v2/v3 true，v1 false；包内 `lib/arm64-v8a/libqingzhou.so` 5,543,008 bytes，SHA-256 `a9cf2c4e012f76dd5408d1d29e102e4c6b76eae4de452353454a6c2d915e849e`，与 arm64 release 产物一致；较 v27 增加 417,792 bytes（APK）/ 873,408 bytes（.so）
   - 新增受限 JS 沙箱 `code_run`（QuickJS-NG via rquickjs 0.15，vendor patch）与文档/测试；Rust 215 单测 / acceptance 546 项 / v27 UI harness 26 PASS / UI DOM harness 全部通过；无真机设备，待用户真机确认
+  - 发布：Release v28（id 500657299，tag `v28` 指向 `c3db03e7e0d0647cf7757cd3c9ddc07ea5653937`）asset `qingzhou-v28.apk` id 957609716，GitHub digest 与本地 SHA-256 一致；`update.json` 更新到 28 / 0.28.0 并随 `main` 发布，最新 release 为 v28（非 draft/prerelease）
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 
