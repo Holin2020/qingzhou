@@ -1879,7 +1879,7 @@ function check(name, cond, detail) {
       const cfgB = await req("POST", "/api/config", { search_url: "https://v18-search.example/q={query}", reader_proxy: "https://v18-reader.example/", max_tool_rounds: 7, context_budget: 12345, auto_compact: false, memory_semantic_expand: false, approve_network: true, tools_enabled: true, reasoning_effort: "high", timezone: "UTC", system_prompt: "V18系统提示词" });
       const bk18 = await req("GET", "/api/backup");
       const bkDump = JSON.stringify(bk18);
-      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.27.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
+      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.28.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
       // Mutate current world: delete backup workspace, add dirty data, rotate keys/add unmatched provider.
       await req("DELETE", "/api/workspaces/" + widB + "?confirm=1");
       await req("POST", "/api/memory", { text: "V18导入前脏数据" });
@@ -2587,7 +2587,7 @@ function check(name, cond, detail) {
       const ui21 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
       const storeSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
       const serverSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
-      check("v27 version bumped to 0.27.0 / versionCode 27 across core+android", manifestSrc21.includes('android:versionCode="27"') && manifestSrc21.includes('android:versionName="0.27.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.27.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 27"));
+      check("v28 version bumped to 0.28.0 / versionCode 28 across core+android", manifestSrc21.includes('android:versionCode="28"') && manifestSrc21.includes('android:versionName="0.28.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.28.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 28"));
       const extSrc22 = fs.readFileSync(path.join(ROOT, "core", "src", "extensions.rs"), "utf8");
       check("v22 default update/registry sources point to Holin2020/qingzhou with jsDelivr mirrors and ghproxy prefixes", extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json") && extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && extSrc22.includes("https://gh-proxy.com/") && extSrc22.includes("LEGACY_REGISTRY_URL") && extSrc22.includes("LEGACY_UPDATE_URL"));
       check("v22 store migrates only legacy placeholder sources and preserves customized URLs", storeSrc21.includes("sources_migrated_v22") && storeSrc21.includes("LEGACY_REGISTRY_URL") && storeSrc21.includes("LEGACY_UPDATE_URL") && storeSrc21.includes("config.registry_mirror_urls.is_empty()") && storeSrc21.includes("config.update_mirror_urls.is_empty()"));
@@ -2614,8 +2614,8 @@ function check(name, cond, detail) {
       let apkMode21 = "good";
       const makeManifest21 = (over = {}) => Object.assign({
         format: "qingzhou-update",
-        versionCode: 28,
-        versionName: "0.28.0-test",
+        versionCode: 29,
+        versionName: "0.29.0-test",
         apk_url: "",
         mirror_urls: [],
         sha256: goodSha21,
@@ -2675,7 +2675,7 @@ function check(name, cond, detail) {
 
         const cfgStart21 = await req("GET", "/api/config");
         const defaultPrefixes21 = Array.isArray(cfgStart21.update_mirror_prefixes) ? cfgStart21.update_mirror_prefixes.slice() : [];
-        check("v27 config exposes version 27 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 27 && cfgStart21.app_version_name === "0.27.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
+        check("v28 config exposes version 28 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 28 && cfgStart21.app_version_name === "0.28.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
         const stStart21 = await req("GET", "/api/update/status");
         check("v22 fresh startup is idle with new default source configured and does NOT auto-fetch update.json", stStart21.state === "idle" && stStart21.configured === true && stStart21.busy === false && String(stStart21.manifest_url).includes("Holin2020/qingzhou/main/update.json") && fixReqs21.length === 0, JSON.stringify({ state: stStart21.state, configured: stStart21.configured, url: stStart21.manifest_url, reqs: fixReqs21.slice() }));
         // Explicitly switch to the old placeholder to verify the unconfigured/retryable error path without network.
@@ -2698,14 +2698,14 @@ function check(name, cond, detail) {
         check("v21 status configured but still no fetch until explicit check", stCfg21.configured === true && stCfg21.state === "idle" && !JSON.stringify(stCfg21).includes(secTok21) && fixReqs21.length === 0, JSON.stringify({ state: stCfg21.state, configured: stCfg21.configured, reqs: fixReqs21.slice() }));
 
         const checked21 = await tryReq21("POST", "/api/update/check", {});
-        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 28 && checked21.data.manifest.versionName === "0.28.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
+        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 29 && checked21.data.manifest.versionName === "0.29.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
         check("v21 update status never echoes source token or raw APK query", !JSON.stringify(checked21.data).includes(secTok21) && !JSON.stringify(await req("GET", "/api/update/status")).includes(secTok21));
 
         const dlStart21 = await req("POST", "/api/update/download", {});
         check("v21 start download returns downloading state rather than blocking", dlStart21.state === "downloading" || dlStart21.state === "verifying" || dlStart21.state === "installable", "state=" + dlStart21.state);
         const dlDone21 = await waitUpdate21(["installable", "error", "verify_failed"], 10000);
-        const updFile21 = path.join(DATA, "updates", "update-28.apk");
-        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-28.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
+        const updFile21 = path.join(DATA, "updates", "update-29.apk");
+        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-29.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
         check("v21 downloaded file lives under app-owned updates directory and no part residue", fs.existsSync(updFile21) && fs.readdirSync(path.join(DATA, "updates")).filter((f) => f.endsWith(".part")).length === 0, JSON.stringify(fs.existsSync(path.join(DATA, "updates")) ? fs.readdirSync(path.join(DATA, "updates")) : []));
 
         const rejected21 = await req("POST", "/api/update/reject", { reason: "模拟签名证书不一致" });
@@ -2713,21 +2713,21 @@ function check(name, cond, detail) {
         const rejectAgain21 = await tryReq21("POST", "/api/update/reject", { reason: "x" });
         check("v21 reject endpoint refuses when nothing is awaiting verification", rejectAgain21.status === 400, String(rejectAgain21.status));
 
-        const badSha21 = makeManifest21({ versionCode: 28, versionName: "0.28.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
+        const badSha21 = makeManifest21({ versionCode: 29, versionName: "0.29.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
         const chkBad21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(badSha21) });
-        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 28, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
+        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 29, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
         const reqsBeforeBadDl21 = fixReqs21.length;
         await req("POST", "/api/update/download", {});
         const badDone21 = await waitUpdate21(["verify_failed", "error", "installable"], 10000);
-        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-29.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
+        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-30.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
 
-        const sizeBad21 = makeManifest21({ versionCode: 29, versionName: "0.29.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
+        const sizeBad21 = makeManifest21({ versionCode: 30, versionName: "0.30.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
         await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sizeBad21) });
         await req("POST", "/api/update/download", {});
         const sizeDone21 = await waitUpdate21(["error", "verify_failed", "installable"], 10000);
-        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-28.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
+        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-30.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
 
-        const sameVer21 = makeManifest21({ versionCode: 27, versionName: "0.27.0", apk_url: fixBase21 + "/good.apk" });
+        const sameVer21 = makeManifest21({ versionCode: 28, versionName: "0.28.0", apk_url: fixBase21 + "/good.apk" });
         const sameChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sameVer21) });
         const sameDl21 = await tryReq21("POST", "/api/update/download", {});
         check("v21 same/older version is latest and cannot download or show install", sameChk21.state === "latest" && sameDl21.status === 400, JSON.stringify({ state: sameChk21.state, dl: sameDl21.status }));
@@ -2879,6 +2879,66 @@ function check(name, cond, detail) {
       // restore default for any later checks
       const cfgBack27 = await req("POST", "/api/config", { approval_mode: "cautious" });
       check("v27 can switch back to cautious mode", cfgBack27.approval_mode === "cautious", cfgBack27.approval_mode);
+    }
+    // --- v28: sandboxed code_run (pure-memory JS, read-only, no approval) ---
+    {
+      const st28 = await req("GET", "/api/state");
+      const spec28 = (st28.tools || []).find((t) => t.name === "code_run");
+      check("v28 /api/state exposes code_run as read-only non-network tool", !!spec28 && spec28.effect === "read" && spec28.network === false, JSON.stringify(spec28 || null));
+      const toolsSrc28 = fs.readFileSync(path.join(ROOT, "core", "src", "tools.rs"), "utf8");
+      const jsSrc28 = fs.readFileSync(path.join(ROOT, "core", "src", "jssandbox.rs"), "utf8");
+      const agentSrc28 = fs.readFileSync(path.join(ROOT, "core", "src", "agent.rs"), "utf8");
+      const manifestSrc28 = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
+      check("v28 code_run is Effect::ReadOnly / network:false and prompt mentions it", /name: "code_run"[\s\S]*?effect: Effect::ReadOnly,[\s\S]*?network: false,/.test(toolsSrc28) && agentSrc28.includes("code_run（纯内存 JS 沙箱") && jsSrc28.includes("set_memory_limit") && jsSrc28.includes("set_interrupt_handler") && jsSrc28.includes("delete globalThis.__qz_log"));
+      check("v28 keeps Android permission set and narrow JS bridge unchanged (no new permissions, no extra JS bridge)", (manifestSrc28.match(/<uses-permission /g) || []).length === 10 && (fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8").match(/addJavascriptInterface/g) || []).length === 1);
+
+      await req("POST", "/api/config", { approval_mode: "cautious" });
+      const auditBefore28 = (await req("GET", "/api/audit?limit=200")).entries.length;
+      const sid28 = (await req("POST", "/api/sessions", { title: "v28 code_run cautious" })).id;
+      let asked28 = 0;
+      const rC28 = await chat(sid28, "v28coderun", { onApproval: () => { asked28 += 1; return false; } });
+      const tC28 = rC28.events.filter((e) => e.name === "tool" && e.payload.phase === "result").map((e) => e.payload);
+      const auditAfter28 = (await req("GET", "/api/audit?limit=200")).entries.length;
+      check("v28 cautious mode: code_run executes without approval/auto_approved trace or audit entry", asked28 === 0 && !rC28.events.some((e) => e.name === "approval_request") && !rC28.events.some((e) => e.name === "auto_approved") && auditAfter28 === auditBefore28 && tC28.length === 1 && tC28[0].name === "code_run" && tC28[0].ok === true, JSON.stringify({ asked: asked28, tools: tC28, audit: [auditBefore28, auditAfter28] }).slice(0, 300));
+      check("v28 code_run input/log/return convention works end-to-end via model tool call", !!tC28[0] && tC28[0].output.includes("even=3") && tC28[0].output.includes("返回值：12") && !rC28.events.some((e) => e.name === "error"), JSON.stringify(tC28[0] && tC28[0].output).slice(0, 260));
+
+      const sid28t = (await req("POST", "/api/sessions", { title: "v28 timeout" })).id;
+      const rT28 = await chat(sid28t, "v28timeout");
+      const tT28 = rT28.events.filter((e) => e.name === "tool" && e.payload.phase === "result").map((e) => e.payload);
+      const sid28b = (await req("POST", "/api/sessions", { title: "v28 after timeout" })).id;
+      const rB28 = await chat(sid28b, "v28coderun");
+      const tB28 = rB28.events.filter((e) => e.name === "tool" && e.payload.phase === "result").map((e) => e.payload);
+      check("v28 infinite loop is killed at timeout and core stays healthy for the next call", tT28.length === 1 && tT28[0].ok === false && /超时/.test(tT28[0].output) && tB28.length === 1 && tB28[0].ok === true && tB28[0].output.includes("返回值：12"), JSON.stringify({ timeout: tT28[0] && tT28[0].output, next: tB28[0] && { ok: tB28[0].ok, output: String(tB28[0].output).slice(0, 80) } }).slice(0, 320));
+
+      const sid28h = (await req("POST", "/api/sessions", { title: "v28 host probe" })).id;
+      const rH28 = await chat(sid28h, "v28hostprobe");
+      const tH28 = rH28.events.filter((e) => e.name === "tool" && e.payload.phase === "result").map((e) => e.payload);
+      check("v28 code_run host capabilities require/process/fetch/fs/__qz_log are undefined", tH28.length === 1 && tH28[0].ok === true && tH28[0].output === "undefined,undefined,undefined,undefined,undefined", JSON.stringify(tH28[0] && tH28[0].output));
+
+      // auto / full modes: read-only code_run neither asks nor gets an auto_approved/audit record
+      for (const mode28 of ["auto", "full"]) {
+        await req("POST", "/api/config", mode28 === "full" ? { approval_mode: "full", confirm_full: true } : { approval_mode: "auto" });
+        const beforeA28 = (await req("GET", "/api/audit?limit=200")).entries.length;
+        const s28m = (await req("POST", "/api/sessions", { title: "v28 mode " + mode28 })).id;
+        const rM28 = await chat(s28m, "v28coderun");
+        const tM28 = rM28.events.filter((e) => e.name === "tool" && e.payload.phase === "result").map((e) => e.payload);
+        const afterA28 = (await req("GET", "/api/audit?limit=200")).entries.length;
+        check("v28 mode " + mode28 + ": code_run runs with no approval_request/auto_approved/audit", !rM28.events.some((e) => e.name === "approval_request") && !rM28.events.some((e) => e.name === "auto_approved") && afterA28 === beforeA28 && tM28.length === 1 && tM28[0].ok === true && tM28[0].output.includes("返回值：12"), JSON.stringify({ mode: mode28, tools: tM28, audit: [beforeA28, afterA28] }).slice(0, 260));
+      }
+
+      // unattended scheduled run (even while full mode) may use code_run because it is read-only
+      const task28 = await req("POST", "/api/scheduled-tasks", { name: "v28定时计算", prompt: "v28coderun", repeat: "once", run_at: Date.now() - 1000, enabled: true });
+      const tick28 = await req("POST", "/api/scheduler/tick", {});
+      const ran28 = tick28.ran.find((r) => r.id === task28.task.id);
+      const sessAfter28 = await req("GET", "/api/sessions");
+      const row28 = sessAfter28.sessions.find((s) => s.id === (ran28 && ran28.session_id));
+      const taskSess28 = row28 ? await req("GET", "/api/sessions/" + row28.id) : null;
+      const toolMsg28 = taskSess28 ? taskSess28.messages.find((m) => m.role === "tool" && m.name === "code_run") : null;
+      check("v28 unattended scheduled task may use read-only code_run even in full mode", !!ran28 && ran28.status === "ok" && !!toolMsg28 && String(toolMsg28.content).includes("返回值：12") && !/无人值守/.test(String(toolMsg28.content)), JSON.stringify({ ran: ran28 && ran28.status, content: toolMsg28 && String(toolMsg28.content).slice(0, 120) }));
+      await req("DELETE", "/api/scheduled-tasks/" + task28.task.id);
+
+      await req("POST", "/api/config", { approval_mode: "cautious" });
+      check("v28 restores cautious mode after tests", (await req("GET", "/api/config")).approval_mode === "cautious");
     }
   } catch (e) {
     check("acceptance run completed", false, e.stack || e.message);

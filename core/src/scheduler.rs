@@ -93,6 +93,7 @@ mod tests {
         assert_eq!(store.pending_notifications().len(), 1);
         assert_eq!(store.due_scheduled_tasks(2_000_000_000_001).len(), 1);
         assert!(crate::tools::is_read_only_tool("calc"));
+        assert!(crate::tools::is_read_only_tool("code_run"));
         assert!(!crate::tools::is_read_only_tool("workspace_write"));
         assert_eq!(_flag.load(std::sync::atomic::Ordering::SeqCst), false);
         let _ = t;

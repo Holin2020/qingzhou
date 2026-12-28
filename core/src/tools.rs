@@ -325,6 +325,22 @@ pub fn all_tools() -> Vec<ToolSpec> {
             network: false,
         },
         ToolSpec {
+            name: "code_run",
+            description: "在受限的纯内存 JavaScript（QuickJS）沙箱里做同步计算：数学、文本/JSON/CSV/XML 解析与转换、日期、正则、批量映射等。不是 shell：不能执行系统命令/二进制，不能读写 App 文件或工作区，不能联网、读环境变量、加载模块/插件或访问宿主；需要文件用 workspace_read/workspace_write/office_*，需要联网用 fetch_url/search_web。`code` 是函数体（最多 64KB），支持 return 返回值，也用 print(...) / console.log(...) 收集输出（合并返回）；可选 input（任意 JSON，序列化后最多 256KB）会成为 JS 变量 input（不传时为 undefined）；可选 timeout_ms 默认 3000、最大 10000（超时强制中止）。每次调用全新上下文、无持久状态；纯同步，不支持 Promise/async/await/定时器（返回 Promise 会报错）。内存上限 32MB、栈 512KB，日志缓冲 16KB（超出丢弃并提示），输出最多 24KB（超出截断并提示）；出错会返回语法错误/运行时异常/超时等明确信息。只读、无副作用、无需审批，定时任务可用。",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "code": {"type": "string", "description": "同步 JavaScript 函数体（不是完整脚本/模块），例如 const xs = input.items.map(x => x * 2); return xs.reduce((a, b) => a + b, 0);"},
+                    "input": {"description": "可选 JSON 值（对象/数组/字符串/数字/布尔/null），作为 JS 变量 input 传入；不传则 input 为 undefined"},
+                    "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "执行超时毫秒：默认 3000，最大 10000（超过按 10000 处理）"}
+                },
+                "required": ["code"],
+                "additionalProperties": false
+            }),
+            effect: Effect::ReadOnly,
+            network: false,
+        },
+        ToolSpec {
             name: "fetch_url",
             description: "Fetch a public http(s) page and return its text content (HTML stripped).",
             parameters: params(json!({"url": {"type":"string"}}), &["url"]),
@@ -1987,6 +2003,7 @@ pub async fn run_tool_in(store: &Store, workspace_id: &str, name: &str, args: &V
         "office_read" => crate::office::office_read_in(store, workspace_id, args),
         "office_create" => crate::office::office_create_in(store, workspace_id, args),
         "office_edit" => crate::office::office_edit_in(store, workspace_id, args),
+        "code_run" => crate::jssandbox::code_run_in(args).await,
         "workspace_read" => { let p = arg_str(args, "path")?; if crate::office::kind_of(&p).is_some() { return Err(format!("{} 是 Office 文档（二进制 OOXML），请用 office_read 读取它（或 office_edit 修改）；workspace_read 只读 UTF-8 文本", p)); } store.ws_read_in(workspace_id, &p) }
         "workspace_write" => {
             let path = arg_str(args, "path")?;

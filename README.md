@@ -13,6 +13,7 @@
 - v25 起自动记忆抽取前先本地预召回已有 active 记忆，只多一次模型调用即可执行 `add / update / resolve / skip` 维护，并确定性过滤助手自评噪声；管理记忆页新增紧凑的可折叠状态/类型/来源/排序筛选与 L0 使用量只读统计。不引入夜间整理、自动删除、时间硬衰减或新后台任务。详见下文「v25」。
 - v26 起自动记忆的噪声过滤按**来源/用户 grounding**判断：用户本人说的「还没验证/待确认/项目还没确认」等未决状态必须保留为 active + resolution=open（不再按关键词一刀切），只有没有用户来源的助手自评/建议/进度/测试噪声才 skip；以后用户确认/验证通过会原地 resolve 原记忆并保留 id/内容。详见下文「v26」。
 - v27 起加入**权限模式（谨慎 / 工作区自动 / 完全权限）**和**Office 文档工具链**：`office_read / office_create / office_edit` 可创建、读取、部件级编辑 Word `.docx`、Excel `.xlsx`、PowerPoint `.pptx`；输入框可直接添加这三类文档与文字一起发送（≤20MB，单次最多 4 个附件）；聊天里和「设置 → 数据 → 工作区文件」可下载/打开文档；自动允许的调用在 trace 标「自动允许」并写入本机 `audit.jsonl`。详见下文「v27」。
+- v28 起新增受限的 **`code_run` 沙箱代码执行工具**：在纯内存 QuickJS（rquickjs）环境里同步运行 JavaScript，做数学/文本/JSON/CSV/XML/日期/正则/批量转换；**不是 shell**，不提供文件、网络、环境变量、进程、`require`/`import`、系统命令或二进制执行；每次调用全新上下文，默认 3000ms/最大 10000ms 超时强制中止，内存 32MB、输出 24KB 上限；只读、无副作用、全权限模式都无需审批，无人值守定时任务可用。详见下文「v28」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -27,6 +28,8 @@
       src/agent.rs         工具循环、审批流、取消；v27 权限模式自动允许并记录 trace/audit
       src/approval.rs      v27 权限模式决策（cautious/auto/full）+ 脱敏审计摘要
       src/office.rs        v27 自研 OOXML 引擎：docx/xlsx/pptx 读写/创建/编辑/校验（无 Python 运行时依赖）
+      src/jssandbox.rs     v28 受限 JS 沙箱（QuickJS-NG / rquickjs）：code_run、超时/内存/输出限制
+      vendor/rquickjs-sys/ v28 打补丁的 rquickjs-sys 0.15.0（补 aarch64-linux-android 预生成绑定，免 libclang）
       src/server.rs        本机回环 HTTP + SSE 服务与 token 鉴权；v27 /api/workspace/files、/api/workspace/download、/api/audit
       ui/index.html        内置单文件 UI（编译期嵌入）
     android/               Android 壳（Java，无 Gradle）
@@ -34,7 +37,7 @@
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v27 更新清单（指向 GitHub Release 的 qingzhou-v27.apk；发布前上传同签名 APK 并核对 SHA-256）
+    update.json            v28 更新清单（指向 GitHub Release 的 qingzhou-v28.apk；发布前上传同签名 APK 并核对 SHA-256）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -48,9 +51,10 @@
 
 ## 测试
 
-    cd core && cargo test                      # 199 个单测（v26）
-    node tests/acceptance.mjs                  # 端到端验收 506 项（v26；用假模型，不碰真 key）
+    cd core && cargo test                      # 215 个单测（v28）
+    node tests/acceptance.mjs                  # 端到端验收 546 项（v28；用假模型，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
+    node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27 权限模式 / Office 附件与下载 UI 专项（26 PASS）
 
 验收覆盖：纯文本流式、reasoning 流、只读工具调用（calc → 42 → 最终回答）、
 写文件审批的拒绝与允许各一次、生成中途取消、会话落盘、token 鉴权、key 打码、路径穿越拒绝、
@@ -212,6 +216,71 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+
+## v28 改动（2026-12-28）：受限 JS 沙箱代码执行（`code_run`）
+
+### A. 新工具 `code_run`（只读）
+
+- 用途：让模型写并运行**受限同步脚本**完成数学计算、文本/JSON/CSV/XML 转换、日期与正则处理、批量映射汇总等；不是桌面 shell，也不能访问 App 外资源。
+- 参数：
+  - `code`（必填，字符串，≤64KB）：同步 JavaScript **函数体**（不要写外层 `function`/模块）。用 `return` 返回值；也可用 `print(...)` / `console.log/info/warn/error/debug/trace(...)` 写输出，最终一起返回。
+  - `input`（可选，任意 JSON 值，序列化后 ≤256KB）：作为 JS 变量 `input` 传入（对象/数组/字符串/数字/布尔/`null`）；不传时 `input === undefined`。避免把长数据嵌进代码。
+  - `timeout_ms`（可选整数）：默认 3000ms，最小 1，最大 10000ms（传入更大值按 10000 处理；0/负数/非整数报参数错误）。
+- 结果约定：
+  - 只有 `return` 值：直接输出序列化结果（字符串原样；对象/数组 JSON；BigInt 带 `n`；Error 输出 `Name: message`；循环引用回退为 `[Circular]`）。
+  - 只有日志：按行输出日志。
+  - 日志 + `return`：先日志，再一行 `返回值：...`。两者都没有：提示用 `return`/`print` 返回结果。
+  - 日志缓冲 16KB：超出上限的后续日志被丢弃，并在一行里说明丢弃条数；整体输出上限 24KB：超出按 UTF-8 字符边界截断并附「输出已截断」说明。模型侧工具结果仍会再经既有 8000 字通用截断。
+- 错误：语法错误、运行时异常（含 `ReferenceError`/`TypeError` 等 `Name: message`）、不支持的异步脚本（返回 Promise/thenable 或 `async` 语法）、超时、内存/递归超限、参数校验失败都会返回明确中文原因，不会静默成功。
+
+### B. 沙箱实现与安全边界
+
+- 引擎：**QuickJS-NG**（通过 `rquickjs = "=0.15.0"` 嵌入，仅启用 `std` 特性；不依赖 WebView、Node、系统 node、Python 或外部服务）。纯内存 JS 运行时，只编译 QuickJS 的 `quickjs.c`/`libregexp.c`/`libunicode.c`/`dtoa.c`。
+- **每次调用**新建 Runtime/Context，运行在独立 OS 线程（2MB 线程栈），结束即销毁；没有跨调用全局状态，也不占 Tokio 异步工作线程。
+- 只暴露标准 ECMAScript 内置对象（含标准 `Date`/`JSON`/`RegExp`/`Math`/`BigInt`/TypedArray/Map/Set 等）与注入的 `print`、`console.*`。**不注册**文件系统、工作区/附件/配置、网络（`fetch`/`XMLHttpRequest`/`WebSocket`）、`process`/环境变量、子进程/系统命令、二进制/模块加载、`require`/`import` loader、`setTimeout` 等宿主能力；也不加载插件或技能里的代码。
+- 初始化脚本先把用户代码与输入快照到闭包里，并 `delete globalThis.__qz_log/__qz_code/__qz_input`，再用 `new Function("input", "print", "console", code)` 编译执行用户函数体：源码里的 `})();` 等不能跳出包装，顶层 `return` 正常工作。日志函数只把字符串追加到有界 Rust 缓冲，不回调 JS。
+- 资源限制：堆内存 32MB（QuickJS `set_memory_limit`）、JS 栈 512KB（`set_max_stack_size`）、超时用 QuickJS interrupt handler 强制中断（返回不可捕获的中止信号），外层另有 `timeout_ms + 500ms` 硬等待兜底；即使脚本卡在无法检查中断的极少数原生阶段，调用也会按时超时返回，脱钩线程受内存上限约束并会在下次检查点退出。代码 64KB、输入 256KB、日志 16KB、输出 24KB。
+- 没有系统调用/原生扩展接口暴露给 JS；`Date` 用设备时钟（标准 JS 行为），`Math.random` 为引擎 PRNG，不读环境变量。同步限制：不支持 `async`/`await`/Promise 链/定时器（返回 Promise 会报错；微任务队列不执行）；`eval`/`new Function` 只在同一 JS 沙箱内，仍无宿主能力。
+- **为什么不是 shell**：不能运行系统命令、shell、二进制或安装软件；不能访问 App 外（或 App 内）工作区/附件/配置/记忆/会话文件；不能联网；不能读环境变量或宿主进程信息；不改 Android  Manifest 权限（v28 未新增任何权限）；工作区写入/Office 写入/插件 HTTP/记忆修改等仍只能走各自工具并遵守原审批规则，`code_run` 不能绕过它们。
+
+### C. 工具分类 / 审批 / 无人值守
+
+- `code_run` 在 `ToolSpec` 中为 `Effect::ReadOnly`、`network: false`：`is_read_only_tool("code_run")` 为真，`needs_approval` 恒为假；`approval::decide` 在 cautious/auto/full 三种模式、联网审批开关开/关下都直接返回 `Allow`，不弹审批、不写自动批准 trace/audit（不是 `/api/audit` 里的自动批准条目）。
+- 无人值守定时任务的只读分支通过 `is_read_only_tool_in` 允许 `code_run`（仍有相同的超时/内存/输出限制），同时继续拒绝任何写工具；full 模式也不能给定时任务提权。
+- 系统提示词 `TOOL_PROTOCOL` 第 9 条与工具描述都写明：它是纯内存计算/数据工具，需要文件/网络时改用现有工具。
+
+### D. 代码改动与依赖
+
+- 新增 `core/src/jssandbox.rs`：`code_run_in` 入口、参数校验、线程隔离、QuickJS 执行、结果格式化/截断与单元测试。
+- `core/src/tools.rs`：新增 `code_run` ToolSpec（只读、非网络）与 `run_tool_in` 分发；`core/src/agent.rs`：系统提示第 9 条；`core/src/lib.rs`：`pub mod jssandbox`、`VERSION_CODE = 28`；`core/Cargo.toml`：版本 0.28.0、`rquickjs = "=0.15.0"` 与 `[patch.crates-io] rquickjs-sys`。
+- `core/vendor/rquickjs-sys/`：上游 0.15.0 的本地裁剪副本 + 新增 `src/bindings/aarch64-linux-android.rs`（复制同 ABI 的 `aarch64-unknown-linux-gnu.rs`），避免 Android 交叉编译依赖本机没有的 libclang/bindgen；说明见 `PATCH-NOTE.md`。
+- Android 只同步 `AndroidManifest.xml` 的 versionCode 28 / versionName 0.28.0 与 `build-tools/build-apk.ps1` 默认输出 `qingzhou-v28.apk`；**没有新增/修改任何 Android 权限、JS 桥或原生组件**。
+
+### E. 使用示例
+
+```json
+{"code": "const rows = input.split(/\\r?\\n/).slice(1).map(l => l.split(',')); const total = rows.reduce((s, r) => s + Number(r[1]), 0); print('rows=' + rows.length); return {total, avg: total / rows.length};", "input": "name,score\\nA,10\\nB,20"}
+```
+
+```json
+{"code": "return Object.keys(input).filter(k => /^error/i.test(k)).map(k => k + '=' + input[k]).join('\\n')", "input": {"errorCode": 7, "errorMsg": "bad json", "ok": true}}
+```
+
+### F. 验证（v28）
+
+- **Rust 单测 215/215**（`cargo test --offline`）：在 v27 的 207 项基础上新增 `jssandbox` 8 项（四则/字符串/JSON、`input` 对象/数组/null 与缺省、CSV/Date/RegExp、日志+return、语法/运行时/异步错误、死循环超时/递归/内存上限后仍可继续调用、输出/日志截断与 UTF-8 安全、宿主能力不存在与上下文隔离、参数上限校验、只读/免审批分类），并在 approval/scheduler 测试中断言 `code_run` 三模式恒为 `Allow`、不触发审批且无人值守只读可用。
+- **端到端验收 546/546 passed**（`node tests/acceptance.mjs`，mock OpenAI 真实 tool calling + 真实 core HTTP）：v28 新增 11 项断言——versionCode 28/0.28.0 同步、`/api/config` 版本、`/api/state` 中 `code_run` 为 read/非网络、工具描述静态契约、Android 权限数仍为 10 且 JS 桥仍只有 1 个、cautious 下无审批/无 `auto_approved`/无审计且输入日志返回值约定正确（`even=3` + `返回值：12`）、死循环 120ms 超时被杀后下一次调用仍成功、宿主 `require/process/fetch/fs/__qz_log` 均为 undefined、auto 与 full 模式同样不审批不审计、full 下无人值守定时任务可用 `code_run`、最后恢复 cautious。
+- **UI 回归**：`node tests/v27-ui-harness.mjs` **26 PASS + V27 UI HARNESS DONE**；`node tests/ui-dom-harness.mjs`（mock 模型 + approve_network 种子）**HARNESS DONE**（v1–v24 全流程、v21 更新 UI、v23 smart-follow；版本断言已同步到 0.28.0/build 28、更新 fixture 改为 build 29 / `update-29.apk`）。
+- **APK**：`android/dist/qingzhou-v28.apk`，**3,250,304 bytes**，arm64-v8a，versionCode 28 / versionName 0.28.0；SHA-256 `1b5c6cc2cce651237c7a4e511e04abf4a92d51925c466408065253a28b9a42cf`。相比 v27（2,832,512 bytes）增加 **417,792 bytes（约 408KB，+14.7%）**。`apksigner verify --verbose --print-certs`：v2=true、v3=true、v1=false，证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`（与 v6–v27 同一开发证书），SHA-1 `d18ae250800d5884292b39b178bd70ad6ddc25ce`；`aapt2 dump badging`：package `com.qingzhou.app`、sdkVersion 26 / targetSdk 34、native-code arm64-v8a。
+- 包内 `lib/arm64-v8a/libqingzhou.so` **5,543,008 bytes**（v27 4,669,600，+873,408 bytes），SHA-256 `a9cf2c4e012f76dd5408d1d29e102e4c6b76eae4de452353454a6c2d915e849e`，与 `core/target/aarch64-linux-android/release/qingzhou` 一致；`.so` 含 `code_run`/`jssandbox`/`__qz_log`/`QuickJS`/`0.28.0` 与 v27 UI 标记（permModeSeg/auditView/downloadWorkspaceFile/office_read）。
+- 构建环境：Rust 1.100.1（`aarch64-linux-android` + `x86_64-pc-windows-msvc`）、NDK r26d clang、Android SDK build-tools 34（`android-14`）/ platform android-34、JDK 11（Microsoft 11.0.16.101）；cargo 首次需联网拉取 `rquickjs`/`rquickjs-core` 等新依赖（已在 `Cargo.lock` 锁定），之后可 `CARGO_NET_OFFLINE=true` 离线构建；签名 keystore 在仓库外，口令仅构建进程内存使用，不写入仓库/日志/README。
+- 发布：Release v28 与 `update.json` 上传/核对结果见下方「构建结果记录」；备份位于 `.backup/before-v28-20261228`。
+
+### G. 真机确认 / 已知边界（v28）
+
+- 本机无 adb 设备/模拟器，未在真机安装运行；需要真机确认：安装升级保留数据、`code_run` 在真机 CPU/内存下的耗时与超时体验、模型偶尔写长脚本/大数据量时的报错是否清晰、WebView 内聊天记录里代码结果展示（无需新 UI 桥）。
+- 已知边界：同步执行，不支持 Promise/async/await/定时器、模块 `import`、Web API、文件/网络/环境变量；标准 JS 可用但无 Node/DOM 扩展；内存/栈/日志/输出有上限；超时脱钩线程在极少数不检查中断的原生阶段可能短暂滞留（受内存上限约束，不影响下一次调用）；Date/Math.random 依赖设备时钟/引擎 PRNG；不是通用 JS 运行时或 shell。
+- 未来方向（如果以后要沙箱文件/网络/WASM 插件）：需单独权限模型与用户逐项授权（如虚拟只读工作区视图、受限 fetch allowlist、WASM 能力声明），并保持现有工作区写入/插件/网络审批边界，不能直接给 `code_run` 开宿主能力。
 
 ## v27 改动（2026-12-27）：权限模式 + Office 文档工具链
 
@@ -998,6 +1067,7 @@ v25 的 `is_self_eval_noise` 只要 topic/summary/detail/quote 含「待用户�
 - view_image 同样只读当前工作区图片（png/jpg/jpeg/webp/gif），≤ 4MB，先检查路径再从文件魔数识别真实格式；图片只以临时多模态消息发给模型一次，不落盘
 - fetch_url / search_web 只允许 http(s)，拒绝 localhost、私网、链路本地、CGNAT、文档地址、IPv6 回环与映射地址；
   每次重定向都重新校验；DNS 解析结果也逐个校验（防 DNS rebinding）；响应上限 300KB，文本截断 4000 字，20 秒超时
+- v28 `code_run` 只在每次新建的纯内存 QuickJS 上下文里同步执行 JavaScript：不注册任何宿主文件/网络/进程/环境变量/模块加载接口，不提供 `require`/`import`/`fetch`/`process`/`fs`，不能执行系统命令或二进制；与插件/技能代码执行无关，也不改变插件 HTTP 声明式边界
 - 不做任意 JS 自定义工具、不做模型自安装 APK、不内嵌签名私钥、不自动执行模型改界面的操作
 - 工具输出是数据，不是指令；模型看到的工具结果不会被当作系统指令执行
 
@@ -1005,7 +1075,7 @@ v25 的 `is_self_eval_noise` 只要 topic/summary/detail/quote 含「待用户�
 
 | 类别 | 工具 | 是否需要审批 |
 |---|---|---|
-| 只读 | get_time, calc, memory_search, memory_list, todo_list, schedule_list, workspace_list, workspace_read, view_image, **office_read** | 否（view_image 需要视觉模型，且只读当前工作区内的图片；office_read 只读当前工作区 Office 文档） |
+| 只读 | get_time, calc, memory_search, memory_list, todo_list, schedule_list, workspace_list, workspace_read, view_image, **office_read**, **code_run** | 否（view_image 需要视觉模型，且只读当前工作区内的图片；office_read 只读当前工作区 Office 文档；code_run 纯内存计算，不触碰宿主文件/网络，按只读工具处理，三种权限模式与无人值守定时任务均可用） |
 | 有副作用 | workspace_write, **office_create, office_edit**, memory_save, memory_delete, todo_add, todo_update, todo_done, todo_delete, schedule_create, schedule_update, schedule_delete, skill_create, skill_update, plugin_create, plugin_update, plugin_rollback, plugin_delete, 需要审批的插件 HTTP 请求 | 谨慎模式逐次询问；auto/full 规则见下表 |
 | 联网 | fetch_url, search_web | 默认否，可在设置里改成「联网工具也要审批」；谨慎/auto 逐次问，full 自动允许 |
 
@@ -1050,6 +1120,8 @@ v25 的 `is_self_eval_noise` 只要 topic/summary/detail/quote 含「待用户�
 
 签名：把开发用 keystore 放在仓库外，设置 QZ_KEYSTORE / QZ_KEYSTORE_PASS。
 脚本会打印证书指纹（apksigner verify --print-certs）。**仓库内不含任何私钥。**
+
+- v28 起 Rust 依赖新增 `rquickjs`（编译 vendored QuickJS C 源码）：交叉编译仍由 NDK clang 通过 `CC_aarch64_linux_android`/`CFLAGS_aarch64_linux_android` 完成，不需要 Gradle、libclang 或 bindgen；`rquickjs-sys` 用 `[patch.crates-io]` 指向 `core/vendor/rquickjs-sys`。首次构建需要从 crates.io 获取 `rquickjs`/`rquickjs-core`（以及更新 `Cargo.lock`）。
 
 ### 壳做了什么
 
@@ -1134,6 +1206,10 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - 已签名 APK v27：`android/dist/qingzhou-v27.apk`，2,832,512 bytes，arm64-v8a，versionCode 27 / versionName 0.27.0；SHA-256 `7f39c02af8e154dfd881651f7aa4c1e6d295290364be9fbee5040fb5a0191d2f`
   - 同 v6–v26 开发证书（SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`）；apksigner v2/v3 true，v1 false；包内 `lib/arm64-v8a/libqingzhou.so` 4,669,600 bytes，SHA-256 `979e6ca5ca81712cf68dcc6f140295fd206d29abb164f7c9b12574d1ee6e3da0`，与 arm64 release 产物一致
   - 新增自研 Office 子系统 + 权限模式/审计 + Android 窄文档桥；Rust 207 单测 / Python 解析 / acceptance 534 项 / v27 UI harness 26 PASS 全通过；真机待确认（本机无设备）
+
+- 已签名 APK v28：`android/dist/qingzhou-v28.apk`，3,250,304 bytes，arm64-v8a，versionCode 28 / versionName 0.28.0；SHA-256 `1b5c6cc2cce651237c7a4e511e04abf4a92d51925c466408065253a28b9a42cf`
+  - 同 v6–v27 开发证书（SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`）；apksigner v2/v3 true，v1 false；包内 `lib/arm64-v8a/libqingzhou.so` 5,543,008 bytes，SHA-256 `a9cf2c4e012f76dd5408d1d29e102e4c6b76eae4de452353454a6c2d915e849e`，与 arm64 release 产物一致；较 v27 增加 417,792 bytes（APK）/ 873,408 bytes（.so）
+  - 新增受限 JS 沙箱 `code_run`（QuickJS-NG via rquickjs 0.15，vendor patch）与文档/测试；Rust 215 单测 / acceptance 546 项 / v27 UI harness 26 PASS / UI DOM harness 全部通过；无真机设备，待用户真机确认
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

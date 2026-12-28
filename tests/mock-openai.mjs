@@ -634,6 +634,30 @@ const server = http.createServer((req, res) => {
       else { textChunk(res, "v27plugincreate 完成"); }
       res.write("data: [DONE]\n\n"); res.end(); return;
     }
+    // v28: sandboxed code_run scenarios.
+    if (userText.includes("v28coderun")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) {
+        toolChunk(res, "call_v28_code_run", "code_run", JSON.stringify({
+          code: "const xs = input.filter(x => x % 2 === 0); print('even=' + xs.length); return xs.reduce((a, b) => a + b, 0);",
+          input: [1, 2, 3, 4, 5, 6],
+          timeout_ms: 2000,
+        }));
+      } else { textChunk(res, "v28coderun 完成"); }
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v28timeout")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) { toolChunk(res, "call_v28_timeout", "code_run", JSON.stringify({ code: "while (true) {}", timeout_ms: 120 })); }
+      else { textChunk(res, "v28timeout 完成"); }
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v28hostprobe")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) { toolChunk(res, "call_v28_hostprobe", "code_run", JSON.stringify({ code: "return [typeof require, typeof process, typeof fetch, typeof fs, typeof globalThis.__qz_log].join(',')" })); }
+      else { textChunk(res, "v28hostprobe 完成"); }
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
     if (userText.includes("followflow")) {
       if (!sawToolResult) {
         textChunk(res, "滚动测试开始。");

@@ -1,6 +1,6 @@
 [package]
 name = "qingzhou-core"
-version = "0.27.0"
+version = "0.28.0"
 edition = "2021"
 description = "Qingzhou: a light Android/desktop agent core (Rust) with local HTTP+SSE UI"
 
@@ -25,7 +25,14 @@ encoding_rs = "0.8"
 rand = "0.8"
 ring = "0.17"
 base64 = "0.22"
+# v28: embedded pure-JS sandbox (QuickJS-NG via rquickjs; no host fs/net/process APIs).
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }
 
+# Patched local copy of rquickjs-sys 0.15.0: adds pregenerated aarch64-linux-android
+# bindings (same LP64 ABI as the bundled aarch64-unknown-linux-gnu bindings) so
+# Android cross-builds do not need host libclang/bindgen. See vendor/rquickjs-sys/PATCH-NOTE.md.
+[patch.crates-io]
+rquickjs-sys = { path = "vendor/rquickjs-sys" }
 
 [dev-dependencies]
 tempfile = "3"

@@ -136,7 +136,7 @@ mod tests {
     fn modes_decide_builtin_tools_as_specified() {
         let (_d, s) = store();
         // reads never ask, regardless of mode or approve_network
-        for mode in ["cautious", "auto", "full"] { assert_eq!(decide(&s, mode, "workspace_read", false), Decision::Allow); assert_eq!(decide(&s, mode, "office_read", false), Decision::Allow); assert_eq!(decide(&s, mode, "office_read", true), Decision::Allow); }
+        for mode in ["cautious", "auto", "full"] { assert_eq!(decide(&s, mode, "workspace_read", false), Decision::Allow); assert_eq!(decide(&s, mode, "office_read", false), Decision::Allow); assert_eq!(decide(&s, mode, "office_read", true), Decision::Allow); for ap in [false, true] { assert_eq!(decide(&s, mode, "code_run", ap), Decision::Allow, "v28 code_run must never need approval"); } assert!(crate::tools::is_read_only_tool("code_run")); }
         // cautious asks for every mutating/network-approval tool
         for name in ["workspace_write", "office_create", "office_edit", "memory_save", "memory_delete", "plugin_create", "plugin_delete", "schedule_create"] { assert_eq!(decide(&s, "cautious", name, false), Decision::Ask, "{}", name); }
         assert_eq!(decide(&s, "cautious", "fetch_url", true), Decision::Ask);
