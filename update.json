@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 32,
-  "versionName": "0.32.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v32/qingzhou-v32.apk",
+  "versionCode": 33,
+  "versionName": "0.33.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v33/qingzhou-v33.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v32/qingzhou-v32.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v32/qingzhou-v32.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v33/qingzhou-v33.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v33/qingzhou-v33.apk"
   ],
-  "sha256": "862b3d95a540aeb9e3bede8def78b16165693d7e640bdb3574adf00909c3e890",
-  "size": 3496150,
-  "notes": "轻舟 v32 已签名更新\n- 扩展系统新增 JS 代码插件（QuickJS 沙箱）：ZIP + qingzhou-code-plugin manifest（id/name/version/tools/effect/permissions/entry），每工具调用全新 Runtime/Context 无跨调用状态；堆 32MB、超时默认 3s/最大 10s、入口/输入/输出/日志上限、死循环与取消中断；宿主仅在 Rust 回调层按 manifest 与工具 effect 开放 host.fetch（仅 https、域名 allowlist、逐跳校验、SSRF/DNS pin、200KB/16 次）与 host.workspace.readFile/writeFile（当前工作区、严格路径、200KB/文件、单次 1MB、UTF-8），无 shell/进程/env/模块/require/import/宿主 UI。\n- 工具命名 code__<plugin>__<tool>；最多 16 插件/每插件 20 工具/全局 100；effect=read 纯只读免审批、定时任务允许；write/network 谨慎/工作区自动逐次确认、full 自动允许并写审计、无人值守全拒；参数/结果不写审计，trace/审批脱敏；code__/mcp__ 敏感参数落盘、旧会话迁移、API 与历史展示均隐藏。\n- 设置→扩展「代码插件」：本地 ZIP 先预览权限清单并确认安装（始终标本地/未验证）；注册表 code_plugin 官方条目必须 SHA-256+Ed25519 钉住公钥验证，第三方标未验证并额外确认；注册表 permissions 缺省/不完整且 manifest 有权限则拒绝安装。安装/启用需 confirm_permissions；升级权限集合/来源变化强制停用待确认；删除清理代码/历史/工具；备份不含插件包，导入后全部代码插件禁用。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 32 / versionName 0.32.0；不新增权限。\n- 验证：Rust 247 单测 / acceptance 665 项 / UI DOM harness / v27 UI 47 / v31 MCP UI 47 / v32 代码插件 UI 27 / Edge 390×844 6 项通过；真实远端/真机未实测。",
+  "sha256": "84c2f88ade06915d8c7cb0df00f853d300d3452d7afbdce9e270ba517e458768",
+  "size": 3537110,
+  "notes": "轻舟 v33 已签名更新\n- 内嵌浏览器自动化（类 ego-lite 的 App 内浏览面板）：输入选项气泡「浏览面板」打开独立 BrowserActivity + Android WebView；用户可手动接管（点/滚/登录），可清除 Cookie/存储/缓存/历史。模型工具 10 个：browser_open(url)、browser_snapshot()、browser_click(ref)、browser_type(ref,text,{submit?})、browser_scroll(dir,amount?)、browser_back()、browser_forward()、browser_screenshot(path?)、browser_close()、browser_status()。\n- 快照：URL/标题/可见文本≤12000 字（截断说明）+≤120 个可交互元素（role/tag/type/text/placeholder/ref/editable/value）；每次快照重新编号 ref（rN-nonce），陈旧 ref 报错；密码/OTP/含敏感关键词输入框 value 只回 [已隐藏]、text 只回 [敏感字段] 或静态标签，页面文本摘要跳过敏感子树（Rust 侧再兜底），输入明文不进结果/审批/审计/会话历史；截图存工作区 screenshots/browser-*.png（≤4MB、宽≤1280，可 view_image）。\n- 安全：WebView 无 JS 接口（addJavascriptInterface 不调用）、file/content/universal access 关闭、混合内容禁止、弹窗/下载/权限/文件选择拒绝、调试关闭；独立浏览 WebView 不暴露 App 会话/API Key；Cookie/WebStorage 为进程级（无法按 WebView 完全隔离，可清除），所有页面内容按不可信外部数据提示防注入。\n- 审批：browser_open/snapshot/scroll/back/forward/screenshot 按现有 approve_network 规则；browser_click/browser_type 谨慎/工作区自动每次确认（展示页面/元素/输入字数，不显示输入明文），full 自动允许并写审计；browser_close/status 免审批；无人值守定时任务 agent/tools 两层拒绝全部 browser_*；审计只写哈希与通用摘要，不写页面/输入/截图。\n- SSRF/前台：browser_open 仅公网 https（Android NSC 禁公开明文 http；Rust 与 Java 双层拒绝 file/content/http/回环/私网/链路本地/多播/文档段/本地域名/userinfo），每次顶层导航与最终 URL 复验；仅 App 前台且浏览面板可见时工作，后台/不可用明确报错；桥为 127.0.0.1 随机端口+进程随机 token，网页无法拿到 token/桥。已知限制：子资源/XHR/WebSocket 不做逐主机过滤、顶层导航不做 DNS 解析/rebinding 完全防护；页面 JS 与快照脚本同主 world（页面可伪造快照内容，动作以审批为准）；DNS/rebinding 依赖证书/NSC 与私网拦截缓解；真机 WebView 加载/登录/软键盘/截图/前后台切换/覆盖安装保留数据待真机确认。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 33 / versionName 0.33.0；不新增权限。\n- 验证：Rust 251 单测 / acceptance 686 项 / UI DOM harness / v27 UI 47 / v31 MCP UI 47 / v32 代码插件 UI 27 / v33 浏览器 UI 24 / Edge DOM 20 / Edge 390×844 6 项通过；真实 Android WebView 未真机实测。",
   "published_at": "2026-12-31",
   "min_version": "0.20.0"
 }

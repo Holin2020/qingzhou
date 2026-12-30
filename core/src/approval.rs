@@ -152,6 +152,9 @@ fn args_summary_for_tool(tool: &str, args_raw: &str) -> String {
     if tool.starts_with("code__") {
         return "{\"note\":\"代码插件参数不写入审计（SHA-256 见 args_sha256）\"}".to_string();
     }
+    if tool.starts_with("browser_") {
+        return "{\"note\":\"浏览器工具参数不写入审计（页面内容/输入文字/截图不写入；SHA-256 见 args_sha256）\"}".to_string();
+    }
     if tool == "phone_input" {
         let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
         if let Some(o) = v.as_object() {
@@ -196,6 +199,9 @@ fn result_brief_for_tool(tool: &str, out: &str) -> String {
     if tool.starts_with("code__") {
         return "代码插件工具已调用（参数、结果、工作区内容与网络响应不写入审计）".to_string();
     }
+    if tool.starts_with("browser_") {
+        return "浏览器工具已调用（页面内容、输入文字与截图不写入审计）".to_string();
+    }
     if tool == "code_run" {
         return "code_run 已执行（脚本输出、文件内容与网络响应不写入审计）".to_string();
     }
@@ -207,6 +213,42 @@ fn result_brief_for_tool(tool: &str, out: &str) -> String {
 
 /// v30: redact phone_input text before showing tool args in UI trace/approval cards.
 pub fn redact_args_for_display(name: &str, args_raw: &str) -> String {
+    if name == "browser_type" {
+        // v33: typed text is never shown/stored; keep ref/submit and only the character count.
+        let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
+        let Some(o) = v.as_object() else { return "{\"text\":\"[已隐藏]\"}".to_string(); };
+        let mut m = serde_json::Map::new();
+        for (k, val) in o {
+            if k == "text" {
+                let already = val.as_str().map(|s| s.starts_with("[已隐藏")).unwrap_or(false);
+                if already { m.insert(k.clone(), val.clone()); }
+                else {
+                    let n = val.as_str().map(|s| s.chars().count()).unwrap_or(0);
+                    m.insert(k.clone(), json!(format!("[已隐藏；{} 字]", n)));
+                }
+            } else { m.insert(k.clone(), val.clone()); }
+        }
+        return serde_json::to_string(&Value::Object(m)).unwrap_or_else(|_| "{\"text\":\"[已隐藏]\"}".to_string());
+    }
+    if name.starts_with("browser_") {
+        let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
+        return match v {
+            Value::Object(_) => {
+                let mut red = summarize_value(&v, 0);
+                if let Value::Object(m) = &mut red {
+                    if let Some(Value::String(u)) = m.get_mut("url") {
+                        let base = u.split('#').next().unwrap_or(u.as_str()).to_string();
+                        *u = match base.split_once('?') {
+                            Some((b, _)) => format!("{}?[查询参数已隐藏]", b),
+                            None => base,
+                        };
+                    }
+                }
+                serde_json::to_string(&red).unwrap_or_else(|_| "{\"error\":\"[参数已隐藏]\"}".to_string())
+            }
+            _ => "{\"error\":\"[参数不是合法 JSON 对象，已隐藏]\"}".to_string(),
+        };
+    }
     if name.starts_with("mcp__") || name.starts_with("code__") {
         // v31/v32: MCP / code-plugin tool args can contain sensitive values; return a bounded,
         // key-redacted JSON string (always parseable JSON, safe to persist/display).
@@ -271,11 +313,11 @@ pub fn record_auto(store: &Store, mode: &str, tool: &str, args_raw: &str, decisi
 pub fn mode_policy_public() -> Value {
     json!({
         "modes": [
-            {"id": "cautious", "label": "谨慎（默认）", "summary": "所有需审批的工具逐次弹窗确认；只读工具保持原样。code_run 默认只读/纯计算免审批，只有显式 allow_write/allow_network 才按写/联网规则处理。远程 MCP 工具（mcp__*）属于外部动作，每次调用都逐次确认。"},
-            {"id": "auto", "label": "工作区自动（省心）", "summary": "自动批准 App 内常规创作/整理操作；插件写操作、插件 HTTP 写请求、删除记忆仍逐次确认。code_run 的 allow_write 同 workspace_write 自动允许并审计；allow_network 在 approve_network 开启时仍逐次确认。远程 MCP 工具（mcp__*）仍每次逐次确认。" , "auto_allow": AUTO_ALLOW_TOOLS},
+            {"id": "cautious", "label": "谨慎（默认）", "summary": "所有需审批的工具逐次弹窗确认；只读工具保持原样。code_run 默认只读/纯计算免审批，只有显式 allow_write/allow_network 才按写/联网规则处理。远程 MCP 工具（mcp__*）属于外部动作，每次调用都逐次确认。内嵌浏览器 browser_click/browser_type 每次逐次确认；browser_open/snapshot/scroll/back/forward/screenshot 在 approve_network 开启时逐次确认。"},
+            {"id": "auto", "label": "工作区自动（省心）", "summary": "自动批准 App 内常规创作/整理操作；插件写操作、插件 HTTP 写请求、删除记忆仍逐次确认。code_run 的 allow_write 同 workspace_write 自动允许并审计；allow_network 在 approve_network 开启时仍逐次确认。远程 MCP 工具（mcp__*）仍每次逐次确认。内嵌浏览器 browser_click/browser_type 仍逐次确认；browser_open/snapshot/scroll/back/forward/screenshot 在 approve_network 开启时仍逐次确认。" , "auto_allow": AUTO_ALLOW_TOOLS},
             {"id": "full", "label": "完全权限 · App 内", "summary": "模型可调用的全部 App 内工具（含插件创建/更新/回滚/删除/HTTP 写请求与已启用并刷新的远程 MCP 工具）自动允许并写审计；手机操控不受完全权限自动覆盖，仍由独立总开关控制且动作默认逐次确认，只有另开「允许自动操作屏幕（高风险）」才自动允许并审计；仍不授予 Android/system/root 权限，不能自动安装 APK、改系统设置、清 Key、备份覆盖导入。开启需红色二次确认。", "auto_allow": ["* 模型可调用的全部内置/动态工具（手机操控动作除外，需独立高风险子开关）"]}
         ],
-        "auto_always_ask": ["memory_delete", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete", "需要审批的插件 HTTP 请求", "approve_network 开启时的 fetch_url/search_web/code_run allow_network（auto 模式不自动放宽网络读）", "phone_tap/phone_long_press/phone_swipe/phone_input/phone_key/phone_wait/phone_open_app（谨慎/工作区自动逐次确认；完全权限也需另开高风险子开关）", "mcp__<server>__<tool> 远程 MCP 工具（谨慎/工作区自动逐次确认；完全权限自动允许并审计；无人值守定时任务全部禁止）"],
+        "auto_always_ask": ["memory_delete", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete", "browser_click/browser_type（谨慎/工作区自动模式始终逐次确认；完全权限自动允许并写审计）", "需要审批的插件 HTTP 请求", "approve_network 开启时的 fetch_url/search_web/code_run allow_network/browser_open/snapshot/scroll/back/forward/screenshot（auto 模式不自动放宽网络读）", "phone_tap/phone_long_press/phone_swipe/phone_input/phone_key/phone_wait/phone_open_app（谨慎/工作区自动逐次确认；完全权限也需另开高风险子开关）", "mcp__<server>__<tool> 远程 MCP 工具（谨慎/工作区自动逐次确认；完全权限自动允许并审计；无人值守定时任务全部禁止）"],
         "auto_full_never_bypass": ["Android 系统权限/系统设置", "安装 APK/应用更新（属于 UI/系统动作）", "清除 API Key", "备份覆盖导入/回滚点", "无人值守定时任务仍只读，权限模式不能给它开写权限"],
         "audit_log": "audit.jsonl"
     })

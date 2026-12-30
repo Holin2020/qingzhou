@@ -12,9 +12,9 @@ param(
     [string]$Abi = "arm64-v8a",
     [string]$MinSdk = "26",
     [string]$TargetSdk = "34",
-    [string]$VersionCode = "30",
-    [string]$VersionName = "0.32.0",
-    [string]$ApkName = "qingzhou-v32.apk"
+    [string]$VersionCode = "33",
+    [string]$VersionName = "0.33.0",
+    [string]$ApkName = "qingzhou-v33.apk"
 )
 
 $ErrorActionPreference = "Stop"
@@ -96,8 +96,12 @@ Set-Content -Path $SrcList -Value $Src -Encoding ascii
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
 Write-Host "== 4/6 d8 =="
-$ClassList = @(Get-ChildItem $Classes -Recurse -Filter *.class | ForEach-Object { $_.FullName })
-& (Join-Path $BT "d8.bat") --min-api $MinSdk --output $Dex $ClassList
+# Pass a jar instead of individual .class paths: Windows cmd.exe truncates
+# command lines over ~8K chars, and v33 has 73 classes with long paths.
+$ClassesJar = Join-Path $Out "classes.jar"
+& (Join-Path $env:JAVA_HOME "bin\jar.exe") cf $ClassesJar -C $Classes .
+if ($LASTEXITCODE -ne 0) { throw "jar failed" }
+& (Join-Path $BT "d8.bat") --min-api $MinSdk --output $Dex $ClassesJar
 if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 
 Write-Host "== 5/6 aapt2 link =="

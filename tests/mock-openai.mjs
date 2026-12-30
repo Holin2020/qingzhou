@@ -838,6 +838,115 @@ const server = http.createServer((req, res) => {
         res.write("data: [DONE]\n\n"); res.end(); return;
       }
     }
+    // v33: in-app browser tool scenarios.
+    if (userText.includes("v33browseropen")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_open", "browser_open", JSON.stringify({ url: "https://example.com/page" }));
+      else textChunk(res, "v33browseropen 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserredirect")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_open_redirect", "browser_open", JSON.stringify({ url: "https://example.com/redirect" }));
+      else textChunk(res, "v33browserredirect 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browsersnapshot")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_snap", "browser_snapshot", "{}");
+      else textChunk(res, "v33browsersnapshot 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserclick")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_snap_click", "browser_snapshot", "{}");
+      else if (done === 1) {
+        const rm = String(toolResults || "").match(/ref=(r\d+-[a-z0-9]+)/);
+        toolChunk(res, "call_v33_click", "browser_click", JSON.stringify({ ref: rm ? rm[1] : "r1-missing" }));
+      } else textChunk(res, "v33browserclick 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browsertype")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_snap_type", "browser_snapshot", "{}");
+      else if (done === 1) {
+        const refs = [...String(toolResults || "").matchAll(/ref=(r\d+-[a-z0-9]+)/g)].map((m) => m[1]);
+        toolChunk(res, "call_v33_type", "browser_type", JSON.stringify({ ref: refs[1] || "r2-missing", text: "V33-TYPED-SECRET-999", submit: true }));
+      } else textChunk(res, "v33browsertype 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserstale")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_open_stale", "browser_open", JSON.stringify({ url: "https://example.com/page" }));
+      else if (done === 1) toolChunk(res, "call_v33_snap_stale", "browser_snapshot", "{}");
+      else if (done === 2 || done === 3) {
+        const rm = String(toolResults || "").match(/ref=(r\d+-[a-z0-9]+)/);
+        toolChunk(res, "call_v33_click_stale_" + done, "browser_click", JSON.stringify({ ref: rm ? rm[1] : "r1-missing" }));
+      } else textChunk(res, "v33browserstale 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserscroll")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_scroll", "browser_scroll", JSON.stringify({ dir: "down", amount: 600 }));
+      else textChunk(res, "v33browserscroll 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserflow")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_flow_open", "browser_open", JSON.stringify({ url: "https://example.com/page" }));
+      else if (done === 1) toolChunk(res, "call_v33_flow_snap", "browser_snapshot", "{}");
+      else if (done === 2) toolChunk(res, "call_v33_flow_scroll", "browser_scroll", JSON.stringify({ dir: "down", amount: 600 }));
+      else if (done === 3) {
+        const rm = String(toolResults || "").match(/ref=(r\d+-[a-z0-9]+)/);
+        toolChunk(res, "call_v33_flow_click", "browser_click", JSON.stringify({ ref: rm ? rm[1] : "r1-missing" }));
+      }
+      else if (done === 4) toolChunk(res, "call_v33_flow_back", "browser_back", "{}");
+      else if (done === 5) toolChunk(res, "call_v33_flow_forward", "browser_forward", "{}");
+      else if (done === 6) toolChunk(res, "call_v33_flow_close", "browser_close", "{}");
+      else if (done === 7) toolChunk(res, "call_v33_flow_status", "browser_status", "{}");
+      else textChunk(res, "v33browserflow 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserscreenshot")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_shot_open", "browser_open", JSON.stringify({ url: "https://example.com/page" }));
+      else if (done === 1) toolChunk(res, "call_v33_shot", "browser_screenshot", "{}");
+      else if (done === 2) {
+        const pm = String(toolResults || "").match(/已保存浏览器截图到工作区：([^（\s]+)/);
+        toolChunk(res, "call_v33_view_shot", "view_image", JSON.stringify({ path: pm ? pm[1] : "screenshots/browser-missing.png" }));
+      } else textChunk(res, "v33browserscreenshot 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserssrf")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_ssrf", "browser_open", JSON.stringify({ url: "http://127.0.0.1/secret" }));
+      else textChunk(res, "v33browserssrf 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserplainhttp")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_plain_http", "browser_open", JSON.stringify({ url: "http://example.com/page" }));
+      else textChunk(res, "v33browserplainhttp 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserfile")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_file", "browser_open", JSON.stringify({ url: "file:///etc/passwd" }));
+      else textChunk(res, "v33browserfile 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserbackground")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_bg", "browser_open", JSON.stringify({ url: "https://example.com/foreground-error" }));
+      else textChunk(res, "v33browserbackground 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v33browserunattended")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v33_unattended", "browser_snapshot", "{}");
+      else textChunk(res, "v33browserunattended 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
     if (userText.includes("followflow")) {
       if (!sawToolResult) {
         textChunk(res, "滚动测试开始。");

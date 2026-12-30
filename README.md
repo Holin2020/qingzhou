@@ -18,6 +18,7 @@
 - v30 起 **code_run 增强**：在保留 v28 受限 QuickJS 沙箱（默认无宿主能力）全部安全边界的前提下新增显式 opt-in 的 qz.fs（当前工作区严格路径 UTF-8 文本读写，200KB/文件、1MB/次；写需 allow_write 并遵守 workspace_write 审批/auto 审计；拒绝符号链接/联接点）与 qz.fetch（http/https + 复用 SSRF 校验、200KB 响应上限、仅文本；需 allow_network 并遵守 approve_network 审批）；默认 5000ms/最大 30000ms、堆 64MB、输出 48KB；无人值守禁止写与联网。同版并入 **Android 手机操控**（独立默认关闭总开关+二次确认、无障碍快照/点击/滑动/输入/按键/打开应用、按需 MediaProjection/无障碍截图、常驻通知与聊天顶部「轻舟正在操控手机」+停止、谨慎/auto/full 默认逐次确认、full 另需默认关闭高风险子开关才自动允许并审计、无人值守全禁、输入文字脱敏、高风险系统弹窗拒绝、Shizuku 暂未接入）。详见下文「v30」（含复核修复：服务端离开 full 清零高风险、phone_input 不明文落盘、备份导入强制关手机开关、MediaProjection 每次截图重新授权与 FGS 时序、SSRF 固定已校验地址与保留段封禁、摘要/输出硬上限）。
 - v31 起新增 **远程 HTTP MCP 客户端**（Streamable HTTP / JSON-RPC 2.0，协议版本 2025-06-18）：设置 → 扩展 →「MCP 服务器」可添加/编辑/启停/测试连接/刷新工具/删除；默认仅 https，局域网/本机 http 需逐服务器显式开启「允许不安全 HTTP」并确认明文风险；令牌/自定义请求头只存本机 App 配置，API/UI 打码不回显、不进日志/审计/工具结果/备份。用户启用并刷新后以 `mcp__<server>__<tool>` 暴露给模型（名称清理为 [a-zA-Z0-9_-]，冲突/超长加稳定 8 位 hash 后缀，最长 64；最多 20 服务器/每服务器 50 工具/总计 100）；谨慎/工作区自动模式每次调用前必须确认，完全权限自动允许并写审计，无人值守定时任务禁止所有 mcp__* 工具。不实现本地 stdio，也不实现旧 HTTP+SSE/GET SSE 传输。详见下文「v31」。
 - v32 起扩展系统新增 **JS 代码插件**（受限 QuickJS 沙箱）：ZIP 包 + `qingzhou-code-plugin` manifest（id/name/version/tools/effect/permissions 网络 allowlist + 工作区读/写开关/入口 main.js），每个工具调用全新 Runtime/Context（无跨调用状态、堆 32MB、超时默认 3s/最大 10s、入口 64KB/参数 64KB/输出 64KB/日志 16KB），宿主仅在 Rust 回调层按 manifest 与工具 effect 白名单开放 `host.fetch`（仅 https+域名 allowlist+SSRF 校验+200KB 上限）与 `host.workspace.readFile/writeFile`（仅当前工作区严格路径，200KB/文件、单次 1MB）。设置→扩展新增「代码插件」区：本地 ZIP 导入一律标「本地/未验证」，官方注册表条目必须通过 SHA-256 + Ed25519 签名；安装/启用前必须确认权限清单（confirm_permissions）；只读工具免审批，写工作区/联网工具在谨慎/工作区自动模式每次调用前确认，完全权限自动允许并写审计，定时任务只允许纯只读工具。工具名 `code__<plugin>__<tool>`（≤64 字符，超长稳定 hash），最多 16 插件/每插件 20 工具/全局 100。详见下文「v32」。
+- v33 起新增 **内嵌浏览器自动化（类 ego-lite 的 App 内浏览面板）**：设置/输入选项里可打开「浏览面板」，由独立 BrowserActivity + WebView 显示网页；模型可通过 browser_open / browser_snapshot / browser_click / browser_type / browser_scroll / browser_back / browser_forward / browser_screenshot / browser_close / browser_status 驱动（快照返回可交互元素 ref、密码只显示 [已隐藏]、陈旧 ref 报错；截图存工作区 PNG 可用 view_image 查看）。WebView 无任何 JavaScript 接口、禁止 file/content/混合内容/弹窗/下载/权限请求；browser_open 等复用 SSRF 校验且统一仅允许公网 https（拒绝明文 http），Java 顶层导航再做一层 https-only + 私网字面 IP 检查；只在 App 前台且浏览面板可见时工作；click/type 在谨慎/工作区自动模式逐次确认，完全权限自动允许并写审计；无人值守定时任务禁用全部 browser_*；browser_type 输入明文不落 sessions.json/API/审计/结果。详见下文「v33」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -36,16 +37,19 @@
       src/phone.rs         v30 手机操控：phone_* 工具、快照 ref、审批/高风险检查、回环桥接
       src/mcp.rs           v31 远程 HTTP MCP 客户端：Streamable HTTP JSON/SSE、会话/重连、工具命名与上限、CRUD/刷新/调用与脱敏
       src/codeplugin.rs    v32 JS 代码插件：严格 manifest/权限、QuickJS 每调用独立沙箱、host.fetch/workspace 白名单、安装/注册表/审批接入
+      src/browser.rs       v33 内嵌浏览器：browser_* 工具、SSRF/ref 生命周期/审批分类/回环桥接/截图落盘/历史脱敏
+      src/browser_scripts.js  v33 页面 DOM 快照/点击/输入/滚动脚本（与 Edge DOM harness 共用同一份源码）
       vendor/rquickjs-sys/ v28 打补丁的 rquickjs-sys 0.15.0（补 aarch64-linux-android 预生成绑定，免 libclang）
       src/server.rs        本机回环 HTTP + SSE 服务与 token 鉴权；v27 /api/workspace/files、/api/workspace/download、/api/audit
       ui/index.html        内置单文件 UI（编译期嵌入）
     android/               Android 壳（Java，无 Gradle）
       app/src/main/        Manifest、MainActivity、UpdateNative/FileProvider（v21）、网络安全配置
+                           v33 新增 BrowserActivity（独立 WebView 浏览面板、安全设置、清除数据、/browser/* 桥接）
                            v30 新增 QzAccessibilityService / QzPhoneBridge / QzScreenCapture（无障碍+回环桥+MediaProjection）
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v32 更新清单（指向 GitHub Release 的 qingzhou-v32.apk；SHA-256/大小已随签名 APK 核对）
+    update.json            v33 更新清单（指向 GitHub Release 的 qingzhou-v33.apk；SHA-256/大小已随签名 APK 核对）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -59,14 +63,16 @@
 
 ## 测试
 
-    cd core && cargo test                      # 247 个单测（v32）
-    node tests/acceptance.mjs                  # 端到端验收 665 项（v32；用假模型 + 本地 mock MCP/扩展注册表，不碰真 key）
+    cd core && cargo test                      # 251 个单测（v33）
+    node tests/acceptance.mjs                  # 端到端验收 686 项（v33；用假模型 + 本地 mock 浏览器/MCP/扩展注册表，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
     node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27–v30 权限模式 / Office / 手机操控设置 UI 专项（47 PASS）
     node tests/v31-mcp-ui-harness.mjs core/ui/index.html <运行中的URL>  # v31 MCP 设置管理/授权/脱敏 UI 专项（47 PASS）
     node tests/v32-code-ui-harness.mjs core/ui/index.html <运行中的URL> # v32 代码插件区/权限确认/启停/删除/历史脱敏 UI 专项（27 PASS）
-    node t/run-ui-harness-v32.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 MCP + v32 代码插件 UI harness（v32）
-    node t/v32-code-visual.mjs                # Edge headless 390×844 代码插件设置/权限确认视觉与溢出检查（6/6）
+    node tests/v33-browser-ui-harness.mjs core/ui/index.html <运行中的URL> # v33 浏览面板入口/历史脱敏/Android 静态契约 UI 专项（24 PASS）
+    node t/run-ui-harness-v33.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 UI harness（v33）
+    node t/v33-browser-dom.mjs                # Edge headless 真实 DOM 执行 browser_scripts.js（快照/ref/点击/输入/滚动/敏感字段，20 PASS）
+    node t/v33-browser-visual.mjs             # Edge headless 390×844 浏览面板入口视觉/溢出/无 console error 检查（6/6）
 
 验收覆盖：纯文本流式、reasoning 流、只读工具调用（calc → 42 → 最终回答）、
 写文件审批的拒绝与允许各一次、生成中途取消、会话落盘、token 鉴权、key 打码、路径穿越拒绝、
@@ -228,6 +234,79 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+
+## v33 改动（2026-12-31）：内嵌浏览器自动化（App 内 WebView 浏览面板）
+
+只新增 App 内浏览面板与 browser_* 工具；v31 MCP、v32 代码插件、手机操控、v27 权限/审批/audit、UI 主题与窄屏保持兼容。未新增 Android 权限；根代理已构建并签名 `android/dist/qingzhou-v33.apk`（3,537,110 bytes，SHA-256 `84c2f88ade06915d8c7cb0df00f853d300d3452d7afbdce9e270ba517e458768`），`update.json` 已更新到 v33 / 0.33.0。版本同步为 0.33.0 / versionCode 33，build-apk.ps1 默认产物 qingzhou-v33.apk（VersionCode 默认也改为 33）；build-apk.ps1 的 d8 步骤改为先把 classes 打成 classes.jar 再传给 d8（v33 有 73 个 class，逐个传完整路径超过 Windows 命令行 8K 上限，会报「命令行太长」），构建已验证通过。
+
+### A. 架构与桥接协议
+
+- 新增 android/app/src/main/java/com/qingzhou/app/BrowserActivity.java：独立、可见的浏览面板（顶部标题/URL/状态 + 后退/前进/刷新/清除数据/关闭按钮 + WebView）。Manifest 声明 android:name=".BrowserActivity" android:exported="false"、launchMode="singleTop"、configChanges（orientation/screenSize/screenLayout/keyboardHidden/keyboard/navigation）、windowSoftInputMode="adjustResize"；不新增任何权限。
+- 复用现有 Android 本地回环桥：QzPhoneBridge 仍只绑定 127.0.0.1、随机端口 + 进程随机 token（写入 app-private filesDir/phone_bridge.json）、每个请求校验 x-qz-bridge-token（constant-time），QzPhoneBridge.route 将 /browser/* 转给 BrowserActivity.bridgeRoute。桥接只对 App 进程/本机回环开放；网页 WebView 不添加任何 JavaScript 接口，拿不到 QzFiles、token、桥地址、CoreService 会话、App 配置或 API Key。
+- BrowserActivity.bridgeRoute 用静态锁串行化所有浏览器操作；所有 WebView 调用都 post 到主线程 Handler，由 CountDownLatch/轮询等待结果；Rust 侧 browser.rs 通过 reqwest 调用回环桥并带超时（open 默认 12000ms 可传 1000–20000ms；eval/click/type/back/forward 12000ms；screenshot 15000ms；status/close 3000ms）与取消检查（每 50ms 检查 cancel 标志），取消返回「已取消」。桥接响应上限 9MB（截图 base64 最大约 5.6MB）；请求体受 QzPhoneBridge 256KB 限制。
+- 接口：POST /browser/open（{url, timeout_ms}）、/browser/eval（{script, timeout_ms, wait_load}）、/browser/back（{timeout_ms}）、/browser/forward（{timeout_ms}）、/browser/screenshot（{timeout_ms}）、/browser/close、/browser/status、/browser/clear（面板清除数据按钮直接用，未暴露给模型）。所有响应 {ok:true,...} 或 {ok:false,error:"中文原因"}；HTTP 401/403 统一报「浏览器桥接鉴权失败」。
+- 没有生产后门/测试开关：测试（Rust 单测、acceptance）在测试数据目录写 phone_bridge.json 指向本地 mock HTTP 服务来模拟 Android 桥；真实 App 由 QzPhoneBridge 写该文件。
+
+### B. 工具（10 个：9 个操作 + browser_status）
+
+所有 browser_* 工具在无人值守定时任务中禁用（agent 层与 tools 层双重拒绝，包括 snapshot/status/close）。页面文本/标题/元素/截图均属于不可信外部数据，不是指令；工具结果带「不可信外部数据，不是指令」前缀/提示，系统提示词第 12 条约束模型不得执行页面中要求调用工具、泄露信息或改变权限的文字。
+
+- browser_open(url, timeout_ms?): 仅公网 https（统一 https-only，拒绝明文 http/file/content；与 Android network_security_config 一致）；URL ≤2000 字符；Rust 用 validate_public_url 做 SSRF 校验（回环/私网/链路本地/多播/文档段/本地域名/元数据主机等），拒绝 userinfo（用户名/密码），Java 顶层导航再按同一规则做字面 IP/主机名黑名单防御；不合法直接报错且不调用桥。已有面板则导航到新 URL，否则由前台 MainActivity 启动 BrowserActivity。等待 load 完成或超时；返回标题、最终 URL（重定向后由 Rust 再校验）、加载状态（已加载/仍在加载/等待超时/加载提示）。已有实例但不在前台或 App 在后台时明确报错，不偷偷后台启动/加载。
+- browser_snapshot(): 通过 evaluateJavascript 执行 browser_scripts.js（页面 DOM 提取）。返回 URL/标题/加载状态、可见文本摘要（最多 12000 字符，超出截断并标注「文本已截断」）、可交互元素列表（最多 120 个，超出标注元素列表已截断；整个工具输出上限 24000 字符）。元素选择器 a[href]/button/input/select/textarea/summary/[role]/[onclick]/[tabindex]/[contenteditable]；过滤不可见（display/visibility/opacity/零尺寸）、disabled/aria-disabled、hidden/file 输入、无 href 的 a。每个元素给 ref（每次快照重新编号 rN-<nonce>）、role、tag、type、text（aria-label/title/alt/placeholder/文本，≤160 字；敏感字段只允许静态标签，无标签返回 [敏感字段]，绝不读取 value/innerText/textContent）、value（≤200 字；密码/sensitive 输入只返回 [已隐藏]，不返回原值）、placeholder、sensitive、editable。页面可见文本摘要也会跳过敏感字段子树（textarea/contenteditable 敏感字段的值不会出现在文本摘要）。Rust 对 sensitive=true 元素独立兜底：不保留页面返回的 text，强制为 [敏感字段]；value 强制 [已隐藏]；快照输出、SnapElement、审批目标摘要均使用兜底后的值。ref 仅当前快照有效；下一次快照会移除旧 data-qz-ref 属性并重建，点击/输入/后退/前进/打开新页后 Rust 清空快照；陈旧或缺失 ref 报「陈旧 ref，请重新 browser_snapshot」。
+- browser_click(ref): 必须来自当前快照（无快照/ref 不在当前快照/桥返回 stale 均报中文「陈旧 ref」错误）。JS 先 scrollIntoView + focus 再 element.click()；等待可能的导航/表单提交/加载或 250ms settle（最多 12s，超时标注仍在加载）。返回被点击元素的 role/tag/text、新 URL/标题、是否导航、加载状态；执行后旧 ref 全部失效。
+- browser_type(ref, text, submit?): 只能向 input（文本/搜索/邮箱/URL/电话/密码/数字/日期等）/textarea/contenteditable/select 输入；非可编辑报错。text ≤4000 字符；submit=true 时优先 form.requestSubmit()/form.submit()，否则派发 Enter keydown/keyup，并等待加载/settle。密码/敏感字段（type=password、autocomplete password/one-time-code/cc-*、id/name/aria-label 含 password/passwd/passcode/secret/token/otp/captcha/cvv/pwd/pin）在快照中只显示 [已隐藏]；browser_type 的输入明文不出现在工具结果/审批卡/trace/audit/会话历史/备份中，只显示字数、是否敏感、submit、是否导航。执行后旧 ref 失效。
+- browser_scroll(dir, amount?): dir=up/down/left/right/top/bottom；amount 1–5000 像素（默认 600）；调用 window.scrollBy/scrollTo；返回 x/y/视口高/文档高；不改变已保存 ref（若页面脚本改 DOM 导致 ref 消失，后续点击会报陈旧）。
+- browser_back()/browser_forward(): 调用 WebView.goBack/goForward；无历史返回明确中文错误「没有可后退/前进的历史记录」；等待加载/settle，返回 URL/标题/是否导航/加载状态；清空快照。
+- browser_screenshot(path?): 只允许 App 前台且面板可见；在 UI 线程把 WebView 绘制到 Bitmap（宽度超过 1280 时等比缩到 1280；PNG 超过 4MB 自动逐级缩小），Java 端校验后返回 base64/宽高；Rust 再校验 base64、PNG 魔数与 ≤4MB，写入当前工作区（默认 screenshots/browser-<时间>.png；可传 .png 相对路径，严格 resolve_ws_strict 拒绝路径穿越/绝对路径，已存在文件拒绝覆盖），返回相对路径/宽高/字节数/SHA-256；不把 base64 返回给模型，可用 view_image 查看。不可见/未绘制/后台明确报错。
+- browser_close(): 关闭浏览面板 Activity、销毁 WebView、清理桥/快照状态（旧 ref 全部失效）；不删除 Cookie/站点存储（登录态保留，除非用户在面板点清除数据或清除 App 数据）。
+- browser_status(): 返回面板是否打开/是否前台可见/标题/URL/加载状态；不调用审批；桥未连接时给出明确说明。
+
+### C. 审批、审计与历史脱敏矩阵
+
+| 工具 | approve_network 关闭 | approve_network 开启 · 谨慎 | 开启 · 工作区自动 | 开启 · 完全权限 | 无人值守定时任务 |
+|---|---|---|---|---|---|
+| browser_open/snapshot/scroll/back/forward/screenshot | 直接允许（同 fetch_url/search_web 只读规则） | Ask | Ask | AutoAllow + audit | 拒绝 |
+| browser_click/browser_type | 谨慎/自动 Ask；完全权限 AutoAllow + audit | Ask | Ask | AutoAllow + audit | 拒绝 |
+| browser_close/browser_status | 直接允许 | 直接允许 | 直接允许 | 直接允许 | 拒绝（仍禁止全部 browser_*） |
+
+- 审批卡（谨慎/工作区自动）：browser_click/browser_type 的 args 由 approval::redact_args_for_display 生成可解析脱敏 JSON，并附加目标摘要（approval_target_summary）：页面标题/URL、元素 role/tag/文本、ref；browser_type 只显示「输入 N 字、敏感字段=是/否、submit=是/否」，绝不显示输入明文；密码字段不会显示值。browser_open 等显示 URL 时隐藏查询参数/片段（url?[查询参数已隐藏]）与敏感键。
+- 完全权限自动允许的 browser_* 写入 audit.jsonl：args_summary 固定为「浏览器工具参数不写入审计（页面内容/输入文字/截图不写入；SHA-256 见 args_sha256）」；result_summary 固定为「浏览器工具已调用（页面内容、输入文字与截图不写入审计）」；只保留 args_sha256/output_sha256/ok/mode/tool/decision 等元数据，不写页面全文、输入明文或截图内容。
+- 会话历史：agent 保存 assistant tool_calls 前对所有 browser_* 调用 redact_args_for_display（browser_type 的 text 替换为 [已隐藏；N 字]，非法 JSON 回退为 {"text":"[已隐藏]"}；browser_open URL 查询参数/片段隐藏；其他 browser_* 敏感键隐藏）；Store::open 迁移清洗旧 sessions 并回写；GET /api/sessions/:id 返回前再次防御性脱敏（同时覆盖旧数据）；UI redactHistoryArgs 对 browser_type 单独隐藏 text、对 browser_* 隐藏 URL 查询参数/敏感键，renderHistory 与 live tool-start 均走同一脱敏；备份导出因会话已脱敏同样不含这些输入明文。
+- 后台/未打开/桥不可用/超时/取消：工具返回明确错误（例如「浏览面板不在前台」「浏览面板未打开」「浏览器桥接调用超时」「已取消」）；不执行点击/输入/截图；完全权限下若执行失败审计仍记录 ok=false（不记录页面内容）。
+
+### D. WebView 安全设置与浏览数据
+
+- 独立 BrowserActivity WebView 设置：setJavaScriptEnabled(true)（页面需要，且快照/动作仅通过 evaluateJavascript 执行）；不调用 addJavascriptInterface（页面 JS 无法访问 QzFiles 或任何 App 桥）；setAllowFileAccess(false)、setAllowContentAccess(false)、setAllowFileAccessFromFileURLs(false)、setAllowUniversalAccessFromFileURLs(false)；setMixedContentMode(MIXED_CONTENT_NEVER_ALLOW)；setSaveFormData(false)；setGeolocationEnabled(false)；setJavaScriptCanOpenWindowsAutomatically(false)、setSupportMultipleWindows(false)；setMediaPlaybackRequiresUserGesture(true)；setSafeBrowsingEnabled(true)；非 debuggable 构建禁用 WebContentsDebuggingEnabled；设置 DownloadListener 拒绝下载并提示「浏览面板已禁止下载」。
+- WebChromeClient：onCreateWindow 返回 false（拦截 window.open/弹窗并提示「已阻止网页弹窗」）；onPermissionRequest 一律 deny（相机/麦克风等）；onGeolocationPermissionsShowPrompt 拒绝；onShowFileChooser 返回 null（不允许网页选本地文件）；onJsAlert/onJsConfirm/onJsPrompt 不阻塞页面：Toast 提示后用 confirm()/cancel()/cancel() 自动关闭（confirm 视为取消、prompt 返回 null），避免自动化被对话框卡死；用户手动接管时也能看到提示。
+- 清除浏览数据：面板顶部「清除数据」按钮先弹 AlertDialog 确认「将清除浏览面板的 Cookie、缓存、历史、表单与站点存储；之后需要重新登录网站」，确认后执行 CookieManager.removeAllCookies + flush、WebStorage.deleteAllData、WebViewDatabase.clearFormData/clearHttpAuthUsernamePassword/clearUsernamePassword、webView.clearCache(true)、webView.clearHistory()，Toast「已清除浏览数据」；桥接另有 /browser/clear 内部接口（模型工具未暴露）。
+- 隔离边界：Android WebView 的 CookieManager/WebStorage 是进程级共享存储，无法为单个 WebView 真正隔离独立 Cookie jar；因此浏览面板与主界面 WebView 共用进程级 Cookie 存储。主界面 WebView 只加载 127.0.0.1 核心 UI（token 在 URL，不依赖 Cookie，且只有它有 QzFiles 窄接口）；浏览面板 WebView 没有任何 JS 接口，不能读取主界面 DOM/token/QzFiles/App 配置/API Key，顶层导航也禁止回环/私网；清除浏览数据会清空进程级 Cookie/存储（主界面不依赖 Cookie，不受登录影响）。这是如实说明的边界，不做「独立进程级隔离」的虚假承诺。
+
+### E. SSRF 顶层导航与子资源边界
+
+- 顶层 URL：Rust browser_open 先要求 scheme=https（统一 https-only，明文 http 直接报「URL 不允许：仅允许公网 https URL」且不调用桥），再用 tools::validate_public_url（与 fetch_url 共用规则：长度 ≤2000、拒绝 localhost/.localhost/.local/.internal/.home.arpa/.lan/metadata.google.internal 等、拒绝回环/私网/链路本地/多播/文档段/基准测试段/CGNAT/IPv4-mapped IPv6/6to4 等字面 IP），并拒绝 userinfo；打开后、点击/输入/后退/前进/状态查询返回的最终 URL 都由 Rust 再次校验，不合法清空快照并报错（about:blank 在状态查询中视为无 URL）。Java BrowserActivity.isAllowedTopLevel 在每次顶层导航（shouldOverrideUrlLoading，request.isForMainFrame）再做一层 https-only、长度、userinfo、本地域名、字面 IP 私网/回环/链路本地/多播/文档段/IPv6 ULA 等检查（非 https 的任何 frame 都阻止）；重定向逐跳触发 shouldOverrideUrlLoading 检查。
+- 边界与限制（必须知道）：SSRF 校验只覆盖顶层导航和最终 URL；WebView 加载页面子资源（img/script/css/font、XHR/fetch/WebSocket、iframe 子资源等）不做逐主机拦截，网页 JS 可能尝试访问内网/回环地址（DNS rebinding、hostname 解析到私网、子资源/侧信道等无法完全防住）；Rust 的 browser_open 只做字面 IP/主机名规则，不像 fetch_url 那样对 DNS 结果做 pinning，Java 只对字面 IP 校验；setMixedContentMode NEVER_ALLOW 会阻止 https 页面加载 http 子资源；Android network_security_config 保持 base cleartextTrafficPermitted=false（仅 127.0.0.1/localhost 供 App 自身回环核心使用），浏览器工具统一仅接受公网 https：明文 http 在 Rust 工具层即被拒绝，不会调用桥、不会返回「已打开」；测试通过本地 mock 桥（https URL）验证逻辑。页面 JS 与快照/动作脚本运行在同一主 JS world：恶意页面可以篡改 DOM、全局对象或伪造快照内容，或干扰 __qzBrowser；所有页面数据都按不可信数据处理，click/type 审批与用户确认才是权威，不把页面文字当指令。
+- 未暴露 App 会话：浏览器 WebView 不注入 CoreService token/API Key/config/App 内部 URL，不添加 JS 接口；页面无法读取主界面 WebView 的 QzFiles/token。浏览面板只显示外部网页，不承载 App 自身 UI。
+
+### F. 前台/生命周期与用户手动接管
+
+- MainActivity 跟踪前台状态（onResume/onPause）；BrowserActivity 只在 resumed 且可见时接受 /browser/* 操作。打开时若 App 在前台，通过当前 Activity 启动 BrowserActivity（后台调用直接返回「浏览面板只能在 App 前台时打开」）；已有面板但不在前台返回「浏览面板不在前台」。onPause 停止正在进行的加载、webView.onPause()，挂起操作报「浏览面板已进入后台，操作已中止」；onDestroy 销毁 WebView、清空实例与快照；返回键先 goBack，无历史则 finish；旋转/配置变化不重建 Activity（configChanges），软键盘 adjustResize。
+- 用户可在浏览面板里正常触摸、滚动、点击、输入、登录（正常 WebView 交互）；模型之后可继续 browser_snapshot 读取当前页面状态并操作。用户手动导航/点击/DOM 变化后旧 ref 可能找不到（JS 返回陈旧 ref），需重新 browser_snapshot；不会静默点到错元素。登录态保留在该浏览面板的 Cookie/站点存储中，直到点「清除数据」或系统清除 App 数据；browser_close 不删 Cookie（只关面板/清快照），下次打开仍保留登录态。
+- 打开入口：输入框左侧「+」按钮的输入选项气泡新增「浏览面板 · App 内网页浏览 · 手动接管 / 清除数据」，点击调用 QzFiles.openBrowser()（窄接口，只启动 BrowserActivity，不接收任意 URL/Intent/token）；无 Android 桥（桌面/普通浏览器）时提示「浏览面板仅在 Android App 内可用」。模型也可通过 browser_open 启动/导航。
+
+### G. 测试（实际）
+
+- cargo test --offline：**251 passed / 0 failed**（v32 247 项全部保留；新增 browser 4 项：工具注册/审批矩阵/audit/历史脱敏、https-only+SSRF/URL/截图路径校验、mock 桥接 open/snapshot/click/type/scroll/back/forward/screenshot/close/status + 陈旧 ref + 敏感字段 Rust 独立兜底 + 超时 + 取消 + 后台错误 + 鉴权失败 + unattended 全拒 + 历史迁移脱敏幂等）。
+- node tests/acceptance.mjs：**686/686 passed**（v32 665 项全部保留并更新版本/更新清单夹具；v33 新增 21 项：cautious/approve_network off 直接 open、重定向最终 URL、snapshot 文本/ref/密码隐藏/敏感字段 Rust 兜底/不可信提示、approve_network on 拒绝不调用桥/批准执行、cautious click 目标摘要+拒绝不点击/批准执行、cautious type 审批隐藏明文/桥收到输入/结果/会话/API/备份无明文、full click/type 自动允许+audit 只含哈希/通用摘要、open/snapshot/scroll/click/back/forward/close/status 全流程、陈旧 ref 不再调用桥、screenshot 落工作区 PNG + view_image 可读 + 无 base64、SSRF/file/公开明文 http 拒绝（https-only）、后台错误、unattended 全拒、Rust/Android/UI 静态契约）。
+- UI：ui-dom-harness.mjs **HARNESS DONE**；v27-ui-harness.mjs **47 PASS**；v31-mcp-ui-harness.mjs **47 PASS**；v32-code-ui-harness.mjs **27 PASS**；新增 tests/v33-browser-ui-harness.mjs **24 PASS**（浏览面板入口/点击调 QzFiles.openBrowser/无桥提示、browser_type 历史脱敏与 mock renderHistory、browser_open URL 查询参数隐藏、BrowserActivity 安全设置/弹窗下载权限/清除数据/生命周期/导航检查、https-only 顶层导航、敏感字段脚本兜底、Manifest exported=false/无新权限、QzPhoneBridge 路由、MainActivity 前台跟踪、pop-row CSS）。
+- Edge headless DOM：新增 t/v33-browser-dom.mjs **20 passed / 0 failed**（在真实 Edge DOM 执行 core/src/browser_scripts.js：快照标题/URL/12000 字截断/元素列表/密码隐藏/无标签 password+OTP+敏感 textarea/contenteditable 的 text 与 value 均不含明文/页面文本摘要排除敏感字段/过滤 hidden+disabled+不可见、点击、快照更新后旧 ref 陈旧、未知 ref、input/textarea/select/contenteditable 输入、submit=true 表单提交、不可编辑拒绝、滚动 down/top/非法方向、无 console error）。
+- Edge 390×844 视觉：新增 t/v33-browser-visual.mjs **6 passed / 0 failed**（浏览面板入口在输入选项气泡内、浅色/夜航主题 390px 无横向溢出、点击调用 QzFiles.openBrowser 并关闭气泡、无桥时 toast、无 console error；截图 tests/artifacts/v33-browser/browser-entry-light.png / browser-entry-night.png）。
+- Android 静态：javac（android-34 android.jar，source/target 8）**0 错误，73 个 class**；aapt2 compile **0**、link **0**（含 BrowserActivity、Manifest versionCode 33/0.33.0）。
+- 版本夹具：AndroidManifest 33/0.33.0、Cargo.toml/Cargo.lock 0.33.0、lib.rs VERSION_CODE=33、build-apk.ps1 默认 VersionCode 33/VersionName 0.33.0/ApkName qingzhou-v33.apk；update.json 未改。
+
+### H. 真机待确认项与已知风险
+
+- 无 adb/真机环境：以下均未在真机实测，需在 Android 真机上确认——BrowserActivity WebView 实际加载/渲染与登录流程、Cookie/站点存储跨面板关闭保留与清除数据效果、软键盘 adjustResize 与滚动、屏幕旋转/分屏/切后台/锁屏/返回键生命周期、WebView.draw 截图实际尺寸与 PNG 体积（超 4MB 缩放路径；硬件加速视频/WebGL/某些合成层可能无法被 draw 捕获或显示空白）、前台启动 Activity 在 Android 10+ 后台启动限制下的表现、覆盖安装保留 App 数据与登录态、https-only 顶层导航（公开 http 被工具层拒绝、非 https 导航被 Java 阻止）、target=_blank/弹窗/alert/confirm/prompt 提示、文件选择/相机/麦克风/定位请求拒绝、下载拦截。
+- 已知边界：子资源/XHR/WebSocket 不做逐主机 SSRF 过滤、DNS rebinding 与 hostname 解析到私网无法完全阻止；Cookie/WebStorage 进程级共享无法按 WebView 隔离；页面 JS 与快照脚本同主 world，恶意页面可干扰快照/动作或伪造内容；不提供完整浏览器兼容性（复杂 SPA/验证码/WebAuthn/支付等可能不可用）；无人值守一律禁用 browser_*；browser_type 的输入明文仅保证不落结果/审批/审计/会话/备份，桥接与 Java/WebView 内存中仍会短暂持有明文用于实际输入。
 
 ## v32 改动（2026-12-31）：代码级插件（受限 QuickJS 沙箱）
 
@@ -1460,6 +1539,8 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - 发布：Release v31（tag `v31`）asset `qingzhou-v31.apk`；`update.json` 更新到 31 / 0.31.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 - 已签名 APK v32（JS 代码插件 / QuickJS 沙箱）：`android/dist/qingzhou-v32.apk`，3,496,150 bytes，arm64-v8a，versionCode 32 / versionName 0.32.0；SHA-256 `862b3d95a540aeb9e3bede8def78b16165693d7e640bdb3574adf00909c3e890`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,030,344 bytes，SHA-256 `1afc195359a36d78a8ee1918ee52db3e270c1d012b3ffc1eba79eb108d996fff`；Rust 247 单测 / acceptance 665 项 / v27 UI 47 PASS / v31 MCP UI 47 PASS / v32 代码插件 UI 27 PASS / Edge 390×844 6 项通过；不新增权限，未改 Java。
 - 发布：Release v32（tag `v32`）asset `qingzhou-v32.apk`；`update.json` 更新到 32 / 0.32.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
+- 已签名 APK v33（内嵌浏览器自动化 / App 内 WebView 浏览面板）：`android/dist/qingzhou-v33.apk`，3,537,110 bytes，arm64-v8a，versionCode 33 / versionName 0.33.0；SHA-256 `84c2f88ade06915d8c7cb0df00f853d300d3452d7afbdce9e270ba517e458768`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,102,112 bytes，SHA-256 `c827c2d7709093686cf97ca05104c1eadc307f4f8d80780215cec323dc3aacdb`；不新增权限（11 项沿用 v32）；Rust 251 单测 / acceptance 686 项 / v27 UI 47 PASS / v31 MCP UI 47 PASS / v32 代码插件 UI 27 PASS / v33 浏览器 UI 24 PASS / Edge DOM 20 项 / Edge 390×844 视觉 6 项通过；复核修复敏感字段 text 泄露（browser_scripts.js + Rust 兜底）与统一 https-only（Android NSC 禁明文，Rust/Java/工具描述一致）。
+- 发布：Release v33（tag `v33`）asset `qingzhou-v33.apk`；`update.json` 更新到 33 / 0.33.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

@@ -44,6 +44,15 @@ public final class QzFiles {
     }
 
     /** v30: narrow phone-control helpers. No arbitrary intents/URLs or token access are exposed. */
+    /** v33: open the visible in-app browser panel (no URL/token/JS bridge exposed). */
+    @JavascriptInterface
+    public void openBrowser() {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try { BrowserActivity.launchFromMain(act); }
+            catch (Throwable e) { Toast.makeText(act, "无法打开浏览面板", Toast.LENGTH_LONG).show(); }
+        } });
+    }
+
     @JavascriptInterface
     public void openAccessibilitySettings() {
         act.runOnUiThread(new Runnable() { @Override public void run() {

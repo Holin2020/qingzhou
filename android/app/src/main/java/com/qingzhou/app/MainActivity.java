@@ -55,7 +55,9 @@ public class MainActivity extends Activity {
     private int mainFrameRetries = 0;
     private boolean consentDialogShowing = false;
     private static volatile MainActivity currentActivity = null;
+    private static volatile boolean foreground = false;
     static MainActivity getCurrentActivity() { return currentActivity; }
+    static boolean isForeground() { return foreground; }
 
     private interface Callback { void onReady(int port, String token); void onError(String message); }
 
@@ -173,6 +175,19 @@ public class MainActivity extends Activity {
         String sid = intent.getStringExtra("qz_session_id");
         String ws = intent.getStringExtra("qz_workspace_id");
         if (sid != null && !sid.isEmpty()) { pendingSessionId = sid; pendingWorkspaceId = ws; }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        foreground = true;
+        currentActivity = this;
+    }
+
+    @Override
+    protected void onPause() {
+        foreground = false;
+        super.onPause();
     }
 
     @Override
@@ -526,7 +541,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
         if (web != null) { web.destroy(); web = null; }
-        if (currentActivity == this) currentActivity = null;
+        if (currentActivity == this) { currentActivity = null; foreground = false; }
         if (QzScreenCapture.isWaitingConsent()) {
             try { QzScreenCapture.cancelPending("授权界面已关闭，请重新发起截屏授权"); } catch (Throwable ignored) {}
         }

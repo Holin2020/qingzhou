@@ -239,6 +239,9 @@ public final class QzPhoneBridge {
             o.put("ok", true);
             return o;
         }
+        if (path != null && path.startsWith("/browser/")) {
+            return BrowserActivity.bridgeRoute(app, path, body);
+        }
         return jsonError("未知接口");
     }
 

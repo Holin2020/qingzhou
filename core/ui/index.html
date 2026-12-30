@@ -878,6 +878,11 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
       <span class="pop-row-main"><b>上传文件</b><small>图片、文档或文本</small></span>
       <span class="pop-arrow" aria-hidden="true">›</span>
     </button>
+    <button type="button" class="pop-row" id="popBrowser">
+      <span class="pop-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M2.8 10h14.4M10 2.8c2.2 2.1 3.2 4.5 3.2 7.2s-1 5.1-3.2 7.2c-2.2-2.1-3.2-4.5-3.2-7.2s1-5.1 3.2-7.2z"/></svg></span>
+      <span class="pop-row-main"><b>浏览面板</b><small>App 内网页浏览 · 手动接管 / 清除数据</small></span>
+      <span class="pop-arrow" aria-hidden="true">›</span>
+    </button>
     <div class="pop-sec">
       <div class="pop-label">思考强度<span id="composerEffortNow">默认</span></div>
       <div class="pop-seg" id="composerEffortSeg">
@@ -900,7 +905,7 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
   </div>
   <div class="chips" id="chips" hidden></div>
   <div class="composer">
-    <button class="attach" id="btnAttach" aria-label="输入选项：上传文件、思考强度、权限" aria-haspopup="dialog" aria-expanded="false" aria-controls="composerPop" title="上传文件 / 思考强度 / 权限">
+    <button class="attach" id="btnAttach" aria-label="输入选项：上传文件、浏览面板、思考强度、权限" aria-haspopup="dialog" aria-expanded="false" aria-controls="composerPop" title="上传文件 / 浏览面板 / 思考强度 / 权限">
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 4.2v11.6M4.2 10h11.6"/></svg>
     </button>
     <textarea id="input" rows="1" placeholder="荡桨出发…"></textarea>
@@ -1943,6 +1948,31 @@ function redactMcpArgsForDisplay(raw){
   } catch(e){ return "[参数已隐藏]"; }
 }
 function redactHistoryArgs(name, raw){
+  if (name === "browser_type") {
+    try {
+      const o = JSON.parse(raw || "{}");
+      if (o && typeof o === "object" && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, "text")) {
+        const t = o.text === null || o.text === undefined ? "" : String(o.text);
+        if (t.indexOf("[已隐藏") !== 0) o.text = "[已隐藏；" + t.length + " 字]";
+        return JSON.stringify(o);
+      }
+      return "[参数已隐藏]";
+    } catch(e){ return "[参数已隐藏]"; }
+  }
+  if (String(name || "").indexOf("browser_") === 0) {
+    try {
+      const o = JSON.parse(raw || "{}");
+      if (o && typeof o === "object" && !Array.isArray(o)) {
+        if (typeof o.url === "string") {
+          const base = o.url.split("#")[0];
+          const qi = base.indexOf("?");
+          o.url = qi >= 0 ? (base.slice(0, qi) + "?[查询参数已隐藏]") : base;
+        }
+        return JSON.stringify(redactMcpValue(o, 0));
+      }
+      return "[参数已隐藏]";
+    } catch(e){ return "[参数已隐藏]"; }
+  }
   if (String(name || "").indexOf("mcp__") === 0 || String(name || "").indexOf("code__") === 0) return redactMcpArgsForDisplay(raw);
   if (name !== "phone_input") return raw;
   try {
@@ -2762,7 +2792,7 @@ function handleEvent(raw, ensureReply, ensureTrace){
   else if (name === "tool" && p.phase === "start"){
     const tr = withTrace();
     if (!tr) return;
-    const safeArgs = (String(p.name || "").indexOf("mcp__") === 0 || String(p.name || "").indexOf("code__") === 0) ? redactMcpArgsForDisplay(p.args || "") : (p.args || "");
+    const safeArgs = (String(p.name || "").indexOf("mcp__") === 0 || String(p.name || "").indexOf("code__") === 0 || String(p.name || "").indexOf("browser_") === 0) ? redactHistoryArgs(p.name, p.args || "") : (p.args || "");
     addStep(tr, {kind: "call", label: "调用 " + (p.name || ""), peek: safeArgs, detail: prettyArgs(safeArgs), mono: true});
   }
   else if (name === "tool" && p.phase === "result"){
@@ -5715,6 +5745,11 @@ $("btnAttach").onclick = function(ev){
   toggleComposerPop();
 };
 if ($("popUpload")) $("popUpload").onclick = function(){ closeComposerPop(); $("fileInput").click(); };
+if ($("popBrowser")) $("popBrowser").onclick = function(){
+  closeComposerPop();
+  if (window.QzFiles && typeof window.QzFiles.openBrowser === "function") { window.QzFiles.openBrowser(); }
+  else { showToast("浏览面板仅在 Android App 内可用", "warn"); }
+};
 $("fileInput").addEventListener("change", function(e){
   const files = e.target.files;
   if (files && files.length) addFiles(files);
