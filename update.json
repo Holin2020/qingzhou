@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 28,
-  "versionName": "0.28.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v28/qingzhou-v28.apk",
+  "versionCode": 29,
+  "versionName": "0.29.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v29/qingzhou-v29.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v28/qingzhou-v28.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v28/qingzhou-v28.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v29/qingzhou-v29.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v29/qingzhou-v29.apk"
   ],
-  "sha256": "1b5c6cc2cce651237c7a4e511e04abf4a92d51925c466408065253a28b9a42cf",
-  "size": 3250304,
-  "notes": "轻舟 v28 已签名更新\n- 新增受限 JS 沙箱代码执行工具 code_run（只读、无需审批）：纯内存 QuickJS 同步运行 JavaScript，做数学/文本/JSON/CSV/XML/日期/正则/批量转换；支持 return 返回值、print/console.log 输出、可选 input 作为 JS 变量传入。\n- 不是 shell：不能执行系统命令/二进制，不能读写 App 文件/工作区/附件/配置，不能联网、读环境变量、加载插件或 require/import；每次调用全新上下文，默认 3000ms/最大 10000ms 超时强制中止，内存 32MB、栈 512KB、输出 24KB 上限，语法/运行时/异步/超时/内存错误明确返回。\n- 三种权限模式与无人值守定时任务均可用 code_run（只读，不产生审批/自动批准审计）；不新增 Android 权限、不改变既有工作区/Office/插件/记忆审批边界。\n- 同包名同签名可覆盖升级，versionCode 28 / versionName 0.28.0；本机无真机，安装后请确认升级保留数据、code_run 计算体验与超时提示。",
-  "published_at": "2026-12-28",
+  "sha256": "0978f6bde585031243094b0ff9a53371322a2585bf3e5abb7d9cada60b64d370",
+  "size": 3254400,
+  "notes": "轻舟 v29 已签名更新\n- 新增「夜航」（深色）与「纸光」（浅色）两套介绍片纸片风主题：夜海星点/纸面点阵、奶油纸色与墨青、橙色强调、纸片描边与硬阴影、青绿波浪空态。设置 → 对话 → 外观可在青墨/雾蓝/夜航/纸光间即时切换。\n- 输入框上方不再单占一行的权限胶囊；左侧「+」按钮点开输入选项小气泡，可上传文件、切换思考强度、选择权限能力（谨慎/工作区自动/完全权限；后两者仍弹确认，完全权限仍需勾选危险确认）。\n- 主题与状态栏 theme-color 同步（夜航 #0b1420、纸光 #f4ead7）；只保存在本机，刷新/重启后保持。原青墨/雾蓝配色与默认值不变。\n- 仅改单文件 UI 与版本号，不改 Rust 逻辑/API/权限/JS 桥；同包名同签名（52c35c6f…936761）覆盖升级，versionCode 29 / versionName 0.29.0。\n- 验证：Rust 215 单测 / acceptance 546 项 / UI 回归 / Edge 390×844 四主题与小气泡真实渲染全通过；本机无真机，安装后请确认主题观感、气泡操作与升级保留数据。",
+  "published_at": "2026-12-30",
   "min_version": "0.20.0"
 }

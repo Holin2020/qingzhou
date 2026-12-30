@@ -14,6 +14,7 @@
 - v26 起自动记忆的噪声过滤按**来源/用户 grounding**判断：用户本人说的「还没验证/待确认/项目还没确认」等未决状态必须保留为 active + resolution=open（不再按关键词一刀切），只有没有用户来源的助手自评/建议/进度/测试噪声才 skip；以后用户确认/验证通过会原地 resolve 原记忆并保留 id/内容。详见下文「v26」。
 - v27 起加入**权限模式（谨慎 / 工作区自动 / 完全权限）**和**Office 文档工具链**：`office_read / office_create / office_edit` 可创建、读取、部件级编辑 Word `.docx`、Excel `.xlsx`、PowerPoint `.pptx`；输入框可直接添加这三类文档与文字一起发送（≤20MB，单次最多 4 个附件）；聊天里和「设置 → 数据 → 工作区文件」可下载/打开文档；自动允许的调用在 trace 标「自动允许」并写入本机 `audit.jsonl`。详见下文「v27」。
 - v28 起新增受限的 **`code_run` 沙箱代码执行工具**：在纯内存 QuickJS（rquickjs）环境里同步运行 JavaScript，做数学/文本/JSON/CSV/XML/日期/正则/批量转换；**不是 shell**，不提供文件、网络、环境变量、进程、`require`/`import`、系统命令或二进制执行；每次调用全新上下文，默认 3000ms/最大 10000ms 超时强制中止，内存 32MB、输出 24KB 上限；只读、无副作用、全权限模式都无需审批，无人值守定时任务可用。详见下文「v28」。
+- v29 起新增**「夜航」（深色）与「纸光」（浅色）**两套来自轻舟介绍片的纸片风主题：夜海星点/点阵、奶油纸色与墨青、橙色强调、纸片描边与硬阴影、青绿波浪空态；设置 → 对话 → 外观 可在原青墨/雾蓝与新主题间即时切换，并同步状态栏 theme-color。同版还把输入框上方单占一行的权限胶囊改为左侧「+」按钮打开的输入选项小气泡（上传文件 / 思考强度 / 权限能力；完全权限仍二次确认）。仅改单文件 UI 与版本号，不改 Rust 逻辑/API/权限/JS 桥。详见下文「v29」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -37,7 +38,7 @@
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v28 更新清单（指向 GitHub Release 的 qingzhou-v28.apk；发布前上传同签名 APK 并核对 SHA-256）
+    update.json            v29 更新清单（指向 GitHub Release 的 qingzhou-v29.apk；发布前上传同签名 APK 并核对 SHA-256）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -51,8 +52,8 @@
 
 ## 测试
 
-    cd core && cargo test                      # 215 个单测（v28）
-    node tests/acceptance.mjs                  # 端到端验收 546 项（v28；用假模型，不碰真 key）
+    cd core && cargo test                      # 215 个单测（v29）
+    node tests/acceptance.mjs                  # 端到端验收 546 项（v29；用假模型，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
     node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27 权限模式 / Office 附件与下载 UI 专项（26 PASS）
 
@@ -78,7 +79,7 @@ UI 冒烟脚本把 index.html 的内联脚本放进一个极简 DOM 桩里跑（
 归档区恢复与删除、三层提示词保存与恢复默认、备份不含 key、复制、返回键先关抽屉、设置面板不泄露 key。
 v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可滚动主体的 CSS 契约、未保存 chip/返回键离开确认、
 页签切换保留正在编辑的值、模型列表筛选与选中后收起/展开、模型与对话分项保存、提示词 dirty 清理、备份隐私提示不再出现 `**` 原文。
-本机 Edge headless 390×844 双主题真实浏览器检查过四页与模型列表/选中摘要/备份输出状态：无横向溢出、无 console error。
+本机 Edge headless 390×844 真实浏览器检查过四页与模型列表/选中摘要/备份输出状态：无横向溢出、无 console error；v29 另用真实 Edge 检查夜航/纸光四主题的设置页、空态、聊天与刷新保持。
 
 ## v2 改动（2026-12-23）
 
@@ -216,6 +217,42 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+
+## v29 改动（2026-12-30）：夜航 / 纸光主题 + 输入选项气泡（介绍片纸片风）
+
+### A. 两套新主题
+
+- 设置 → 对话 → 外观由原「青墨（深）/ 雾蓝（浅）」增加「夜航（深）/ 纸光（浅）」；四选一即时生效，`localStorage["qz-theme"]` 保存，刷新/重启保持；原两套配色、按钮文案与默认值不变。
+- 取自轻舟介绍片的夜海纸片风：深色版是深蓝夜空 + 星点/点阵、奶油纸色文字、橙色主强调、金色/青绿辅色、纸片描边与硬阴影、空态底部青绿/奶油海浪；浅色版是奶油纸底 + 墨青文字/粗描边、焦橙强调、纸面点阵与同款海浪。
+- 关键色：夜航 `bg #0b1420 / panel #121f2d / text #f6f1e6 / accent #ff6f3c / accent2 #f6c453 / me #ff6f3c`；纸光 `bg #f4ead7 / panel #fff8ec / text #17222d / accent #b23e12 / accent2 #8f5c00 / me #1b2834`。
+- 关键文字/按钮对比度按 WCAG 思路核对（正文、muted、faint、accent、accent2、ok/warn/bad 在各自 bg/panel/panel2 上均 ≥4.5:1）。
+- `setTheme` 与首屏读取 localStorage 都同步 `<meta name="theme-color">`：夜航 `#0b1420`、纸光 `#f4ead7`；旧青墨/雾蓝仍为 `#111a1f`/`#ffffff`。
+- 改动只在 `core/ui/index.html`（主题变量、页面样式覆盖、波浪 data URI、themeSeg 两个按钮、初始化与 meta 同步）；未改 Rust 逻辑/API/Android 权限/JS 桥。
+
+### A2. 输入选项气泡（v29 追加）
+
+- 移除输入框上方单占一行的权限胶囊（`permPill` / `.permpill`）；底部 footer 只留附件 chips、输入行与上下文条。
+- 左侧原上传按钮（`btnAttach`）改为「+」输入选项按钮，`aria-haspopup="dialog"` / `aria-expanded` / `aria-controls="composerPop"`；点开在 footer 上方显示小气泡（`#composerPop`，`bottom:calc(100% + 8px)`，宽 `min(340px, 100vw - 20px)`，最高 `68vh` 可滚动，夜航/纸光下同样使用纸片描边与硬阴影）。
+- 气泡内容：**上传文件**一行（触发原 `#fileInput`，图片/文档/文本与旧行为一致）；**思考强度**五档（默认/关闭/低/中/高，选择后立即 `POST /api/config {reasoning_effort}`，并同步设置页 `#effortSeg`、气泡高亮与当前值文字）；**权限能力**三档（谨慎/工作区自动/完全权限，点选先关闭气泡再走原 `applyApprovalMode`：工作区自动弹普通确认，完全权限继续弹红框危险确认并要求勾选，取消不改当前模式）。
+- 交互：点按钮再点/点气泡外/按 Escape/完成选择或上传后自动关闭；设置页原有 `permModeSeg`、`effortSeg` 与审计/权限逻辑保持不变；页面无横向溢出（390×844 实测）。
+
+### B. 版本与构建
+
+- `core/Cargo.toml`/`core/Cargo.lock` → `0.29.0`；`core/src/lib.rs` `VERSION_CODE = 29`；`AndroidManifest.xml` versionCode 29 / versionName 0.29.0；`build-apk.ps1` 默认产物 `qingzhou-v29.apk`。
+- `update.json` 已更新到 v29 / 0.29.0（apk_url 与镜像指向 `releases/download/v29/qingzhou-v29.apk`，size 3,254,400，SHA-256 `0978f6bde585031243094b0ff9a53371322a2585bf3e5abb7d9cada60b64d370`）。已上传 GitHub Release v29 并随 `main` 发布；Release 资产与 `update.json` 的 SHA-256/大小与本地产物一致。
+- 同步自更新测试夹具：当前版本 29/0.29.0；newer 版本改为 30/31/32；same/older 改为 29/26；下载/校验/安装文件名断言改为 `update-30.apk`/`update-31.apk`。
+
+### C. 验证（v29）
+
+- `cargo test --offline`：**215 passed / 0 failed**。
+- `node tests/acceptance.mjs`：**546/546 passed**。
+- `tests/v27-ui-harness.mjs`：**32 PASS + V27 UI HARNESS DONE**（含输入选项气泡打开/上传入口/快捷思考强度/气泡内权限确认与同步）；`tests/ui-dom-harness.mjs`：**HARNESS DONE**（v29 theme contract + composer menu 结构/开关断言）。
+- 本机 Edge headless 390×844 DPR2 真实渲染：四主题 **8 项全过**（四主题按钮、夜航/纸光配色与 meta、空态/设置/聊天、无横向溢出、无 console error、切换后刷新保持）+ 输入选项气泡 **11 项全过**（移除旧胶囊、气泡在输入框上方且不溢出、上传入口触发文件选择、快捷思考强度持久化并同步、权限气泡与确认弹窗、点外/Escape 关闭、纸光下适配）；截图在 `tests/artifacts/v29-themes/`。
+- **签名 APK**：`android/dist/qingzhou-v29.apk`，**3,254,400 bytes**，arm64-v8a，versionCode 29 / versionName 0.29.0；SHA-256 `0978f6bde585031243094b0ff9a53371322a2585bf3e5abb7d9cada60b64d370`；`apksigner verify` v2/v3 true、v1 false，证书 SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`（与 v6–v28 同签名）；包内 `lib/arm64-v8a/libqingzhou.so` 5,559,392 bytes，SHA-256 `311e38f510ecb07b84175a95521806d62852fb80aa1b4cfa131a3939449f583d`，与 aarch64 release 产物一致，且包含夜航/纸光标记。
+
+### D. 真机待确认
+
+- 本机无 adb 真机/模拟器：移动端实际观感（小屏设置四按钮、硬阴影、波浪/星点、状态栏颜色）、输入选项气泡在真机软键盘/小屏下的操作手感、覆盖安装保留数据需在手机上确认。
 
 ## v28 改动（2026-12-28）：受限 JS 沙箱代码执行（`code_run`）
 
@@ -1211,6 +1248,11 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
   - 同 v6–v27 开发证书（SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`）；apksigner v2/v3 true，v1 false；包内 `lib/arm64-v8a/libqingzhou.so` 5,543,008 bytes，SHA-256 `a9cf2c4e012f76dd5408d1d29e102e4c6b76eae4de452353454a6c2d915e849e`，与 arm64 release 产物一致；较 v27 增加 417,792 bytes（APK）/ 873,408 bytes（.so）
   - 新增受限 JS 沙箱 `code_run`（QuickJS-NG via rquickjs 0.15，vendor patch）与文档/测试；Rust 215 单测 / acceptance 546 项 / v27 UI harness 26 PASS / UI DOM harness 全部通过；无真机设备，待用户真机确认
   - 发布：Release v28（id 500657299，tag `v28` 指向 `c3db03e7e0d0647cf7757cd3c9ddc07ea5653937`）asset `qingzhou-v28.apk` id 957609716，GitHub digest 与本地 SHA-256 一致；`update.json` 更新到 28 / 0.28.0 并随 `main` 发布，最新 release 为 v28（非 draft/prerelease）
+
+- 已签名 APK v29：`android/dist/qingzhou-v29.apk`，3,254,400 bytes，arm64-v8a，versionCode 29 / versionName 0.29.0；SHA-256 `0978f6bde585031243094b0ff9a53371322a2585bf3e5abb7d9cada60b64d370`
+  - 同 v6–v28 开发证书（SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`）；apksigner v2/v3 true，v1 false；包内 `lib/arm64-v8a/libqingzhou.so` 5,559,392 bytes，SHA-256 `311e38f510ecb07b84175a95521806d62852fb80aa1b4cfa131a3939449f583d`，与 arm64 release 产物一致，含夜航/纸光主题标记
+  - 新增「夜航」（深）/「纸光」（浅）两套介绍片纸片风主题；输入框上方权限胶囊改为左侧「+」输入选项小气泡（上传文件/思考强度/权限能力，保留二次确认）。Rust 215 单测 / acceptance 546 项 / v27 UI harness 32 PASS / UI DOM harness 全部通过 / Edge 390×844 四主题 8 项 + 气泡 11 项通过；本机无真机，待用户确认观感与覆盖升级
+  - 发布：Release v29（tag `v29`）asset `qingzhou-v29.apk`；`update.json` 更新到 29 / 0.29.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

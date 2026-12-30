@@ -150,7 +150,7 @@ function fillButtons(id) {
     box.appendChild(el);
   }
 }
-for (const id of ["effortSeg", "themeSeg", "btnSettings"]) fillButtons(id);
+for (const id of ["effortSeg", "composerEffortSeg", "themeSeg", "btnSettings"]) fillButtons(id);
 for (const id of ["tabModel", "tabTalk", "tabPrompts", "tabData", "tabExtensions"]) {
   const m = html.match(new RegExp('<button[^>]*id="' + id + '"[^>]*>([^<]+)</button>'));
   if (m && byId[id]) byId[id].textContent = m[1].trim();
@@ -185,7 +185,7 @@ documentStub.querySelectorAll = function(sel){
   if (mm){ const box = byId[mm[1]]; return box ? box.children.filter((c) => c.classList && c.classList.contains(mm[2])) : []; }
   return _origQSA(sel);
 };
-if (byId.permModeSeg){ [['cautious','谨慎'],['auto','工作区自动'],['full','完全权限']].forEach(function(x){ const b = new El('button'); b.className = 'pbtn' + (x[0] === 'full' ? ' danger' : ''); b.setAttribute('data-mode', x[0]); b.textContent = x[1]; byId.permModeSeg.appendChild(b); }); }
+[byId.permModeSeg, byId.composerPermSeg].forEach(function(box){ if (!box) return; [['cautious','谨慎'],['auto','工作区自动'],['full','完全权限']].forEach(function(x){ const b = new El('button'); b.className = 'pbtn' + (x[0] === 'full' ? ' danger' : ''); b.setAttribute('data-mode', x[0]); b.textContent = x[1]; box.appendChild(b); }); });
 const localStorage = { getItem: () => null, setItem: () => {} };
 const location = { search: "?" + URL_.split("?")[1] };
 const u = new URL(URL_);
@@ -280,9 +280,25 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
   El.prototype.click = function(){ ctx.__lastAnchor = this; };
 
   // Static contract
-  assert(byId.permModeSeg.children.length === 3 && byId.permModeSeg.children.map((b) => b.getAttribute("data-mode")).join(",") === "cautious,auto,full", "settings has three permission mode buttons");
-  assert(byId.permCurBadge.textContent.includes("谨慎") && byId.permPill.textContent.includes("谨慎") && byId.permModeSeg.children[0].classList.contains("on"), "default permission mode is cautious in card + composer pill");
+  assert(byId.permModeSeg.children.length === 3 && byId.permModeSeg.children.map((b) => b.getAttribute("data-mode")).join(",") === "cautious,auto,full" && byId.composerPermSeg.children.length === 3 && byId.composerEffortSeg.children.length === 5, "settings and composer bubble expose permission and effort controls");
+  assert(byId.permCurBadge.textContent.includes("谨慎") && byId.composerPermNow.textContent.includes("谨慎") && byId.permModeSeg.children[0].classList.contains("on") && byId.composerPermSeg.children[0].classList.contains("on") && !byId.permPill, "default permission mode is cautious in card + composer bubble and old pill removed");
   assert(/\.perm-card\{/.test(html) && /\.perm-danger\{/.test(html) && /\.filecard\{/.test(html) && /\.office-result\{/.test(html), "v27 permission card / red warning / Office download CSS present");
+  // v29 composer bubble: upload + quick effort + permission, no pill above composer
+  await clickEl(byId.btnAttach);
+  assert(!byId.composerPop.hidden && byId.btnAttach.getAttribute("aria-expanded") === "true" && byId.btnAttach.className.includes("open"), "composer button opens input options bubble above input");
+  let fileClicks = 0; byId.fileInput.click = function(){ fileClicks += 1; };
+  await clickEl(byId.popUpload);
+  assert(fileClicks === 1 && byId.composerPop.hidden && byId.btnAttach.getAttribute("aria-expanded") === "false", "upload row closes bubble and opens file picker");
+  await clickEl(byId.btnAttach);
+  await clickEl(byId.composerEffortSeg.children.find((b) => b.getAttribute("data-v") === "low"));
+  await sleep(240);
+  let cQuick = await ctx.__api.api("/api/config");
+  assert(cQuick.reasoning_effort === "low" && byId.composerPop.hidden && byId.composerEffortNow.textContent === "低" && byId.effortSeg.children.some((b) => b.className === "on" && b.getAttribute("data-v") === "low") && byId.composerEffortSeg.children.some((b) => b.className === "on" && b.getAttribute("data-v") === "low"), "quick effort choice persists and syncs settings + bubble");
+  await clickEl(byId.btnAttach);
+  await clickEl(byId.composerEffortSeg.children.find((b) => b.getAttribute("data-v") === ""));
+  await sleep(200);
+  cQuick = await ctx.__api.api("/api/config");
+  assert(cQuick.reasoning_effort !== "low" && byId.composerEffortNow.textContent === "默认", "quick effort can reset to default");
 
   // auto switch: ordinary custom dialog confirm
   let pAuto = clickEl(byId.permModeSeg.children[1]);
@@ -290,7 +306,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
   assert(byId.uiDialogTitle.textContent.includes("工作区自动") && byId.uiDialogMsg.textContent.includes("仍逐次询问") && byId.uiDialogMsg.textContent.includes("audit.jsonl"), "switching to auto uses custom dialog explaining auto-allowed and still-asked tools");
   await clickEl(byId.uiDialogConfirm); await pAuto; await sleep(180);
   let c = await ctx.__api.api("/api/config");
-  assert(c.approval_mode === "auto" && byId.permCurBadge.textContent.includes("工作区自动") && byId.permPill.className.includes("auto"), "auto mode persisted and pill/card updated");
+  assert(c.approval_mode === "auto" && byId.permCurBadge.textContent.includes("工作区自动") && byId.composerPermNow.textContent.includes("工作区自动") && byId.composerPermSeg.children[1].classList.contains("on"), "auto mode persisted and card/bubble updated");
 
   // full cancel path
   let pFull = clickEl(byId.permModeSeg.children[2]); await sleep(40);
@@ -306,13 +322,22 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
   pFull = clickEl(byId.permModeSeg.children[2]); await sleep(40);
   byId.permFullAck.checked = true; byId.permFullAck.onchange(); await clickEl(byId.permFullConfirm); await pFull; await sleep(180);
   c = await ctx.__api.api("/api/config");
-  assert(c.approval_mode === "full" && byId.permCurBadge.textContent.includes("完全权限") && byId.permPill.className.includes("full"), "full mode persisted after ack + confirm, pill marked full");
+  assert(c.approval_mode === "full" && byId.permCurBadge.textContent.includes("完全权限") && byId.composerPermNow.textContent.includes("完全权限"), "full mode persisted after ack + confirm, bubble marked full");
   assert(byId.permList.textContent.includes("Android 系统权限") && byId.permList.textContent.includes("定时任务仍只读"), "full mode list states limits (system permissions / APK / unattended read-only)");
   // back to cautious
   await clickEl(byId.permModeSeg.children[0]); await sleep(150);
   c = await ctx.__api.api("/api/config");
   assert(c.approval_mode === "cautious" && byId.permCurBadge.textContent.includes("谨慎"), "can switch back to cautious from UI");
   assert(byId.permList.textContent.includes("逐次弹窗"), "cautious mode lists ask-every-time policy");
+  // permission can be changed from the composer bubble too
+  await clickEl(byId.btnAttach);
+  const pPopAuto = clickEl(byId.composerPermSeg.children[1]);
+  await waitDialog();
+  assert(byId.composerPop.hidden && byId.composerPermNow.textContent.includes("谨慎"), "choosing permission in bubble closes bubble before confirmation dialog");
+  await clickEl(byId.uiDialogConfirm); await pPopAuto; await sleep(180);
+  c = await ctx.__api.api("/api/config");
+  assert(c.approval_mode === "auto" && byId.composerPermNow.textContent.includes("工作区自动") && byId.composerPermSeg.children[1].classList.contains("on"), "permission bubble switches to workspace auto and syncs card + bubble");
+  await clickEl(byId.permModeSeg.children[0]); await sleep(150);
 
   // Stub File constructor ignores instance properties; use plain object with expected fields.
   // Upload office fixtures through UI addFiles (stub File(array, name, opts))
