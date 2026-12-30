@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 30,
-  "versionName": "0.30.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v30/qingzhou-v30.apk",
+  "versionCode": 31,
+  "versionName": "0.31.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v31/qingzhou-v31.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v30/qingzhou-v30.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v30/qingzhou-v30.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v31/qingzhou-v31.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v31/qingzhou-v31.apk"
   ],
-  "sha256": "db24cd5b4d2cb03485185a3c5c8cc10aecab6daadd61b7b91e5736c5c8c35628",
-  "size": 3365078,
-  "notes": "轻舟 v30 已签名更新\n- code_run 增强：受限 QuickJS 沙箱新增显式 opt-in 的 qz.fs 工作区读写（严格路径/大小限制，写需 allow_write 并遵守审批/审计，定时任务禁止）与 qz.fetch（http/https + SSRF 校验/响应上限，需 allow_network 并遵守 approve_network）；超时默认 5s/最大 30s、堆 64MB、输出 48KB。\n- 新增 Android 手机操控（默认关闭）：设置→对话「手机操控」独立总开关+明确确认；无障碍 UI 快照/点击/长按/滑动/输入/按键/等待/打开应用、MediaProjection 按需截图（Android 14+ 每次重新授权）；手机动作默认逐次确认，完全权限仍需另开高风险子开关，无人值守禁用；Shizuku 暂未接入，无 Root。\n- 复核修复：full 退出服务端自动清高风险子开关；phone_input 不明文落盘/历史脱敏；高风险系统弹窗默认拒绝；备份导入强制关闭手机操控；ref 新鲜度校验；全部手机工具审批/审计/定时任务边界；SSRF 加固与摘要上限。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 30 / versionName 0.30.0；无新增危险运行时权限（新增 FOREGROUND_SERVICE_MEDIA_PROJECTION）。\n- 验证：Rust 236 单测 / acceptance 590 项 / v27 UI harness 47 PASS + UI DOM harness / Edge 390×844 9 项通过；本机无真机，无障碍开启、跨 App 操作、MediaProjection 授权、通知停止等请真机确认。",
+  "sha256": "c4ad646c615b790b9d29a420c6835262dac3a7eb7b4e9c358337ffa29f4b3b3e",
+  "size": 3430614,
+  "notes": "轻舟 v31 已签名更新\n- 远程 HTTP MCP 客户端（Streamable HTTP / JSON-RPC 2.0，协议 MCP 2025-06-18）：initialize → initialized → tools/list（cursor 分页≤20 页）→ tools/call；支持 application/json 与 text/event-stream（SSE）；Mcp-Session-Id 后续携带、非 initialize 404 时重新 initialize 仅重试一次；超时默认 15s（1000–30000ms 可配）、响应≤1MB、取消沿 chat stop、禁用重定向/代理/URL 凭据；默认仅 https，http 必须逐服务器显式 insecure_http 并持续明文警告；认证 none/Bearer/自定义 header，令牌不回显/不进 API/备份/审计/工具结果。\n- 设置→扩展「MCP 服务器」：新增/编辑/启停/测试连接/刷新工具/删除；只有点测试/刷新/调用才联网；最多 20 服务器、每服务器 50 工具、全局 100 工具；工具名 mcp__<server>__<tool>，清洗/冲突与超长加稳定 hash 后缀。\n- 审批与安全：mcp__* 始终需审批（谨慎/auto 逐次确认；full 已知且启用的工具自动允许并写审计；无人值守定时任务全部拒绝）；结果加不可信数据前缀并脱敏截断；服务器返回的元数据回显 secret 全链路脱敏（缓存/API/备份/模型工具定义/结果/审计）；备份导出不含 secret，导入重新校验，只有 id/url/auth_type/header_name 四项完全一致才沿用旧 secret，且导入后服务器一律禁用、清缓存，需重新启用并刷新。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 31 / versionName 0.31.0；不新增权限。\n- 验证：Rust 242 单测 / acceptance 627 项 / v27 UI 47 PASS + v31 MCP UI 47 PASS + UI DOM harness / Edge 390×844 8 项通过；真实远端 MCP 服务器与真机未实测。",
   "published_at": "2026-12-31",
   "min_version": "0.20.0"
 }

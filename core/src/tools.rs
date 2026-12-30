@@ -591,11 +591,16 @@ pub fn tools_json() -> Value {
 /// v20 store-aware classification: builtins keep their effect; enabled declarative plugin tools
 /// are classified from their manifest (non-GET or read_only=false always needs approval).
 pub fn needs_approval_in(store: &Store, name: &str, approve_network: bool) -> bool {
+    // v31: remote MCP tools are external actions and always require approval
+    // under cautious/auto; full mode may AutoAllow them in approval::decide.
+    if name.starts_with("mcp__") { return true; }
     if let Some(v) = crate::extensions::plugin_needs_approval(store, name, approve_network) { return v; }
     needs_approval(name, approve_network)
 }
 
 pub fn is_read_only_tool_in(store: &Store, name: &str) -> bool {
+    // MCP tools can perform arbitrary remote actions: never read-only for unattended runs.
+    if name.starts_with("mcp__") { return false; }
     if all_tools().iter().any(|t| t.name == name) { return is_read_only_tool(name); }
     crate::extensions::plugin_is_read_only(store, name).unwrap_or(false)
 }
@@ -603,6 +608,7 @@ pub fn is_read_only_tool_in(store: &Store, name: &str) -> bool {
 pub fn tools_json_for(store: &Store) -> Value {
     let mut arr: Vec<Value> = tools_json().as_array().cloned().unwrap_or_default();
     arr.extend(crate::extensions::plugin_tools_json(store));
+    arr.extend(crate::mcp::mcp_tools_json(store));
     Value::Array(arr)
 }
 
@@ -2412,6 +2418,12 @@ pub async fn run_tool_in_agent(
             }
         }
         other if other.starts_with("plugin__") => crate::extensions::execute_plugin_tool(store, other, args).await,
+        other if other.starts_with("mcp__") => {
+            if unattended {
+                return Err(format!("定时任务无人值守，无法使用 MCP 工具 {}；所有 mcp__* 工具在定时任务中禁用。", other));
+            }
+            crate::mcp::execute_mcp_tool(store, other, args, cancel).await
+        }
         other => Err(format!("unknown tool: {}", other)),
     }
 }

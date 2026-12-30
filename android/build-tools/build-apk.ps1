@@ -13,8 +13,8 @@ param(
     [string]$MinSdk = "26",
     [string]$TargetSdk = "34",
     [string]$VersionCode = "30",
-    [string]$VersionName = "0.30.0",
-    [string]$ApkName = "qingzhou-v30.apk"
+    [string]$VersionName = "0.31.0",
+    [string]$ApkName = "qingzhou-v31.apk"
 )
 
 $ErrorActionPreference = "Stop"

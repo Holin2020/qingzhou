@@ -49,7 +49,8 @@ pub fn decide(store: &Store, mode: &str, name: &str, approve_network: bool) -> D
     let builtin = crate::tools::find_tool(name);
     match mode.as_str() {
         MODE_FULL => {
-            if builtin.is_some() || crate::extensions::plugin_needs_approval(store, name, approve_network).is_some() {
+            let mcp_known = name.starts_with("mcp__") && crate::mcp::mcp_tool_exists(store, name);
+            if builtin.is_some() || crate::extensions::plugin_needs_approval(store, name, approve_network).is_some() || mcp_known {
                 Decision::AutoAllow { mode, label: format!("自动允许（模式：{}）", mode_label(MODE_FULL)) }
             } else { Decision::Ask }
         }
@@ -142,6 +143,11 @@ fn result_brief(out: &str) -> String {
 /// v30: code_run audit arguments omit the script body and input entirely; only
 /// capability flags/hashes are stored so written file contents cannot leak.
 fn args_summary_for_tool(tool: &str, args_raw: &str) -> String {
+    // v31: MCP call arguments (and results) are never written to audit logs;
+    // only hashes are kept (trace/approval card shows a redacted summary).
+    if tool.starts_with("mcp__") {
+        return "{\"note\":\"MCP 调用参数不写入审计（SHA-256 见 args_sha256）\"}".to_string();
+    }
     if tool == "phone_input" {
         let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
         if let Some(o) = v.as_object() {
@@ -180,6 +186,9 @@ fn args_summary_for_tool(tool: &str, args_raw: &str) -> String {
 /// v30: code_run results can include script output, file text or fetched bodies;
 /// audit only keeps a generic marker (metadata summary stays in session trace).
 fn result_brief_for_tool(tool: &str, out: &str) -> String {
+    if tool.starts_with("mcp__") {
+        return "MCP 工具已调用（参数、结果与令牌不写入审计）".to_string();
+    }
     if tool == "code_run" {
         return "code_run 已执行（脚本输出、文件内容与网络响应不写入审计）".to_string();
     }
@@ -191,6 +200,11 @@ fn result_brief_for_tool(tool: &str, out: &str) -> String {
 
 /// v30: redact phone_input text before showing tool args in UI trace/approval cards.
 pub fn redact_args_for_display(name: &str, args_raw: &str) -> String {
+    if name.starts_with("mcp__") {
+        // v31: MCP tool args can contain sensitive values; show only a bounded,
+        // key-redacted JSON summary in trace/approval cards.
+        return args_summary(args_raw);
+    }
     if name != "phone_input" {
         return args_raw.to_string();
     }
@@ -243,11 +257,11 @@ pub fn record_auto(store: &Store, mode: &str, tool: &str, args_raw: &str, decisi
 pub fn mode_policy_public() -> Value {
     json!({
         "modes": [
-            {"id": "cautious", "label": "谨慎（默认）", "summary": "所有需审批的工具逐次弹窗确认；只读工具保持原样。code_run 默认只读/纯计算免审批，只有显式 allow_write/allow_network 才按写/联网规则处理。"},
-            {"id": "auto", "label": "工作区自动（省心）", "summary": "自动批准 App 内常规创作/整理操作；插件写操作、插件 HTTP 写请求、删除记忆仍逐次确认。code_run 的 allow_write 同 workspace_write 自动允许并审计；allow_network 在 approve_network 开启时仍逐次确认。" , "auto_allow": AUTO_ALLOW_TOOLS},
-            {"id": "full", "label": "完全权限 · App 内", "summary": "模型可调用的全部 App 内工具（含插件创建/更新/回滚/删除/HTTP 写请求）自动允许；手机操控不受完全权限自动覆盖，仍由独立总开关控制且动作默认逐次确认，只有另开「允许自动操作屏幕（高风险）」才自动允许并审计；仍不授予 Android/system/root 权限，不能自动安装 APK、改系统设置、清 Key、备份覆盖导入。开启需红色二次确认。", "auto_allow": ["* 模型可调用的全部内置/动态工具（手机操控动作除外，需独立高风险子开关）"]}
+            {"id": "cautious", "label": "谨慎（默认）", "summary": "所有需审批的工具逐次弹窗确认；只读工具保持原样。code_run 默认只读/纯计算免审批，只有显式 allow_write/allow_network 才按写/联网规则处理。远程 MCP 工具（mcp__*）属于外部动作，每次调用都逐次确认。"},
+            {"id": "auto", "label": "工作区自动（省心）", "summary": "自动批准 App 内常规创作/整理操作；插件写操作、插件 HTTP 写请求、删除记忆仍逐次确认。code_run 的 allow_write 同 workspace_write 自动允许并审计；allow_network 在 approve_network 开启时仍逐次确认。远程 MCP 工具（mcp__*）仍每次逐次确认。" , "auto_allow": AUTO_ALLOW_TOOLS},
+            {"id": "full", "label": "完全权限 · App 内", "summary": "模型可调用的全部 App 内工具（含插件创建/更新/回滚/删除/HTTP 写请求与已启用并刷新的远程 MCP 工具）自动允许并写审计；手机操控不受完全权限自动覆盖，仍由独立总开关控制且动作默认逐次确认，只有另开「允许自动操作屏幕（高风险）」才自动允许并审计；仍不授予 Android/system/root 权限，不能自动安装 APK、改系统设置、清 Key、备份覆盖导入。开启需红色二次确认。", "auto_allow": ["* 模型可调用的全部内置/动态工具（手机操控动作除外，需独立高风险子开关）"]}
         ],
-        "auto_always_ask": ["memory_delete", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete", "需要审批的插件 HTTP 请求", "approve_network 开启时的 fetch_url/search_web/code_run allow_network（auto 模式不自动放宽网络读）", "phone_tap/phone_long_press/phone_swipe/phone_input/phone_key/phone_wait/phone_open_app（谨慎/工作区自动逐次确认；完全权限也需另开高风险子开关）"],
+        "auto_always_ask": ["memory_delete", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete", "需要审批的插件 HTTP 请求", "approve_network 开启时的 fetch_url/search_web/code_run allow_network（auto 模式不自动放宽网络读）", "phone_tap/phone_long_press/phone_swipe/phone_input/phone_key/phone_wait/phone_open_app（谨慎/工作区自动逐次确认；完全权限也需另开高风险子开关）", "mcp__<server>__<tool> 远程 MCP 工具（谨慎/工作区自动逐次确认；完全权限自动允许并审计；无人值守定时任务全部禁止）"],
         "auto_full_never_bypass": ["Android 系统权限/系统设置", "安装 APK/应用更新（属于 UI/系统动作）", "清除 API Key", "备份覆盖导入/回滚点", "无人值守定时任务仍只读，权限模式不能给它开写权限"],
         "audit_log": "audit.jsonl"
     })

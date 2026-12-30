@@ -790,6 +790,37 @@ const server = http.createServer((req, res) => {
       else textChunk(res, "v30phonehighrisk 完成");
       res.write("data: [DONE]\n\n"); res.end(); return;
     }
+    // v31: select the first exposed mcp__v31leak__ tool (used for metadata secret-echo test).
+    if (userText.includes("v31mcppick")) {
+      const donePick = sinceUser.filter((m) => m.role === "tool").length;
+      if (donePick === 0) {
+        const picked = (payload.tools || []).find((t) => t && t.function && String(t.function.name || "").startsWith("mcp__v31leak__"));
+        if (picked) toolChunk(res, "call_v31mcppick", picked.function.name, "{}");
+        else textChunk(res, "v31mcppick 找不到已暴露工具");
+      } else {
+        textChunk(res, "v31mcppick 完成");
+      }
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    // v31: remote HTTP MCP tools (approval modes, SSE, isError, disabled, unattended, second server).
+    const mcpPrompt31 = [
+      ["v31mcpcautious", "mcp__v31mock__echo", { msg: "hello-cautious", secret_arg: "MCP-ARG-SECRET-31", huge: "x".repeat(300) }],
+      ["v31mcpauto", "mcp__v31mock__echo", { msg: "hello-auto" }],
+      ["v31mcpfull", "mcp__v31mock__echo", { msg: "hello-full" }],
+      ["v31mcpsse", "mcp__v31mock__echo", { msg: "hello-sse" }],
+      ["v31mcpdisabled", "mcp__v31mock__echo", { msg: "hello-disabled" }],
+      ["v31mcpfail", "mcp__v31mock__fail", {}],
+      ["v31mcpschedule", "mcp__v31mock__echo", { msg: "hello-schedule" }],
+      ["v31mcpsecond", "mcp__v31second__echo", { msg: "hello-second" }],
+    ];
+    for (const [key31, toolName31, argsObj31] of mcpPrompt31) {
+      if (userText.includes(key31)) {
+        const toolsDone31 = sinceUser.filter((m) => m.role === "tool").length;
+        if (toolsDone31 === 0) toolChunk(res, "call_" + key31, toolName31, JSON.stringify(argsObj31));
+        else textChunk(res, key31 + " 完成");
+        res.write("data: [DONE]\n\n"); res.end(); return;
+      }
+    }
     if (userText.includes("followflow")) {
       if (!sawToolResult) {
         textChunk(res, "滚动测试开始。");

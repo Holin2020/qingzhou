@@ -1959,7 +1959,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       if (byId.spaneExtensions.hidden || !byId.spaneExtensions.classList.contains("on") || byId.footExtensions.hidden || !byId.spaneData.hidden || !byId.footData.hidden) fail("v20 extensions tab switch/foot state wrong");
       if (byId.extRegistryUrl.value !== fixtureBase20 + "/registry.json") fail("v20 source fields not loaded: " + byId.extRegistryUrl.value);
       if (byId.extSkillList._find(".ext-card").length < 2 || !byId.extSkillList.textContent.includes("长文总结") || !byId.extSkillList.textContent.includes("内置示例")) fail("v20 built-in skill cards missing: " + byId.extSkillList.textContent.slice(0, 300));
-      if (!html.includes("声明式技能与 HTTP 插件") || !html.includes("从本地 .zip 安装技能") || !html.includes("检查扩展更新")) fail("v20 extension pane copy missing");
+      if (!html.includes("声明式技能、HTTP 插件与远程 MCP 服务器") || !html.includes("从本地 .zip 安装技能") || !html.includes("检查扩展更新")) fail("v20 extension pane copy missing");
       console.log("v20 extensions initial:", JSON.stringify({ skills: byId.extSkillList._find(".ext-card").length, plugins: byId.extPluginList.textContent.slice(0, 40), registryHint: byId.extRegistryHint.textContent.slice(0, 60) }));
 
       // Manual registry check; nothing should install automatically.
@@ -2175,7 +2175,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       const p = new URL(req.url, "http://x").pathname;
       reqUi21.push(p);
       const manifestFor = (over) => Object.assign({
-        format: "qingzhou-update", versionCode: 31, versionName: "0.31.0-ui",
+        format: "qingzhou-update", versionCode: 32, versionName: "0.32.0-ui",
         apk_url: baseUi21 + "/good.apk", mirror_urls: [],
         sha256: shaUi21, size: apkUi21.length,
         notes: "v21 UI 更新说明\n第二行", published_at: "2026-12-26", min_version: "0.20.0",
@@ -2187,7 +2187,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       }
       if (p === "/slow.json") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify(manifestFor({ versionCode: 31, versionName: "0.31.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "slow download fixture" })));
+        res.end(JSON.stringify(manifestFor({ versionCode: 32, versionName: "0.32.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "slow download fixture" })));
         return;
       }
       if (p === "/good.apk") {
@@ -2231,7 +2231,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       fail("v21 UI timeout waiting for " + what + " :: " + JSON.stringify({ badge: byId.updateBadge.textContent, btn: byId.btnUpdateAction.textContent, disabled: byId.btnUpdateAction.disabled, msg: byId.updateMessage.textContent.slice(0, 260), href: String(location.href || "").slice(0, 160), statusMsg: byId.updateSourceMsg.textContent }));
     };
     const manifestForUi = (over) => Object.assign({
-      format: "qingzhou-update", versionCode: 31, versionName: "0.31.0-ui",
+      format: "qingzhou-update", versionCode: 32, versionName: "0.32.0-ui",
       apk_url: baseUi21 + "/good.apk", mirror_urls: [],
       sha256: shaUi21, size: apkUi21.length,
       notes: "本地清单说明\n第二行", published_at: "2026-12-26", min_version: "0.20.0",
@@ -2253,7 +2253,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       await click(byId.tabExtensions);
       await sleep(750);
       if (byId.spaneExtensions.hidden || byId.footExtensions.hidden) fail("v21 extensions tab not visible");
-      if (!byId.updateCurrent.textContent.includes("v0.30.0") || !byId.updateCurrent.textContent.includes("build 30")) fail("v22 current version label wrong: " + byId.updateCurrent.textContent);
+      if (!byId.updateCurrent.textContent.includes("v0.31.0") || !byId.updateCurrent.textContent.includes("build 31")) fail("v22 current version label wrong: " + byId.updateCurrent.textContent);
       if (cfgUi0.update_url !== "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" || !Array.isArray(cfgUi0.update_mirror_urls) || !cfgUi0.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json")) fail("v22 default update source/mirrors wrong: " + JSON.stringify({ update_url: cfgUi0.update_url, mirrors: cfgUi0.update_mirror_urls }));
       if (byId.updateBadge.textContent !== "尚未检查" || !byId.updateMessage.textContent.includes("尚未检查") || byId.btnUpdateAction.textContent !== "检查更新" || byId.btnUpdateAction.disabled || !byId.updateProgress.hidden || !byId.btnUpdateCancel.hidden || reqUi21.length !== 0) fail("v22 initial update UI state wrong: " + JSON.stringify({ badge: byId.updateBadge.textContent, msg: byId.updateMessage.textContent, btn: byId.btnUpdateAction.textContent, reqs: reqUi21 }));
       // Explicitly save the legacy placeholder through the UI fields to exercise the unconfigured/retry path without network.
@@ -2279,8 +2279,8 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       // Explicit check -> available card, no auto download.
       await click(byId.btnUpdateAction); await sleep(350);
       await waitUi21(() => byId.updateBadge.textContent === "发现新版", 4000, "available state");
-      if (byId.btnUpdateAction.textContent !== "开始更新" || byId.btnUpdateAction.disabled || !byId.updateMessage.textContent.includes("发现新版本 v0.31.0-ui") || !byId.updateMessage.textContent.includes("不自动下载")) fail("v21 available state wrong: " + byId.updateMessage.textContent);
-      if (byId.updateMeta.hidden || !byId.updateMeta.textContent.includes("build 31") || !byId.updateMeta.textContent.includes("发布 2026-12-26") || byId.updateNotes.hidden || !byId.updateNotes.textContent.includes("第二行")) fail("v21 manifest meta/notes render wrong: " + byId.updateMeta.textContent + " | " + byId.updateNotes.textContent);
+      if (byId.btnUpdateAction.textContent !== "开始更新" || byId.btnUpdateAction.disabled || !byId.updateMessage.textContent.includes("发现新版本 v0.32.0-ui") || !byId.updateMessage.textContent.includes("不自动下载")) fail("v21 available state wrong: " + byId.updateMessage.textContent);
+      if (byId.updateMeta.hidden || !byId.updateMeta.textContent.includes("build 32") || !byId.updateMeta.textContent.includes("发布 2026-12-26") || byId.updateNotes.hidden || !byId.updateNotes.textContent.includes("第二行")) fail("v21 manifest meta/notes render wrong: " + byId.updateMeta.textContent + " | " + byId.updateNotes.textContent);
       if (!reqUi21.includes("/update.json") || reqUi21.includes("/good.apk")) fail("v21 check should fetch manifest only, not APK: " + JSON.stringify(reqUi21));
 
       // Start update -> progress -> verified SHA installable -> UI automatically asks Android shell to verify signature.
@@ -2289,7 +2289,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       await waitUi21(() => String(location.href || "").startsWith("qingzhou://update/verify?"), 8000, "native verify link");
       const verifyUrl1 = new URL(location.href);
       const verifyRid1 = verifyUrl1.searchParams.get("rid");
-      if (verifyUrl1.searchParams.get("file") !== "update-31.apk" || verifyUrl1.searchParams.get("vc") !== "31" || verifyUrl1.searchParams.get("sha256") !== shaUi21 || verifyUrl1.searchParams.get("size") !== String(apkUi21.length) || !verifyRid1) fail("v21 native verify link params wrong: " + String(location.href).slice(0, 240));
+      if (verifyUrl1.searchParams.get("file") !== "update-32.apk" || verifyUrl1.searchParams.get("vc") !== "32" || verifyUrl1.searchParams.get("sha256") !== shaUi21 || verifyUrl1.searchParams.get("size") !== String(apkUi21.length) || !verifyRid1) fail("v21 native verify link params wrong: " + String(location.href).slice(0, 240));
       if (byId.btnUpdateAction.textContent !== "校验签名中…" || !byId.btnUpdateAction.disabled || byId.updateBadge.textContent !== "校验签名") fail("v21 verifying-native UI state wrong: " + byId.updateBadge.textContent + " / " + byId.btnUpdateAction.textContent);
       if (!reqUi21.includes("/good.apk") || byId.updateProgress.hidden || byId.updateProgressFill.style.width !== "100%") fail("v21 verify state should hide install and show completed SHA progress: " + byId.updateProgressFill.style.width);
       if (html.includes("下载并直接安装") || byId.updateMessage.textContent.includes("已经安装")) fail("v21 must not claim/offer silent install");
@@ -2320,7 +2320,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       if (!String(location.href || "").startsWith("qingzhou://update/install?")) fail("v21 install click did not send qingzhou://update/install: " + String(location.href || ""));
       const installUrl1 = new URL(location.href);
       const installRid1 = installUrl1.searchParams.get("rid");
-      if (installUrl1.searchParams.get("file") !== "update-31.apk" || installUrl1.searchParams.get("vc") !== "31" || installUrl1.searchParams.get("sha256") !== shaUi21 || !installRid1) fail("v21 native install link params wrong: " + String(location.href).slice(0, 220));
+      if (installUrl1.searchParams.get("file") !== "update-32.apk" || installUrl1.searchParams.get("vc") !== "32" || installUrl1.searchParams.get("sha256") !== shaUi21 || !installRid1) fail("v21 native install link params wrong: " + String(location.href).slice(0, 220));
       if (byId.btnUpdateAction.textContent !== "正在打开系统安装器…" || !byId.btnUpdateAction.disabled) fail("v21 install pending UI state wrong");
       ctx.qzUpdateNative(JSON.stringify({ action: "install", ok: false, needs_permission: true, rid: installRid1, error: "请先允许「安装未知应用」，授权后返回再点安装" }));
       await sleep(250);
@@ -2339,7 +2339,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       if (!byId.updateMessage.textContent.includes("不会静默安装") || byId.btnUpdateAction.textContent !== "安装") fail("v21 launched message/button wrong: " + byId.updateMessage.textContent);
 
       // Local update.json selection: slow download -> progress -> cancel -> cleanup/cancelled, then same-version local -> latest.
-      const slowM = manifestForUi({ versionCode: 32, versionName: "0.32.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "缓慢下载测试" });
+      const slowM = manifestForUi({ versionCode: 33, versionName: "0.33.0-slow", apk_url: baseUi21 + "/slow.apk", notes: "缓慢下载测试" });
       await chooseLocalUi21(slowM); await sleep(250);
       if (byId.updateBadge.textContent !== "发现新版" || byId.btnUpdateAction.textContent !== "开始更新") fail("v21 local manifest check UI wrong: " + byId.updateBadge.textContent + " / " + byId.updateMessage.textContent.slice(0, 150));
       location.href = "";
@@ -2353,7 +2353,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 180000);
       const stCancelUi21 = await ev("api", "/api/update/status");
       if (stCancelUi21.state !== "cancelled" || stCancelUi21.file_name) fail("v21 cancelled state wrong: " + JSON.stringify({ state: stCancelUi21.state, file: stCancelUi21.file_name }));
 
-      const sameM = manifestForUi({ versionCode: 30, versionName: "0.30.0", notes: "same" });
+      const sameM = manifestForUi({ versionCode: 31, versionName: "0.31.0", notes: "same" });
       await chooseLocalUi21(sameM); await sleep(200);
       if (byId.updateBadge.textContent !== "已最新" || byId.btnUpdateAction.textContent !== "检查更新" || !byId.updateMessage.textContent.includes("已是最新") || !byId.updateMeta.hidden || !byId.updateNotes.hidden) fail("v21 latest UI wrong: " + JSON.stringify({ badge: byId.updateBadge.textContent, btn: byId.btnUpdateAction.textContent, msg: byId.updateMessage.textContent, metaHidden: byId.updateMeta.hidden, notesHidden: byId.updateNotes.hidden }));
 

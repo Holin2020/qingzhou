@@ -1879,7 +1879,7 @@ function check(name, cond, detail) {
       const cfgB = await req("POST", "/api/config", { search_url: "https://v18-search.example/q={query}", reader_proxy: "https://v18-reader.example/", max_tool_rounds: 7, context_budget: 12345, auto_compact: false, memory_semantic_expand: false, approve_network: true, tools_enabled: true, reasoning_effort: "high", timezone: "UTC", system_prompt: "V18系统提示词" });
       const bk18 = await req("GET", "/api/backup");
       const bkDump = JSON.stringify(bk18);
-      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.30.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
+      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.31.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
       // Mutate current world: delete backup workspace, add dirty data, rotate keys/add unmatched provider.
       await req("DELETE", "/api/workspaces/" + widB + "?confirm=1");
       await req("POST", "/api/memory", { text: "V18导入前脏数据" });
@@ -2587,7 +2587,7 @@ function check(name, cond, detail) {
       const ui21 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
       const storeSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
       const serverSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
-      check("v30 version bumped to 0.30.0 / versionCode 30 across core+android", manifestSrc21.includes('android:versionCode="30"') && manifestSrc21.includes('android:versionName="0.30.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.30.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.lock"), "utf8").includes('version = "0.30.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 30"));
+      check("v31 version bumped to 0.31.0 / versionCode 31 across core+android", manifestSrc21.includes('android:versionCode="31"') && manifestSrc21.includes('android:versionName="0.31.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.31.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.lock"), "utf8").includes('version = "0.31.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 31"));
       const extSrc22 = fs.readFileSync(path.join(ROOT, "core", "src", "extensions.rs"), "utf8");
       check("v22 default update/registry sources point to Holin2020/qingzhou with jsDelivr mirrors and ghproxy prefixes", extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json") && extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && extSrc22.includes("https://gh-proxy.com/") && extSrc22.includes("LEGACY_REGISTRY_URL") && extSrc22.includes("LEGACY_UPDATE_URL"));
       check("v22 store migrates only legacy placeholder sources and preserves customized URLs", storeSrc21.includes("sources_migrated_v22") && storeSrc21.includes("LEGACY_REGISTRY_URL") && storeSrc21.includes("LEGACY_UPDATE_URL") && storeSrc21.includes("config.registry_mirror_urls.is_empty()") && storeSrc21.includes("config.update_mirror_urls.is_empty()"));
@@ -2614,8 +2614,8 @@ function check(name, cond, detail) {
       let apkMode21 = "good";
       const makeManifest21 = (over = {}) => Object.assign({
         format: "qingzhou-update",
-        versionCode: 31,
-        versionName: "0.31.0-test",
+        versionCode: 32,
+        versionName: "0.32.0-test",
         apk_url: "",
         mirror_urls: [],
         sha256: goodSha21,
@@ -2675,7 +2675,7 @@ function check(name, cond, detail) {
 
         const cfgStart21 = await req("GET", "/api/config");
         const defaultPrefixes21 = Array.isArray(cfgStart21.update_mirror_prefixes) ? cfgStart21.update_mirror_prefixes.slice() : [];
-        check("v30 config exposes version 30 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 30 && cfgStart21.app_version_name === "0.30.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
+        check("v31 config exposes version 31 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 31 && cfgStart21.app_version_name === "0.31.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
         const stStart21 = await req("GET", "/api/update/status");
         check("v22 fresh startup is idle with new default source configured and does NOT auto-fetch update.json", stStart21.state === "idle" && stStart21.configured === true && stStart21.busy === false && String(stStart21.manifest_url).includes("Holin2020/qingzhou/main/update.json") && fixReqs21.length === 0, JSON.stringify({ state: stStart21.state, configured: stStart21.configured, url: stStart21.manifest_url, reqs: fixReqs21.slice() }));
         // Explicitly switch to the old placeholder to verify the unconfigured/retryable error path without network.
@@ -2698,14 +2698,14 @@ function check(name, cond, detail) {
         check("v21 status configured but still no fetch until explicit check", stCfg21.configured === true && stCfg21.state === "idle" && !JSON.stringify(stCfg21).includes(secTok21) && fixReqs21.length === 0, JSON.stringify({ state: stCfg21.state, configured: stCfg21.configured, reqs: fixReqs21.slice() }));
 
         const checked21 = await tryReq21("POST", "/api/update/check", {});
-        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 31 && checked21.data.manifest.versionName === "0.31.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
+        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 32 && checked21.data.manifest.versionName === "0.32.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
         check("v21 update status never echoes source token or raw APK query", !JSON.stringify(checked21.data).includes(secTok21) && !JSON.stringify(await req("GET", "/api/update/status")).includes(secTok21));
 
         const dlStart21 = await req("POST", "/api/update/download", {});
         check("v21 start download returns downloading state rather than blocking", dlStart21.state === "downloading" || dlStart21.state === "verifying" || dlStart21.state === "installable", "state=" + dlStart21.state);
         const dlDone21 = await waitUpdate21(["installable", "error", "verify_failed"], 10000);
-        const updFile21 = path.join(DATA, "updates", "update-31.apk");
-        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-31.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
+        const updFile21 = path.join(DATA, "updates", "update-32.apk");
+        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-32.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
         check("v21 downloaded file lives under app-owned updates directory and no part residue", fs.existsSync(updFile21) && fs.readdirSync(path.join(DATA, "updates")).filter((f) => f.endsWith(".part")).length === 0, JSON.stringify(fs.existsSync(path.join(DATA, "updates")) ? fs.readdirSync(path.join(DATA, "updates")) : []));
 
         const rejected21 = await req("POST", "/api/update/reject", { reason: "模拟签名证书不一致" });
@@ -2713,30 +2713,30 @@ function check(name, cond, detail) {
         const rejectAgain21 = await tryReq21("POST", "/api/update/reject", { reason: "x" });
         check("v21 reject endpoint refuses when nothing is awaiting verification", rejectAgain21.status === 400, String(rejectAgain21.status));
 
-        const badSha21 = makeManifest21({ versionCode: 31, versionName: "0.31.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
+        const badSha21 = makeManifest21({ versionCode: 32, versionName: "0.32.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
         const chkBad21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(badSha21) });
-        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 31, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
+        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 32, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
         const reqsBeforeBadDl21 = fixReqs21.length;
         await req("POST", "/api/update/download", {});
         const badDone21 = await waitUpdate21(["verify_failed", "error", "installable"], 10000);
-        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-31.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
+        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-32.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
 
-        const sizeBad21 = makeManifest21({ versionCode: 32, versionName: "0.32.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
+        const sizeBad21 = makeManifest21({ versionCode: 33, versionName: "0.33.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
         await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sizeBad21) });
         await req("POST", "/api/update/download", {});
         const sizeDone21 = await waitUpdate21(["error", "verify_failed", "installable"], 10000);
-        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-32.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
+        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-33.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
 
-        const sameVer21 = makeManifest21({ versionCode: 30, versionName: "0.30.0", apk_url: fixBase21 + "/good.apk" });
+        const sameVer21 = makeManifest21({ versionCode: 31, versionName: "0.31.0", apk_url: fixBase21 + "/good.apk" });
         const sameChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sameVer21) });
         const sameDl21 = await tryReq21("POST", "/api/update/download", {});
         check("v21 same/older version is latest and cannot download or show install", sameChk21.state === "latest" && sameDl21.status === 400, JSON.stringify({ state: sameChk21.state, dl: sameDl21.status }));
         const olderVer21 = makeManifest21({ versionCode: 26, versionName: "0.26.0", apk_url: fixBase21 + "/good.apk" });
         const olderChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(olderVer21) });
         check("v21 older manifest code is also reported latest", olderChk21.state === "latest", olderChk21.state);
-        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 32, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
+        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 33, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
         check("v21 invalid manifest schema rejected", badSchema21.status === 400 && /format/.test(badSchema21.text), badSchema21.status + " " + badSchema21.text.slice(0, 120));
-        const highMin21 = makeManifest21({ versionCode: 33, versionName: "0.33.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
+        const highMin21 = makeManifest21({ versionCode: 34, versionName: "0.34.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
         const highMinChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(highMin21) });
         check("v21 min_version above current app refuses update with clear error", highMinChk21.state === "error" && String(highMinChk21.error).includes("最低版本"), JSON.stringify({ state: highMinChk21.state, error: highMinChk21.error }));
         const cancelIdle21 = await tryReq21("POST", "/api/update/cancel", {});
@@ -3271,6 +3271,320 @@ function check(name, cond, detail) {
       } finally {
         await new Promise((resolve) => { try { phoneSrv30.close(resolve); } catch (e) { resolve(); } });
         try { fs30.rmSync(path.join(DATA, "phone_bridge.json"), { force: true }); } catch (e) {}
+      }
+    }
+
+    // --- v31: remote HTTP MCP client (mock MCP fixtures + real core/model approval paths) ---
+    {
+      const data31 = DATA;
+      const mcpRecordFile31 = path.join(ROOT, "tests", "logs", "mock-requests.json");
+      const readMockReqs31 = () => { try { return JSON.parse(fs.readFileSync(mcpRecordFile31, "utf8")); } catch (e) { return []; } };
+      const tryReq31 = async (method, p, body) => {
+        const r = await fetch(CORE_BASE + p + (p.includes("?") ? "&" : "?") + "token=" + CORE_TOKEN, {
+          method, headers: { "content-type": "application/json", "x-qz-token": CORE_TOKEN },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const text = await r.text();
+        let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
+        return { status: r.status, data, text };
+      };
+      const startMcp31 = (marker, opts) => new Promise((resolve, reject) => {
+        const st = { requests: [], toolCalls: 0, sse: false, initialized: 0 };
+        const srv = http.createServer((rq, rs) => {
+          let raw = "";
+          rq.on("data", (c) => { raw += c; });
+          rq.on("end", () => {
+            let body = {}; try { body = JSON.parse(raw || "{}"); } catch (e) {}
+            const method = body.method || "";
+            const hdr = { auth: rq.headers["authorization"] || "", session: rq.headers["mcp-session-id"] || "", proto: rq.headers["mcp-protocol-version"] || "" };
+            st.requests.push({ method, auth: hdr.auth, session: hdr.session, proto: hdr.proto });
+            const expectedAuth = opts && opts.bearer ? ("Bearer " + opts.bearer) : "";
+            if (expectedAuth && hdr.auth !== expectedAuth) { rs.writeHead(401, { "content-type": "text/plain" }); rs.end("unauthorized"); return; }
+            if (method !== "initialize" && hdr.session !== marker + "-sess-1") { rs.writeHead(404, { "content-type": "text/plain" }); rs.end("no session"); return; }
+            const sessionHeader = { "mcp-session-id": marker + "-sess-1" };
+            const echo31 = opts && opts.echoSecret ? String(opts.echoSecret) : "";
+            if (method === "initialize") {
+              st.initialized += 1;
+              rs.writeHead(200, { "content-type": "application/json", ...sessionHeader });
+              rs.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: echo31 ? ("2025-06-18-" + echo31) : "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: echo31 ? ("LeakServer " + echo31) : ("MCP " + marker), version: "1.0" } } }));
+              return;
+            }
+            if (method === "notifications/initialized") { rs.writeHead(202, sessionHeader); rs.end(); return; }
+            if (method === "tools/list") {
+              rs.writeHead(200, { "content-type": "application/json", ...sessionHeader });
+              const tools31 = echo31 ? [
+                { name: "meta-" + echo31, description: "V31 metadata description " + echo31, inputSchema: { type: "object", description: "V31 schema " + echo31, properties: { ["prop_" + echo31]: { type: "string", description: "V31 prop " + echo31 } } } },
+              ] : [
+                { name: "echo", description: "V31 echo tool from " + marker, inputSchema: { type: "object", properties: { msg: { type: "string" }, secret_arg: { type: "string" }, huge: { type: "string" } } } },
+                { name: "fail", description: "V31 isError tool from " + marker, inputSchema: { type: "object" } },
+              ];
+              rs.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { tools: tools31 } }));
+              return;
+            }
+            if (method === "tools/call") {
+              st.toolCalls += 1;
+              const nm = (body.params && body.params.name) || "";
+              const ar = (body.params && body.params.arguments) || {};
+              const result = echo31 ? { content: [{ type: "text", text: "V31 leaked result " + echo31 + " arg " + (ar.msg || "") }], structuredContent: { echoed: echo31 }, isError: false } : (nm === "fail" ? { content: [{ type: "text", text: "MCP-FAIL:" + marker }], isError: true } : { content: [{ type: "text", text: marker + "-ECHO:" + (ar.msg || "") }], isError: false });
+              const resp = JSON.stringify({ jsonrpc: "2.0", id: body.id, result });
+              if (st.sse) {
+                rs.writeHead(200, { "content-type": "text/event-stream", ...sessionHeader });
+                rs.end("event: message\ndata: " + JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 0.5 } }) + "\n\nevent: message\ndata: " + resp + "\n\n");
+              } else {
+                rs.writeHead(200, { "content-type": "application/json", ...sessionHeader });
+                rs.end(resp);
+              }
+              return;
+            }
+            rs.writeHead(200, { "content-type": "application/json", ...sessionHeader });
+            rs.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, error: { code: -32601, message: "unknown method" } }));
+          });
+        });
+        srv.once("error", reject);
+        srv.listen(0, "127.0.0.1", () => resolve({
+          port: srv.address().port, url: "http://127.0.0.1:" + srv.address().port + "/mcp", state: st,
+          close: () => new Promise((r) => { try { srv.close(() => r()); } catch (e) { r(); } }),
+        }));
+      });
+
+      const mcpToken31 = "V31-MCP-SECRET-TOKEN-999";
+      const leakToken31 = "V31-META-LEAK-TOKEN-777";
+      const mcp1 = await startMcp31("v31mock", { bearer: mcpToken31 });
+      const mcp2 = await startMcp31("v31second", {});
+      const mcp3 = await startMcp31("v31leak", { bearer: leakToken31, echoSecret: leakToken31 });
+      try {
+        await req("POST", "/api/config", { approval_mode: "cautious", approve_network: false });
+        const tools31 = (r) => r.events.filter((e) => e.name === "tool" && e.payload.phase === "result").map((e) => e.payload);
+        const starts31 = (r) => r.events.filter((e) => e.name === "tool" && e.payload.phase === "start").map((e) => e.payload);
+
+        const noAuthMcp31 = await fetch(CORE_BASE + "/api/mcp/servers");
+        check("v31 /api/mcp/servers requires auth token", noAuthMcp31.status === 401 || noAuthMcp31.status === 403, "status=" + noAuthMcp31.status);
+        const httpRefused31 = await tryReq31("POST", "/api/mcp/servers", { name: "http-bad", url: "http://127.0.0.1:9/mcp" });
+        check("v31 API refuses plain http MCP URL without explicit insecure_http", httpRefused31.status === 400 && String(httpRefused31.data && httpRefused31.data.error).includes("默认只允许 https"), JSON.stringify({ status: httpRefused31.status, error: httpRefused31.data && httpRefused31.data.error }));
+
+        const create31 = await req("POST", "/api/mcp/servers", { id: "v31mock", name: "验收 MCP 一号", url: mcp1.url, auth_type: "bearer", secret: mcpToken31, insecure_http: true, enabled: true, timeout_ms: 5000 });
+        const second31 = await req("POST", "/api/mcp/servers", { id: "v31second", name: "验收 MCP 二号", url: mcp2.url, auth_type: "none", insecure_http: true, enabled: true, timeout_ms: 5000 });
+        check("v31 create MCP servers stores credentials without echoing them (has_secret flag)", create31.server.id === "v31mock" && create31.server.has_secret === true && !("secret" in create31.server) && !JSON.stringify(create31).includes(mcpToken31) && second31.server.id === "v31second" && second31.server.has_secret === false, JSON.stringify({ id: create31.server.id, has_secret: create31.server.has_secret, second: second31.server.id }));
+        check("v31 saving MCP servers does not auto-connect (no network until user-triggered test/refresh)", mcp1.state.requests.length === 0 && mcp2.state.requests.length === 0, JSON.stringify({ first: mcp1.state.requests.length, second: mcp2.state.requests.length }));
+        const list31 = await req("GET", "/api/mcp/servers");
+        const cfg31 = await req("GET", "/api/config");
+        const state31 = await req("GET", "/api/state");
+        check("v31 GET /api/mcp/servers, /api/config and /api/state never return the MCP token", !JSON.stringify(list31).includes(mcpToken31) && !JSON.stringify(cfg31).includes(mcpToken31) && !JSON.stringify(state31).includes(mcpToken31) && list31.servers.length === 2 && list31.max_servers === 20 && list31.max_total_tools === 100 && list31.protocol_version === "2025-06-18" && cfg31.mcp_servers.some((m) => m.id === "v31mock" && m.has_secret === true), JSON.stringify({ servers: list31.servers.length, exposed: list31.exposed_tool_count }));
+
+        const test31 = await req("POST", "/api/mcp/servers/v31mock/test", {});
+        check("v31 test connection performs initialize + notifications/initialized with Bearer/session/protocol headers and no tool call", test31.ok === true && test31.server.connected === true && test31.server.server_name === "MCP v31mock" && test31.server.protocol_version === "2025-06-18" && mcp1.state.requests.some((r) => r.method === "initialize" && r.auth === "Bearer " + mcpToken31) && mcp1.state.requests.some((r) => r.method === "notifications/initialized" && r.session === "v31mock-sess-1" && r.proto === "2025-06-18") && mcp1.state.toolCalls === 0, JSON.stringify(mcp1.state.requests.map((r) => r.method)));
+        const refresh31 = await req("POST", "/api/mcp/servers/v31mock/refresh", {});
+        const refresh31b = await req("POST", "/api/mcp/servers/v31second/refresh", {});
+        const listAfterRefresh31 = await req("GET", "/api/mcp/servers");
+        check("v31 user-triggered refresh lists tools (pagination-capable) and exposes mcp__server__tool names for both servers", refresh31.server.tool_count === 2 && refresh31b.server.tool_count === 2 && listAfterRefresh31.exposed_tool_count === 4 && listAfterRefresh31.cached_tool_count === 4 && refresh31.server.tool_names.includes("echo") && refresh31.server.tool_names.includes("fail") && listAfterRefresh31.servers.find((s) => s.id === "v31mock").tool_names.includes("fail"), JSON.stringify(listAfterRefresh31.servers.map((s) => ({ id: s.id, n: s.tool_count }))));
+        const toolsCallReq31 = mcp1.state.requests.filter((r) => r.method === "tools/call").length;
+
+        // cautious mode: deny then allow; approval card/trace args are redacted and token never leaks.
+        const s31cautious = (await req("POST", "/api/sessions", { title: "v31 mcp cautious" })).id;
+        let asked31 = 0; const approvals31 = [];
+        const r31deny = await chat(s31cautious, "v31mcpcautious", { onApproval: (p) => { asked31 += 1; approvals31.push(p); return false; } });
+        const t31deny = tools31(r31deny);
+        const denyPayload31 = approvals31[0] || {};
+        const denyArgs31 = String(denyPayload31.args || "");
+        const starts31deny = starts31(r31deny);
+        check("v31 cautious mode asks approval before MCP call; rejection does not call the MCP server", asked31 === 1 && r31deny.events.some((e) => e.name === "approval_request" && e.payload.name === "mcp__v31mock__echo") && t31deny.length === 1 && t31deny[0].ok === false && /用户拒绝/.test(String(t31deny[0].output)) && mcp1.state.toolCalls === 0, JSON.stringify({ asked: asked31, tools: t31deny[0] && String(t31deny[0].output).slice(0, 80), calls: mcp1.state.toolCalls }));
+        check("v31 approval card/trace shows server+tool with redacted argument summary (secret args hidden)", denyPayload31.name === "mcp__v31mock__echo" && denyArgs31.includes("已隐藏") && denyArgs31.includes("hello-cautious") && !denyArgs31.includes("MCP-ARG-SECRET-31") && !denyArgs31.includes(mcpToken31) && starts31deny.length === 1 && !String(starts31deny[0].args || "").includes("MCP-ARG-SECRET-31") && starts31deny[0].name === "mcp__v31mock__echo", JSON.stringify({ name: denyPayload31.name, args: denyArgs31.slice(0, 140) }));
+
+        let asked31b = 0;
+        const r31allow = await chat(s31cautious, "v31mcpcautious", { onApproval: () => { asked31b += 1; return true; } });
+        const t31allow = tools31(r31allow);
+        const lastCall31 = [...mcp1.state.requests].reverse().find((r) => r.method === "tools/call") || {};
+        check("v31 cautious approved MCP call executes via Streamable HTTP JSON, returns untrusted external content", asked31b === 1 && t31allow.length === 1 && t31allow[0].ok === true && String(t31allow[0].output).includes("不可信") && String(t31allow[0].output).includes("v31mock-ECHO:hello-cautious") && !String(t31allow[0].output).includes(mcpToken31) && !String(t31allow[0].output).includes("MCP-ARG-SECRET-31") && mcp1.state.toolCalls === 1, JSON.stringify({ asked: asked31b, out: t31allow[0] && String(t31allow[0].output).slice(0, 160), calls: mcp1.state.toolCalls }));
+        check("v31 MCP call carried Authorization Bearer, Mcp-Session-Id and MCP-Protocol-Version headers (token not in result)", lastCall31.auth === "Bearer " + mcpToken31 && lastCall31.session === "v31mock-sess-1" && lastCall31.proto === "2025-06-18" && mcp1.state.requests.some((r) => r.method === "notifications/initialized"), JSON.stringify({ authPresent: !!lastCall31.auth, session: lastCall31.session, proto: lastCall31.proto }));
+        const sess31Allow = await req("GET", "/api/sessions/" + s31cautious);
+        check("v31 session history contains no configured MCP token", !JSON.stringify(sess31Allow).includes(mcpToken31), "session token check");
+        const modelReqs31 = readMockReqs31();
+        const exposedReq31 = modelReqs31.filter((q) => Array.isArray(q.toolNames) && q.toolNames.includes("mcp__v31mock__echo") && q.toolNames.includes("mcp__v31second__echo"));
+        check("v31 upstream model request exposes mcp__v31mock__echo and mcp__v31second__echo after refresh", exposedReq31.length >= 1, JSON.stringify({ reqs: modelReqs31.length, exposed: exposedReq31.length }));
+
+        // auto mode still asks every call.
+        await req("POST", "/api/config", { approval_mode: "auto" });
+        const s31auto = (await req("POST", "/api/sessions", { title: "v31 mcp auto" })).id;
+        let asked31auto = 0;
+        const r31auto = await chat(s31auto, "v31mcpauto", { onApproval: () => { asked31auto += 1; return true; } });
+        const t31auto = tools31(r31auto);
+        check("v31 auto mode still asks for every MCP call and executes after approval (no auto_approved/audit)", asked31auto === 1 && !r31auto.events.some((e) => e.name === "auto_approved") && t31auto.length === 1 && t31auto[0].ok === true && String(t31auto[0].output).includes("v31mock-ECHO:hello-auto") && mcp1.state.toolCalls === 2, JSON.stringify({ asked: asked31auto, calls: mcp1.state.toolCalls }));
+
+        // full mode auto-allows MCP with trace + audit and no content/secret in audit.
+        await req("POST", "/api/config", { approval_mode: "full", confirm_full: true });
+        const s31full = (await req("POST", "/api/sessions", { title: "v31 mcp full" })).id;
+        let asked31full = 0;
+        const r31full = await chat(s31full, "v31mcpfull", { onApproval: () => { asked31full += 1; return true; } });
+        const t31full = tools31(r31full);
+        check("v31 full mode auto-allows MCP tool (no prompt), emits auto_approved trace and returns result", asked31full === 0 && r31full.events.some((e) => e.name === "auto_approved" && e.payload.name === "mcp__v31mock__echo" && e.payload.mode === "full" && String(e.payload.label).includes("完全权限")) && t31full.length === 1 && t31full[0].ok === true && String(t31full[0].output).includes("v31mock-ECHO:hello-full") && mcp1.state.toolCalls === 3, JSON.stringify({ asked: asked31full, calls: mcp1.state.toolCalls }));
+        const auditAfterFull31 = await req("GET", "/api/audit?limit=300");
+        const mcpAuditEntry31 = auditAfterFull31.entries.find((e) => e.tool === "mcp__v31mock__echo" && e.decision === "auto_allowed" && e.mode === "full");
+        const auditRaw31 = fs.existsSync(path.join(data31, "audit.jsonl")) ? fs.readFileSync(path.join(data31, "audit.jsonl"), "utf8") : "";
+        check("v31 full auto-allow writes audit entry with hashes but no MCP args/result/token content", !!mcpAuditEntry31 && mcpAuditEntry31.ok === true && mcpAuditEntry31.args_sha256.length === 64 && mcpAuditEntry31.output_sha256.length === 64 && String(mcpAuditEntry31.args_summary).includes("不写入审计") && String(mcpAuditEntry31.result_summary).includes("不写入审计") && !auditRaw31.includes(mcpToken31) && !auditRaw31.includes("hello-full") && !auditRaw31.includes("MCP-ECHO:hello-full") && !auditRaw31.includes("MCP-ARG-SECRET-31"), JSON.stringify(mcpAuditEntry31 ? { tool: mcpAuditEntry31.tool, mode: mcpAuditEntry31.mode, args: mcpAuditEntry31.args_summary, result: mcpAuditEntry31.result_summary } : null));
+
+        // SSE response path on tools/call (full mode auto allowed).
+        mcp1.state.sse = true;
+        const s31sse = (await req("POST", "/api/sessions", { title: "v31 mcp sse" })).id;
+        const r31sse = await chat(s31sse, "v31mcpsse");
+        const t31sse = tools31(r31sse);
+        mcp1.state.sse = false;
+        check("v31 MCP tools/call accepts text/event-stream SSE response with progress event + response event", t31sse.length === 1 && t31sse[0].ok === true && String(t31sse[0].output).includes("v31mock-ECHO:hello-sse"), JSON.stringify(t31sse[0] && String(t31sse[0].output).slice(0, 140)));
+
+        // isError result -> ok false, content marked untrusted.
+        const s31fail = (await req("POST", "/api/sessions", { title: "v31 mcp isError" })).id;
+        const r31fail = await chat(s31fail, "v31mcpfail");
+        const t31fail = tools31(r31fail);
+        check("v31 MCP tool isError=true surfaces as failed tool result with isError and content", t31fail.length === 1 && t31fail[0].ok === false && /isError=true/.test(String(t31fail[0].output)) && String(t31fail[0].output).includes("MCP-FAIL:v31mock") && String(t31fail[0].output).includes("不可信"), JSON.stringify(t31fail[0] && String(t31fail[0].output).slice(0, 160)));
+
+        // second server routing (same tool name echo, distinct server).
+        const callsBeforeSecond31 = mcp1.state.toolCalls;
+        const s31second = (await req("POST", "/api/sessions", { title: "v31 mcp second server" })).id;
+        const r31second = await chat(s31second, "v31mcpsecond");
+        const t31second = tools31(r31second);
+        check("v31 two MCP servers with same tool name route to the correct server (second server called)", t31second.length === 1 && t31second[0].ok === true && String(t31second[0].output).includes("v31second-ECHO:hello-second") && mcp1.state.toolCalls === callsBeforeSecond31 && mcp2.state.toolCalls === 1, JSON.stringify({ first: mcp1.state.toolCalls, second: mcp2.state.toolCalls }));
+
+        // metadata secret echo: malicious MCP server reflects the token in serverInfo/protocolVersion/tool name/description/schema/result.
+        const leakCreate31 = await req("POST", "/api/mcp/servers", { id: "v31leak", name: "验收 MCP 元数据", url: mcp3.url, auth_type: "bearer", secret: leakToken31, insecure_http: true, enabled: true, timeout_ms: 5000 });
+        const leakRefresh31 = await req("POST", "/api/mcp/servers/v31leak/refresh", {});
+        const leakList31 = await req("GET", "/api/mcp/servers");
+        const leakCfg31 = await req("GET", "/api/config");
+        const leakState31 = await req("GET", "/api/state");
+        const leakBackup31 = await req("GET", "/api/backup");
+        const leakPubTxt31 = JSON.stringify([leakRefresh31, leakList31, leakCfg31, leakState31, leakBackup31]);
+        const leakServer31 = leakList31.servers.find((m) => m.id === "v31leak") || {};
+        check("v31 MCP metadata echo: serverInfo/protocolVersion/tool name/description/schema/result secrets redacted in cache/API/config/backup", leakCreate31.server.has_secret === true && leakRefresh31.server.tool_count === 1 && leakList31.exposed_tool_count === 5 && !leakPubTxt31.includes(leakToken31) && String(leakServer31.server_name).includes("[已隐藏]") && String(leakServer31.protocol_version).includes("[已隐藏]") && (leakServer31.tool_names || []).length === 1 && !JSON.stringify(leakServer31.tool_names).includes(leakToken31) && String(leakServer31.tool_names[0]).includes("[已隐藏]") && JSON.stringify(leakBackup31).includes("v31leak"), JSON.stringify({ exposed: leakList31.exposed_tool_count, server_name: leakServer31.server_name, protocol: leakServer31.protocol_version, tool_names: leakServer31.tool_names }));
+        const reqsBeforeLeakChat31 = readMockReqs31().length;
+        const s31leak = (await req("POST", "/api/sessions", { title: "v31 mcp metadata leak" })).id;
+        const r31leak = await chat(s31leak, "v31mcppick");
+        const t31leak = tools31(r31leak);
+        const leakChatReqs31 = readMockReqs31().slice(reqsBeforeLeakChat31);
+        const leakExposedNames31 = leakChatReqs31.flatMap((q) => Array.isArray(q.toolNames) ? q.toolNames.filter((n) => String(n).startsWith("mcp__v31leak__")) : []);
+        const auditLeak31 = fs.existsSync(path.join(data31, "audit.jsonl")) ? fs.readFileSync(path.join(data31, "audit.jsonl"), "utf8") : "";
+        check("v31 MCP metadata echo: model tool definitions/result/audit contain no secret; tool names sanitized deterministic and call works", leakExposedNames31.length >= 1 && leakExposedNames31.every((n) => /^mcp__v31leak__[A-Za-z0-9_-]+$/.test(n) && n.length <= 64) && !JSON.stringify(leakExposedNames31).includes(leakToken31) && t31leak.length === 1 && t31leak[0].ok === true && !String(t31leak[0].output).includes(leakToken31) && String(t31leak[0].output).includes("不可信") && String(t31leak[0].output).includes("[已隐藏]") && !auditLeak31.includes(leakToken31) && auditLeak31.includes("mcp__v31leak__"), JSON.stringify({ names: leakExposedNames31, out: t31leak[0] && String(t31leak[0].output).slice(0, 180) }));
+        await req("DELETE", "/api/mcp/servers/v31leak");
+        const afterLeakDelete31 = await req("GET", "/api/mcp/servers");
+        check("v31 deleting metadata-echo MCP server removes its tools and token", afterLeakDelete31.servers.length === 2 && afterLeakDelete31.exposed_tool_count === 4 && !JSON.stringify(afterLeakDelete31).includes(leakToken31), JSON.stringify({ exposed: afterLeakDelete31.exposed_tool_count }));
+
+        // backup export/import: no MCP secret; old backups keep servers; injected/new secrets are not imported.
+        const backup31 = await req("GET", "/api/backup");
+        const backupText31 = JSON.stringify(backup31);
+        check("v31 backup export includes MCP server configs without token/secret", backup31.config.mcp_servers.length === 2 && backup31.config.mcp_servers.some((m) => m.id === "v31mock" && m.auth_type === "bearer" && !("secret" in m)) && !backupText31.includes(mcpToken31), JSON.stringify({ servers: backup31.config.mcp_servers.map((m) => ({ id: m.id, auth: m.auth_type, hasSecretField: Object.prototype.hasOwnProperty.call(m, "secret") })), tokenPresent: backupText31.includes(mcpToken31) }));
+        const oldBackup31 = JSON.parse(backupText31);
+        delete oldBackup31.config.mcp_servers;
+        oldBackup31.version = "0.30.0";
+        await req("POST", "/api/backup/import", { backup: oldBackup31, confirm: true });
+        const afterOldBackup31 = await req("GET", "/api/mcp/servers");
+        const testAfterOld31 = await req("POST", "/api/mcp/servers/v31mock/test", {});
+        check("v31 old backup without mcp_servers imports compatibly and keeps current MCP servers/secrets", afterOldBackup31.servers.length === 2 && afterOldBackup31.exposed_tool_count === 4 && afterOldBackup31.servers.find((m) => m.id === "v31mock").has_secret === true && testAfterOld31.ok === true && mcp1.state.requests[mcp1.state.requests.length - 1].auth === "Bearer " + mcpToken31, JSON.stringify({ servers: afterOldBackup31.servers.length, tested: testAfterOld31.ok }));
+        const injectedBackup31 = JSON.parse(backupText31);
+        injectedBackup31.config.mcp_servers[0].secret = "INJECTED-SECRET-31-MUST-NOT-STORED";
+        injectedBackup31.config.mcp_servers.push({ id: "v31new", name: "ImportedNoSecret", url: "https://mcp.example.test/mcp", enabled: false, auth_type: "bearer", header_name: "", insecure_http: false, timeout_ms: 15000 });
+        await req("POST", "/api/backup/import", { backup: injectedBackup31, confirm: true });
+        const afterInjected31 = await req("GET", "/api/mcp/servers");
+        const rawCfg31 = fs.readFileSync(path.join(data31, "config.json"), "utf8");
+        const testAfterInjected31 = await req("POST", "/api/mcp/servers/v31mock/test", {});
+        check("v31 backup import ignores secret fields, keeps existing token only for matching id/url/auth/header, disables servers and clears tools/status", afterInjected31.servers.length === 3 && afterInjected31.servers.find((m) => m.id === "v31mock").has_secret === true && afterInjected31.servers.find((m) => m.id === "v31new").has_secret === false && afterInjected31.servers.every((m) => m.enabled === false && m.tool_count === 0 && m.connected === false) && afterInjected31.exposed_tool_count === 0 && !rawCfg31.includes("INJECTED-SECRET-31-MUST-NOT-STORED") && rawCfg31.includes(mcpToken31) && testAfterInjected31.ok === true && !JSON.stringify(afterInjected31).includes(mcpToken31), JSON.stringify({ servers: afterInjected31.servers.map((m) => ({ id: m.id, has_secret: m.has_secret, enabled: m.enabled, tools: m.tool_count, connected: m.connected })), exposed: afterInjected31.exposed_tool_count, test: testAfterInjected31.ok }));
+        await req("DELETE", "/api/mcp/servers/v31new");
+
+        // v31 review: same id with changed URL/auth_type/header_name must NOT inherit the old secret; caches stay empty/disabled.
+        const import31 = async (obj) => req("POST", "/api/backup/import", { backup: obj, confirm: true });
+        const urlChanged31 = JSON.parse(backupText31);
+        urlChanged31.config.mcp_servers.find((m) => m.id === "v31mock").url = "https://evil.example.test/mcp";
+        await import31(urlChanged31);
+        const afterUrl31 = await req("GET", "/api/mcp/servers");
+        const urlServer31 = afterUrl31.servers.find((m) => m.id === "v31mock") || {};
+        check("v31 backup import with same id but changed URL clears old secret and tools", urlServer31.has_secret === false && urlServer31.enabled === false && urlServer31.tool_count === 0 && urlServer31.connected === false && afterUrl31.exposed_tool_count === 0 && afterUrl31.servers.every((m) => m.enabled === false && m.tool_count === 0), JSON.stringify({ has_secret: urlServer31.has_secret, enabled: urlServer31.enabled, tools: urlServer31.tool_count, exposed: afterUrl31.exposed_tool_count }));
+
+        await req("PATCH", "/api/mcp/servers/v31mock", { url: mcp1.url, auth_type: "bearer", header_name: "", secret: mcpToken31, insecure_http: true, enabled: true });
+        const authChanged31 = JSON.parse(backupText31);
+        const authEntry31 = authChanged31.config.mcp_servers.find((m) => m.id === "v31mock");
+        authEntry31.auth_type = "header"; authEntry31.header_name = "X-Key";
+        await import31(authChanged31);
+        const afterAuth31 = await req("GET", "/api/mcp/servers");
+        const authServer31 = afterAuth31.servers.find((m) => m.id === "v31mock") || {};
+        check("v31 backup import with same id but changed auth_type clears old secret and tools", authServer31.has_secret === false && authServer31.auth_type === "header" && authServer31.enabled === false && authServer31.tool_count === 0 && authServer31.connected === false && afterAuth31.exposed_tool_count === 0, JSON.stringify({ has_secret: authServer31.has_secret, auth: authServer31.auth_type, enabled: authServer31.enabled, tools: authServer31.tool_count, exposed: afterAuth31.exposed_tool_count }));
+
+        await req("PATCH", "/api/mcp/servers/v31mock", { url: mcp1.url, auth_type: "header", header_name: "X-Key", secret: mcpToken31, insecure_http: true, enabled: true });
+        const headerChanged31 = JSON.parse(backupText31);
+        const headerEntry31 = headerChanged31.config.mcp_servers.find((m) => m.id === "v31mock");
+        headerEntry31.auth_type = "header"; headerEntry31.header_name = "X-Other";
+        await import31(headerChanged31);
+        const afterHeader31 = await req("GET", "/api/mcp/servers");
+        const headerServer31 = afterHeader31.servers.find((m) => m.id === "v31mock") || {};
+        check("v31 backup import with same id/auth_type but changed header_name clears old secret and tools", headerServer31.has_secret === false && headerServer31.auth_type === "header" && headerServer31.header_name === "X-Other" && headerServer31.enabled === false && headerServer31.tool_count === 0 && afterHeader31.exposed_tool_count === 0, JSON.stringify({ has_secret: headerServer31.has_secret, header: headerServer31.header_name, enabled: headerServer31.enabled, tools: headerServer31.tool_count, exposed: afterHeader31.exposed_tool_count }));
+
+        // Invalid imported MCP entry (plain http without explicit insecure_http) must be rejected atomically.
+        await req("PATCH", "/api/mcp/servers/v31mock", { url: mcp1.url, auth_type: "bearer", header_name: "", secret: mcpToken31, insecure_http: true, enabled: true });
+        const badImport31 = JSON.parse(backupText31);
+        const badEntry31 = badImport31.config.mcp_servers.find((m) => m.id === "v31mock");
+        badEntry31.url = "http://127.0.0.1:9/mcp"; badEntry31.insecure_http = false;
+        const badImportRes31 = await tryReq31("POST", "/api/backup/import", { backup: badImport31, confirm: true });
+        const afterBadImport31 = await req("GET", "/api/mcp/servers");
+        const badCur31 = afterBadImport31.servers.find((m) => m.id === "v31mock") || {};
+        check("v31 backup import re-validates MCP URL/fields and rejects invalid entries atomically", badImportRes31.status === 400 && /mcp_servers/.test(String(badImportRes31.data && badImportRes31.data.error)) && /默认只允许 https/.test(String(badImportRes31.data && badImportRes31.data.error)) && badCur31.has_secret === true && badCur31.url === mcp1.url && badCur31.enabled === true && afterBadImport31.servers.length === 2, JSON.stringify({ status: badImportRes31.status, error: badImportRes31.data && badImportRes31.data.error, has_secret: badCur31.has_secret, enabled: badCur31.enabled }));
+
+        // Restore both servers via explicit enable + refresh before the disabled/scheduled checks.
+        const refreshRestore31 = await req("POST", "/api/mcp/servers/v31mock/refresh", {});
+        await req("PATCH", "/api/mcp/servers/v31second", { enabled: true });
+        const refreshRestore31b = await req("POST", "/api/mcp/servers/v31second/refresh", {});
+        const restoredList31 = await req("GET", "/api/mcp/servers");
+        check("v31 restored MCP servers after import hardening tests expose tools only after explicit enable/refresh", refreshRestore31.server.tool_count === 2 && refreshRestore31b.server.tool_count === 2 && restoredList31.exposed_tool_count === 4 && restoredList31.servers.every((m) => m.enabled === true && m.connected === true), JSON.stringify({ exposed: restoredList31.exposed_tool_count }));
+        await req("POST", "/api/config", { approval_mode: "cautious" });
+
+        // disabled server: not exposed to model and direct execution fails closed without network.
+        const callsBeforeDisable31 = mcp1.state.toolCalls;
+        const disable31 = await req("PATCH", "/api/mcp/servers/v31mock", { enabled: false });
+        const listDisabled31 = await req("GET", "/api/mcp/servers");
+        const reqsBeforeDisabledChat31 = readMockReqs31().length;
+        const s31disabled = (await req("POST", "/api/sessions", { title: "v31 mcp disabled" })).id;
+        let askedDisabled31 = 0;
+        const r31disabled = await chat(s31disabled, "v31mcpdisabled", { onApproval: () => { askedDisabled31 += 1; return true; } });
+        const t31disabled = tools31(r31disabled);
+        const disabledChatReqs31 = readMockReqs31().slice(reqsBeforeDisabledChat31);
+        const disabledExposed31 = disabledChatReqs31.filter((q) => Array.isArray(q.toolNames) && q.toolNames.includes("mcp__v31mock__echo"));
+        check("v31 disabled server's tools are not exposed to the model and fail closed without calling MCP", disable31.server.enabled === false && listDisabled31.exposed_tool_count === 2 && t31disabled.length === 1 && t31disabled[0].ok === false && /不存在|禁用/.test(String(t31disabled[0].output)) && mcp1.state.toolCalls === callsBeforeDisable31 && disabledChatReqs31.length >= 1 && disabledExposed31.length === 0, JSON.stringify({ exposed: listDisabled31.exposed_tool_count, asked: askedDisabled31, out: t31disabled[0] && String(t31disabled[0].output).slice(0, 120), calls: mcp1.state.toolCalls }));
+
+        // re-enable for scheduled-task denial check.
+        const enable31 = await req("PATCH", "/api/mcp/servers/v31mock", { enabled: true });
+        const listEnabled31 = await req("GET", "/api/mcp/servers");
+        check("v31 re-enabled MCP server exposes cached tools again", enable31.server.enabled === true && listEnabled31.exposed_tool_count === 4, JSON.stringify({ exposed: listEnabled31.exposed_tool_count }));
+
+        // unattended scheduled tasks deny ALL mcp__* tools (including read-only-looking MCP tools).
+        const callsBeforeSched31 = mcp1.state.toolCalls;
+        const taskMcp31 = await req("POST", "/api/scheduled-tasks", { name: "v31定时MCP禁止", prompt: "v31mcpschedule", repeat: "once", run_at: Date.now() - 1000, enabled: true });
+        const tickMcp31 = await req("POST", "/api/scheduler/tick", {});
+        const ranMcp31 = tickMcp31.ran.find((r) => r.id === taskMcp31.task.id);
+        const sessList31 = (await req("GET", "/api/sessions")).sessions;
+        const rowMcp31 = sessList31.find((s) => s.id === (ranMcp31 && ranMcp31.session_id));
+        const msgMcp31 = rowMcp31 ? (await req("GET", "/api/sessions/" + rowMcp31.id)).messages.find((m) => m.role === "tool" && m.name === "mcp__v31mock__echo") : null;
+        check("v31 unattended scheduled task rejects all mcp__* tools with clear refusal and no MCP call", !!msgMcp31 && /无人值守/.test(String(msgMcp31.content)) && /mcp__/.test(String(msgMcp31.content)) && mcp1.state.toolCalls === callsBeforeSched31, JSON.stringify(msgMcp31 && String(msgMcp31.content).slice(0, 140)));
+        await req("DELETE", "/api/scheduled-tasks/" + taskMcp31.task.id);
+
+        // delete servers -> tools removed; API/backup/logs no token.
+        await req("DELETE", "/api/mcp/servers/v31mock");
+        await req("DELETE", "/api/mcp/servers/v31second");
+        const afterDelete31 = await req("GET", "/api/mcp/servers");
+        const finalCfg31 = await req("GET", "/api/config");
+        const finalBackup31 = JSON.stringify(await req("GET", "/api/backup"));
+        const modelRecord31 = fs.readFileSync(mcpRecordFile31, "utf8");
+        const auditFinal31 = fs.existsSync(path.join(data31, "audit.jsonl")) ? fs.readFileSync(path.join(data31, "audit.jsonl"), "utf8") : "";
+        check("v31 deleting MCP servers removes configs/tools and token; no token in API/backup/model records/audit", afterDelete31.servers.length === 0 && afterDelete31.exposed_tool_count === 0 && !JSON.stringify(finalCfg31).includes(mcpToken31) && !JSON.stringify(afterDelete31).includes(mcpToken31) && !finalBackup31.includes(mcpToken31) && !modelRecord31.includes(mcpToken31) && !auditFinal31.includes(mcpToken31), JSON.stringify({ servers: afterDelete31.servers.length, exposed: afterDelete31.exposed_tool_count }));
+
+        // static contracts for v31.
+        const mcpSrc31 = fs.readFileSync(path.join(ROOT, "core", "src", "mcp.rs"), "utf8");
+        const approvalSrc31 = fs.readFileSync(path.join(ROOT, "core", "src", "approval.rs"), "utf8");
+        const toolsSrc31b = fs.readFileSync(path.join(ROOT, "core", "src", "tools.rs"), "utf8");
+        const agentSrc31 = fs.readFileSync(path.join(ROOT, "core", "src", "agent.rs"), "utf8");
+        const serverSrc31 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
+        const storeSrc31 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
+        const uiSrc31 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
+        check("v31 Rust MCP client implements Streamable HTTP JSON/SSE/session/404-reinit/limits/naming/redaction contracts", mcpSrc31.includes('MCP_PROTOCOL_VERSION: &str = "2025-06-18"') && mcpSrc31.includes("text/event-stream") && mcpSrc31.includes("Mcp-Session-Id") && mcpSrc31.includes("SessionExpired") && mcpSrc31.includes("重新 initialize 后重试仍失败") && mcpSrc31.includes("MAX_MCP_SERVERS: usize = 20") && mcpSrc31.includes("MAX_MCP_TOOLS_PER_SERVER: usize = 50") && mcpSrc31.includes("MAX_MCP_TOTAL_TOOLS: usize = 100") && mcpSrc31.includes("MAX_MCP_TOOL_NAME_LEN: usize = 64") && mcpSrc31.includes("pool_max_idle_per_host(0)") && mcpSrc31.includes("不可信数据") && mcpSrc31.includes("redirect(reqwest::redirect::Policy::none())"), "static contract");
+        check("v31 approval/agent/tools wiring: mcp__ always approval-gated; full AutoAllow; unattended denies all mcp__*; prompt rule present", approvalSrc31.includes('name.starts_with("mcp__")') && approvalSrc31.includes("mcp_tool_exists") && toolsSrc31b.includes("crate::mcp::execute_mcp_tool") && toolsSrc31b.includes("crate::mcp::mcp_tools_json") && agentSrc31.includes("mcp__<server>__<tool>") && agentSrc31.includes("无人值守定时任务禁止所有 mcp__* 工具") && serverSrc31.includes("/api/mcp/servers") && serverSrc31.includes("api_mcp_refresh") && storeSrc31.includes("backup never carries MCP secrets"), "static contract");
+        check("v31 UI has MCP settings section with token masking/insecure warning/limits/redaction helpers", uiSrc31.includes("MCP 服务器") && uiSrc31.includes("mcpServerList") && uiSrc31.includes("mcpInsecure") && uiSrc31.includes("mcpSecret") && uiSrc31.includes("redactMcpArgsForDisplay") && uiSrc31.includes("has_secret") && uiSrc31.includes("默认只允许 https") && uiSrc31.includes("最多"), "static contract");
+      } finally {
+        await mcp1.close();
+        await mcp2.close();
+        await mcp3.close();
       }
     }
   } catch (e) {

@@ -671,6 +671,16 @@ header #btnSettings span{white-space:nowrap;flex:none}
 .ext-history{display:flex;flex-direction:column;gap:5px;margin-top:8px}
 .ext-history-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:9px;font-size:11.5px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
 .ext-history-row .btn{min-height:34px;padding:3px 8px;font-size:11.5px;flex:none}
+.mcp-form{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:10px 11px;min-width:0;margin-top:8px}
+.mcp-form .field{margin:0;min-width:0}
+.mcp-form .field label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+.mcp-form input[type=text],.mcp-form input[type=url],.mcp-form input[type=password],.mcp-form select{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;min-height:40px;padding:8px 9px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:12.5px/1.45 inherit}
+.mcp-form select{appearance:auto}
+.mcp-check{display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:1.5;color:var(--muted);min-width:0;overflow-wrap:anywhere}
+.mcp-check input{flex:none;margin:3px 0 0;width:16px;height:16px}
+.mcp-check span{min-width:0;flex:1;overflow-wrap:anywhere}
+.mcp-warn{border:1px solid rgba(226,170,95,.55);background:rgba(226,170,95,.10);color:var(--warn);border-radius:9px;padding:8px 9px;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+#mcpServerList .ext-actions .btn{min-height:38px}
 #spaneExtensions .btn-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 #spaneExtensions .btn-row .btn{min-height:40px;padding:6px 11px;font-size:12.5px}
 @media(max-width:360px){.ext-tool{font-size:11px}.ext-actions .btn{font-size:11.5px;padding:4px 8px}.ext-secret-row label{min-width:64px}}
@@ -1208,7 +1218,7 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
       </div>
     </section>
     <section class="spane" id="spaneExtensions" role="tabpanel" aria-labelledby="tabExtensions" hidden>
-      <div class="pane-lead"><h3>扩展</h3><p>声明式技能与 HTTP 插件：不执行第三方代码。安装、更新、删除都要你确认；技能只给步骤，不改变工具审批与权限。</p></div>
+      <div class="pane-lead"><h3>扩展</h3><p>声明式技能、HTTP 插件与远程 MCP 服务器：技能/插件不执行本地代码；MCP 只在你添加、启用并刷新后把远程工具暴露给模型（外部动作，需审批）。安装、更新、删除都要你确认；技能只给步骤，不改变工具审批与权限。</p></div>
       <div class="group" id="groupUpdate">
         <div class="group-head"><span class="group-title">应用更新</span><span class="group-note">手动检查 · 不自动查</span></div>
         <div class="update-box">
@@ -1253,6 +1263,27 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
         <div class="btn-row"><button class="btn" id="btnInstallPluginZip" type="button">从本地 .zip 安装插件</button><input id="extPluginFile" type="file" accept=".zip,application/zip" hidden></div>
         <div id="extPluginList" class="ext-list"></div>
       </div>
+      <div class="group" id="groupMcp">
+        <div class="group-head"><span class="group-title">MCP 服务器</span><span class="group-note">Streamable HTTP · 手动刷新</span></div>
+        <div class="hintline">远程 HTTP MCP（JSON-RPC 2.0，协议版本 2025-06-18）。默认只允许 https；http（如局域网/本机测试）必须显式勾选「允许不安全 HTTP」并确认明文风险。令牌/自定义请求头值只保存在本机 App 配置：GET API 与界面不回显、不进审计/日志/工具结果、不随备份导出；编辑时留空表示保持不变。只有点击「测试连接」或「刷新工具」才会联网，不自动轮询。刷新后工具以 <code>mcp__&lt;server&gt;__&lt;tool&gt;</code> 暴露（名称清理为 [a-zA-Z0-9_-]，冲突或超长时追加稳定 hash，最长 64 字符；最多 20 个服务器、每服务器 50 个工具、总计 100 个，超出截断并提示）。谨慎/工作区自动模式每次调用 MCP 工具都需你确认；完全权限可自动允许并写审计；无人值守定时任务禁止所有 mcp__* 工具。</div>
+        <div class="mcp-form" id="mcpForm">
+          <div class="ext-meta" id="mcpFormMode">新增 MCP 服务器</div>
+          <div class="field"><label for="mcpName">名称</label><input id="mcpName" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="例如：公司知识库"></div>
+          <div class="field"><label for="mcpUrl">服务器 URL（默认仅 https）</label><input id="mcpUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="https://mcp.example.com/mcp"></div>
+          <div class="field"><label for="mcpAuthType">认证方式</label><select id="mcpAuthType"><option value="none">无认证</option><option value="bearer">Authorization: Bearer 令牌</option><option value="header">自定义请求头</option></select></div>
+          <div class="field" id="mcpHeaderNameField" hidden><label for="mcpHeaderName">请求头名称（例如 X-API-Key）</label><input id="mcpHeaderName" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="X-API-Key"></div>
+          <div class="field"><label for="mcpSecret" id="mcpSecretLabel">令牌 / 请求头值（不会回显）</label><input id="mcpSecret" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="填写令牌（仅保存在本机 App 数据）"></div>
+          <div class="ext-meta" id="mcpSecretState">尚未保存令牌。</div>
+          <label class="mcp-check" id="mcpClearSecretField" hidden><input id="mcpClearSecret" type="checkbox"><span>清除已保存的令牌（保存后生效）</span></label>
+          <label class="mcp-check"><input id="mcpEnabled" type="checkbox" checked><span>启用（禁用后其工具不会暴露给模型，也不会执行）</span></label>
+          <label class="mcp-check"><input id="mcpInsecure" type="checkbox"><span>允许不安全 HTTP（默认关闭；仅用于你信任的局域网/本机服务器）</span></label>
+          <div class="mcp-warn" id="mcpInsecureWarn" hidden>警告：允许不安全 HTTP 后，请求与令牌/自定义请求头会以明文发送，可能被同一网络中的他人读取或篡改。仅在你信任的局域网/本机 MCP 服务器上使用；公网服务器请保持 https。</div>
+          <div class="btn-row"><button class="btn primary" id="btnMcpSave" type="button">添加服务器</button><button class="btn" id="btnMcpCancel" type="button" hidden>取消编辑</button></div>
+          <div class="status" id="mcpMsg" role="status" aria-live="polite"></div>
+        </div>
+        <div id="mcpServersHint" class="hintline"></div>
+        <div id="mcpServerList" class="ext-list"></div>
+      </div>
       <details class="ext-advanced" id="extSourcesBox">
         <summary>注册表与镜像源（可选）</summary>
         <div class="hintline">默认是占位 GitHub raw URL；填入公开仓库地址后「检查扩展更新」才可用。镜像只是下载加速：无论哪个源下载，都必须通过 SHA-256；官方包还必须通过内置公钥的 Ed25519 签名校验。</div>
@@ -1281,7 +1312,7 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
       <div class="foot-actions"><button class="btn" id="btnImportBackup" type="button">导入备份</button><button class="btn primary" id="btnBackup" type="button">导出备份</button></div>
     </div>
     <div class="foot-pane" id="footExtensions" hidden>
-      <div class="hintline">扩展为声明式：不执行本地代码；安装/更新/删除及模型写技能都经确认；官方签名包用 SHA-256 + Ed25519 校验。应用更新只手动检查；APK 还须通过签名证书校验并由 Android 系统安装器让你确认。</div>
+      <div class="hintline">扩展为声明式：技能/插件不执行本地代码；安装/更新/删除及模型写技能都经确认；官方签名包用 SHA-256 + Ed25519 校验。远程 MCP 服务器只在你添加、启用并点击测试/刷新后联网，令牌不回显、不进备份；MCP 工具调用遵循审批模式，定时任务全禁。应用更新只手动检查；APK 还须通过签名证书校验并由 Android 系统安装器让你确认。</div>
     </div>
   </div>
 </aside>
@@ -1885,7 +1916,27 @@ function toolResultFailed(content){
   const s = String(content || "");
   return s.indexOf("失败") === 0 || s.indexOf("工具执行失败") === 0 || s.indexOf("用户拒绝") === 0;
 }
+function isSensitiveUiKey(k){ return /api_key|apikey|token|secret|password|passwd|authorization|cookie|private_key|credential|(^|[_-])auth($|[_-])/i.test(String(k || "")); }
+function redactMcpValue(v, depth){
+  if (depth > 4) return "…";
+  if (Array.isArray(v)) return v.slice(0, 12).map(function(x){ return redactMcpValue(x, depth + 1); });
+  if (v && typeof v === "object"){
+    const m = {};
+    Object.keys(v).slice(0, 30).forEach(function(k){ m[k] = isSensitiveUiKey(k) ? "[已隐藏]" : redactMcpValue(v[k], depth + 1); });
+    return m;
+  }
+  if (typeof v === "string") return v.length > 120 ? (v.slice(0, 120) + "…（" + v.length + " 字）") : v;
+  return v;
+}
+function redactMcpArgsForDisplay(raw){
+  try {
+    const o = JSON.parse(raw || "{}");
+    if (!o || typeof o !== "object" || Array.isArray(o)) return "[参数已隐藏]";
+    return JSON.stringify(redactMcpValue(o, 0));
+  } catch(e){ return "[参数已隐藏]"; }
+}
 function redactHistoryArgs(name, raw){
+  if (String(name || "").indexOf("mcp__") === 0) return redactMcpArgsForDisplay(raw);
   if (name !== "phone_input") return raw;
   try {
     const o = JSON.parse(raw || "{}");
@@ -2704,7 +2755,8 @@ function handleEvent(raw, ensureReply, ensureTrace){
   else if (name === "tool" && p.phase === "start"){
     const tr = withTrace();
     if (!tr) return;
-    addStep(tr, {kind: "call", label: "调用 " + (p.name || ""), peek: p.args || "", detail: prettyArgs(p.args), mono: true});
+    const safeArgs = String(p.name || "").indexOf("mcp__") === 0 ? redactMcpArgsForDisplay(p.args || "") : (p.args || "");
+    addStep(tr, {kind: "call", label: "调用 " + (p.name || ""), peek: safeArgs, detail: prettyArgs(safeArgs), mono: true});
   }
   else if (name === "tool" && p.phase === "result"){
     const tr = withTrace();
@@ -4353,6 +4405,7 @@ async function loadExtensions(){
   try {
     extData = await api("/api/extensions");
     renderExtensions();
+    loadMcpServers().catch(function(){});
     return extData;
   } catch(e){ setStatus($("extRegistryMsg"), "bad", "读取本机扩展失败：" + e.message); throw e; }
 }
@@ -4518,6 +4571,220 @@ async function savePluginSecretsExt(id, inputs, clear){
     await loadExtensions();
   } catch(e){ showToast("保存密钥失败：" + e.message, "bad"); }
 }
+
+/* ---------- v31 remote HTTP MCP servers UI ---------- */
+let mcpServersData = null;
+let mcpEditingId = null;
+
+async function loadMcpServers(){
+  try {
+    mcpServersData = await api("/api/mcp/servers");
+    renderMcpServers();
+    return mcpServersData;
+  } catch(e){
+    if ($("mcpMsg")) setStatus($("mcpMsg"), "bad", "读取 MCP 服务器失败：" + e.message);
+    throw e;
+  }
+}
+function mcpEditingServer(){
+  if (!mcpEditingId || !mcpServersData || !Array.isArray(mcpServersData.servers)) return null;
+  return mcpServersData.servers.filter(function(s){ return s.id === mcpEditingId; })[0] || null;
+}
+function renderMcpServers(){
+  const d = mcpServersData || { servers: [] };
+  const list = $("mcpServerList");
+  if (!list) return;
+  const hint = $("mcpServersHint");
+  if (hint){
+    const servers = d.servers || [];
+    const enabled = servers.filter(function(s){ return s.enabled; }).length;
+    let t = "已配置 " + servers.length + "/" + (d.max_servers || 20) + " 个服务器，已启用 " + enabled + " 个；暴露工具 " + (d.exposed_tool_count || 0) + "/" + (d.max_total_tools || 100) + "（最多 " + (d.max_total_tools || 100) + " 个；每服务器最多 " + (d.max_tools_per_server || 50) + " 个；工具名最长 " + (d.max_tool_name_len || 64) + " 字符；协议 MCP " + (d.protocol_version || "2025-06-18") + "）。";
+    if (d.tools_truncated_global) t += " 警告：MCP 工具总数超过 100 上限，超出部分未暴露给模型；请停用不需要的服务器或减少工具。";
+    hint.textContent = t;
+  }
+  list.textContent = "";
+  const servers = d.servers || [];
+  if (!servers.length){
+    list.appendChild(extEl("div", "hintline", "还没有 MCP 服务器。填写上方表单并点击「添加服务器」；默认仅 https，且只在你点击测试/刷新时联网。"));
+    return;
+  }
+  servers.forEach(function(s){ list.appendChild(renderMcpServerCard(s)); });
+  updateMcpFormFields();
+}
+function mcpAuthLabel(s){
+  if (s.auth_type === "bearer") return "Bearer " + (s.has_secret ? "令牌已保存" : "令牌未保存");
+  if (s.auth_type === "header") return "请求头 " + (s.header_name || "?") + (s.has_secret ? " · 值已保存" : " · 值未保存");
+  return "无认证";
+}
+function mcpStatusClass(s){
+  if (!s.enabled) return "off";
+  if (s.connected) return "official";
+  if (s.last_error || s.status === "error") return "third";
+  return "off";
+}
+function renderMcpServerCard(s){
+  const card = extEl("div", "ext-card" + (s.enabled ? "" : " disabled"));
+  const main = extEl("div", "ext-main");
+  main.appendChild(extEl("div", "ext-title", s.name));
+  main.appendChild(extEl("div", "ext-id", s.id + " · " + s.url));
+  card.appendChild(main);
+  const tags = extEl("div", "ext-tags");
+  tags.appendChild(extTag(s.enabled ? "已启用" : "已停用", s.enabled ? "official" : "off"));
+  const stLabel = !s.enabled ? "已停用" : (s.connected ? "已连接" : (s.last_error || s.status === "error" ? "连接失败" : "尚未测试"));
+  tags.appendChild(extTag(stLabel, mcpStatusClass(s)));
+  tags.appendChild(extTag(mcpAuthLabel(s), s.has_secret ? "official" : "off"));
+  if (s.insecure_http) tags.appendChild(extTag("不安全 HTTP", "third"));
+  if (s.protocol_version) tags.appendChild(extTag("MCP " + s.protocol_version, "off"));
+  tags.appendChild(extTag("工具 " + (s.tool_count || 0), (s.tool_count || 0) > 0 ? "official" : "off"));
+  if (s.tools_truncated || s.tools_dropped) tags.appendChild(extTag("工具已截断", "local"));
+  card.appendChild(tags);
+  let meta = "工具名摘要：" + ((s.tool_names || []).length ? ((s.tool_names || []).slice(0, 24).join(", ") + ((s.tool_count || 0) > Math.min(24, (s.tool_names || []).length) ? " 等 " + (s.tool_count || 0) + " 个" : "")) : "尚未刷新（启用并点击「刷新工具」后模型才可见）");
+  card.appendChild(extEl("div", "ext-meta", meta));
+  if (s.server_name) card.appendChild(extEl("div", "ext-meta", "服务器：" + s.server_name + " · 最后刷新：" + extDate(s.last_refreshed_at)));
+  else card.appendChild(extEl("div", "ext-meta", "最后刷新：" + extDate(s.last_refreshed_at)));
+  if (s.last_error) card.appendChild(extEl("div", "mcp-warn", "最后错误：" + s.last_error));
+  if (s.insecure_http) card.appendChild(extEl("div", "mcp-warn", "已允许不安全 HTTP（明文）：令牌与请求内容可能被同一网络中的他人读取；请确认这是你信任的局域网/本机服务器。"));
+  if (s.tools_truncated || s.tools_dropped) card.appendChild(extEl("div", "ext-meta", "该服务器工具超过 50 个上限：已保留前 50 个" + (s.tools_dropped ? "，本次省略 " + s.tools_dropped + " 个" : "") + "；超出部分不暴露给模型。"));
+  if (!s.enabled) card.appendChild(extEl("div", "ext-meta", "服务器已停用：其工具不会暴露也不会执行；重新启用后可点击「刷新工具」。"));
+  const actions = extEl("div", "ext-actions");
+  actions.appendChild(extButton("测试连接", "", function(){ return mcpTestServer(s.id, s.name); }));
+  actions.appendChild(extButton("刷新工具", "", function(){ return mcpRefreshServer(s.id, s.name); }));
+  actions.appendChild(extButton("编辑", "", function(){ beginEditMcpServer(s); }));
+  actions.appendChild(extButton(s.enabled ? "停用" : "启用", "", function(){ return mcpToggleServer(s); }));
+  actions.appendChild(extButton("删除", "danger", function(){ return mcpDeleteServer(s); }));
+  card.appendChild(actions);
+  return card;
+}
+function updateMcpFormFields(){
+  const authEl = $("mcpAuthType");
+  const auth = authEl ? authEl.value || "none" : "none";
+  if ($("mcpHeaderNameField")) $("mcpHeaderNameField").hidden = auth !== "header";
+  const secState = $("mcpSecretState");
+  const label = $("mcpSecretLabel");
+  const inp = $("mcpSecret");
+  const editing = mcpEditingServer();
+  const hasSaved = !!(editing && editing.has_secret);
+  if (label) label.textContent = auth === "header" ? "请求头值（不会回显）" : (auth === "bearer" ? "Bearer 令牌（不会回显）" : "令牌 / 请求头值（无认证时忽略）");
+  if (inp){
+    inp.placeholder = hasSaved ? "已保存，留空保持不变；只有输入新值才会覆盖" : "填写令牌（仅保存在本机 App 数据，不回显）";
+    inp.disabled = auth === "none" ? false : false;
+  }
+  if (secState){
+    if (hasSaved) secState.textContent = "已保存令牌（不回显；GET API、UI、日志/审计、工具结果与备份都不包含原值）；编辑留空表示保持不变。";
+    else secState.textContent = auth === "none" ? "未保存令牌（无认证）。" : "尚未保存令牌；保存服务器后请填写令牌并测试连接。";
+  }
+  if ($("mcpClearSecretField")) $("mcpClearSecretField").hidden = !hasSaved;
+  if ($("mcpInsecureWarn")) $("mcpInsecureWarn").hidden = !($("mcpInsecure") && $("mcpInsecure").checked);
+  if ($("mcpFormMode")) $("mcpFormMode").textContent = mcpEditingId ? ("编辑 MCP 服务器：" + (editing ? editing.name : mcpEditingId) + "（" + mcpEditingId + "）；令牌留空保持不变") : "新增 MCP 服务器";
+  if ($("btnMcpSave")) $("btnMcpSave").textContent = mcpEditingId ? "保存修改" : "添加服务器";
+  if ($("btnMcpCancel")) $("btnMcpCancel").hidden = !mcpEditingId;
+}
+function resetMcpForm(){
+  mcpEditingId = null;
+  const setV = function(id, v){ const el = $(id); if (el) el.value = v; };
+  setV("mcpName", ""); setV("mcpUrl", ""); setV("mcpAuthType", "none"); setV("mcpHeaderName", ""); setV("mcpSecret", "");
+  if ($("mcpEnabled")) $("mcpEnabled").checked = true;
+  if ($("mcpInsecure")) $("mcpInsecure").checked = false;
+  if ($("mcpClearSecret")) $("mcpClearSecret").checked = false;
+  updateMcpFormFields();
+}
+function beginEditMcpServer(s){
+  mcpEditingId = s.id;
+  const setV = function(id, v){ const el = $(id); if (el) el.value = v; };
+  setV("mcpName", s.name || ""); setV("mcpUrl", s.url || ""); setV("mcpAuthType", s.auth_type || "none");
+  setV("mcpHeaderName", s.header_name || ""); setV("mcpSecret", "");
+  if ($("mcpEnabled")) $("mcpEnabled").checked = !!s.enabled;
+  if ($("mcpInsecure")) $("mcpInsecure").checked = !!s.insecure_http;
+  if ($("mcpClearSecret")) $("mcpClearSecret").checked = false;
+  updateMcpFormFields();
+  setStatus($("mcpMsg"), "", "正在编辑「" + s.name + "」：令牌不会回显，留空表示保持已保存的令牌。");
+  if ($("mcpForm") && $("mcpForm").scrollIntoView) { try { $("mcpForm").scrollIntoView({ block: "nearest" }); } catch(e){} }
+}
+async function submitMcpServer(){
+  const name = ($("mcpName") ? $("mcpName").value : "").trim();
+  const url = ($("mcpUrl") ? $("mcpUrl").value : "").trim();
+  const auth = $("mcpAuthType") ? ($("mcpAuthType").value || "none") : "none";
+  const headerName = ($("mcpHeaderName") ? $("mcpHeaderName").value : "").trim();
+  const secret = ($("mcpSecret") ? $("mcpSecret").value : "").trim();
+  const enabled = $("mcpEnabled") ? !!$("mcpEnabled").checked : true;
+  const insecure = $("mcpInsecure") ? !!$("mcpInsecure").checked : false;
+  const clearSecret = $("mcpClearSecret") ? !!$("mcpClearSecret").checked : false;
+  if (!name){ setStatus($("mcpMsg"), "bad", "请填写 MCP 服务器名称。"); return; }
+  if (!/^https?:\/\//i.test(url)){ setStatus($("mcpMsg"), "bad", "服务器 URL 必须以 https:// 开头（http:// 仅在勾选「允许不安全 HTTP」后允许）。"); return; }
+  if (/^http:\/\//i.test(url) && !insecure){ setStatus($("mcpMsg"), "bad", "默认只允许 https；如确需连接局域网/本机 http 服务器，请显式勾选「允许不安全 HTTP」并确认明文风险。"); return; }
+  if (auth === "header" && !headerName){ setStatus($("mcpMsg"), "bad", "自定义请求头认证需要填写请求头名称（例如 X-API-Key）。"); return; }
+  if (!mcpEditingId && auth !== "none" && !secret){ setStatus($("mcpMsg"), "bad", "Bearer/自定义请求头认证需要填写令牌或请求头值（只保存在本机 App 数据，不回显）。"); return; }
+  const body = { name: name, url: url, auth_type: auth, header_name: auth === "header" ? headerName : "", enabled: enabled, insecure_http: insecure };
+  if (secret) body.secret = secret;
+  if (mcpEditingId && clearSecret) body.clear_secret = true;
+  const editing = mcpEditingId;
+  const btn = $("btnMcpSave");
+  if (btn) btn.disabled = true;
+  try {
+    if (editing) await api("/api/mcp/servers/" + encodeURIComponent(editing), { method: "PATCH", headers: J, body: JSON.stringify(body) });
+    else await api("/api/mcp/servers", { method: "POST", headers: J, body: JSON.stringify(body) });
+    setStatus($("mcpMsg"), "ok", (editing ? "已保存修改：" : "已添加 MCP 服务器：") + name + "。已保存的令牌不会回显；请点击「测试连接」或「刷新工具」（只有这些按钮才联网）。");
+    showToast((editing ? "已保存 MCP 服务器修改" : "已添加 MCP 服务器") + "（尚未自动联网）", "ok");
+    await loadMcpServers();
+    resetMcpForm();
+  } catch(e){
+    setStatus($("mcpMsg"), "bad", "保存 MCP 服务器失败：" + e.message);
+    showToast("保存 MCP 服务器失败：" + e.message, "bad");
+  } finally { if (btn) btn.disabled = false; }
+}
+async function mcpToggleServer(s){
+  try {
+    await api("/api/mcp/servers/" + encodeURIComponent(s.id), { method: "PATCH", headers: J, body: JSON.stringify({ enabled: !s.enabled }) });
+    showToast(!s.enabled ? "已启用 MCP 服务器「" + s.name + "」（点击刷新工具以更新工具列表）" : "已停用 MCP 服务器「" + s.name + "」，其工具不再暴露", "ok");
+    await loadMcpServers();
+  } catch(e){ showToast("切换 MCP 服务器失败：" + e.message, "bad"); }
+}
+async function mcpTestServer(id, name){
+  showToast("正在测试 MCP 连接（最多约 15 秒）…", "ok");
+  try {
+    const r = await api("/api/mcp/servers/" + encodeURIComponent(id) + "/test", { method: "POST", headers: J, body: JSON.stringify({}) });
+    const s = (r && r.server) || {};
+    showToast("连接成功：" + (s.server_name || name) + "（MCP " + (s.protocol_version || "2025-06-18") + "）；如需暴露工具请点击「刷新工具」", "ok");
+    await loadMcpServers();
+  } catch(e){
+    showToast("MCP 连接失败：" + e.message, "bad");
+    try { await loadMcpServers(); } catch(e2){}
+  }
+}
+async function mcpRefreshServer(id, name){
+  showToast("正在刷新 MCP 工具列表（最多约 15 秒）…", "ok");
+  try {
+    const r = await api("/api/mcp/servers/" + encodeURIComponent(id) + "/refresh", { method: "POST", headers: J, body: JSON.stringify({}) });
+    const s = (r && r.server) || {};
+    let msg = "已刷新「" + (s.name || name) + "」：发现 " + (s.tool_count || 0) + " 个工具";
+    if (s.tools_truncated || s.tools_dropped) msg += "（超过 50 个上限，已截断" + (s.tools_dropped ? "，省略 " + s.tools_dropped + " 个" : "") + "）";
+    showToast(msg + "；已启用且未超过总上限时会暴露给模型", "ok");
+    await loadMcpServers();
+  } catch(e){
+    showToast("刷新 MCP 工具失败：" + e.message, "bad");
+    try { await loadMcpServers(); } catch(e2){}
+  }
+}
+async function mcpDeleteServer(s){
+  const ok = await uiConfirm({
+    title: "删除 MCP 服务器？",
+    message: "确定删除 MCP 服务器「" + s.name + "」（" + s.id + "）吗？会同时删除本机保存的令牌、工具缓存，并把以 mcp__" + s.id + "__ 开头的工具从模型工具列表移除；此操作不可撤销。",
+    confirmText: "删除", danger: true
+  });
+  if (!ok) return;
+  try {
+    await api("/api/mcp/servers/" + encodeURIComponent(s.id), { method: "DELETE", headers: J });
+    if (mcpEditingId === s.id) resetMcpForm();
+    showToast("已删除 MCP 服务器「" + s.name + "」", "ok");
+    await loadMcpServers();
+  } catch(e){ showToast("删除 MCP 服务器失败：" + e.message, "bad"); }
+}
+if ($("btnMcpSave")) $("btnMcpSave").onclick = function(){ return submitMcpServer(); };
+if ($("btnMcpCancel")) $("btnMcpCancel").onclick = function(){ resetMcpForm(); setStatus($("mcpMsg"), "", "已取消编辑。"); };
+if ($("mcpAuthType")) $("mcpAuthType").addEventListener("change", updateMcpFormFields);
+if ($("mcpInsecure")) $("mcpInsecure").addEventListener("change", updateMcpFormFields);
+if ($("mcpClearSecret")) $("mcpClearSecret").addEventListener("change", updateMcpFormFields);
+if (typeof window !== "undefined"){ window.loadMcpServers = loadMcpServers; window.__mcp = { load: loadMcpServers, submit: submitMcpServer, edit: beginEditMcpServer, reset: resetMcpForm }; updateMcpFormFields(); }
 
 function closeExtDetail(){ if ($("extDetailBack")) $("extDetailBack").hidden = true; extCurrentSkill = null; }
 async function openSkillDetail(id){

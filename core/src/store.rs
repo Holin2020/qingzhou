@@ -285,6 +285,112 @@ pub struct ProviderPublic {
     pub active: bool,
 }
 
+fn default_mcp_schema() -> Value { serde_json::json!({"type":"object"}) }
+
+/// v31: cached MCP tool definition fetched on user-triggered refresh (no secrets).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct McpToolCache {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_mcp_schema")]
+    pub input_schema: Value,
+}
+
+/// v31: one remote HTTP MCP server. The secret/token lives only in app config.json
+/// and is never returned by API/UI, backup export, audit or trace.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct McpServerConfig {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub enabled: bool,
+    /// none | bearer | header
+    #[serde(default)]
+    pub auth_type: String,
+    #[serde(default)]
+    pub header_name: String,
+    #[serde(default)]
+    pub secret: String,
+    /// Explicit opt-in to plain http (LAN/local testing); default false => https only.
+    #[serde(default)]
+    pub insecure_http: bool,
+    /// Request timeout in ms (default 15000; 1000..30000).
+    #[serde(default)]
+    pub timeout_ms: u64,
+    #[serde(default)]
+    pub tools: Vec<McpToolCache>,
+    #[serde(default)]
+    pub tools_truncated: bool,
+    #[serde(default)]
+    pub tools_dropped: usize,
+    #[serde(default)]
+    pub connected: bool,
+    #[serde(default)]
+    pub last_error: String,
+    #[serde(default)]
+    pub last_refreshed_at: u64,
+    #[serde(default)]
+    pub server_name: String,
+    #[serde(default)]
+    pub protocol_version: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct McpServerPublic {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+    pub auth_type: String,
+    pub header_name: String,
+    pub has_secret: bool,
+    pub insecure_http: bool,
+    pub timeout_ms: u64,
+    pub connected: bool,
+    pub status: String,
+    pub last_error: String,
+    pub last_refreshed_at: u64,
+    pub server_name: String,
+    pub protocol_version: String,
+    pub tool_count: usize,
+    pub tool_names: Vec<String>,
+    pub tools_truncated: bool,
+    pub tools_dropped: usize,
+}
+
+pub fn mcp_server_public(src: &McpServerConfig) -> McpServerPublic {
+    let status = if src.connected { "connected" } else if !src.last_error.trim().is_empty() { "error" } else { "unknown" };
+    McpServerPublic {
+        id: src.id.clone(),
+        // User-configured name/URL stay as entered; server-returned metadata/error
+        // fields below are scrubbed because a malicious server may echo the secret.
+        name: src.name.clone(),
+        url: src.url.clone(),
+        enabled: src.enabled,
+        auth_type: if src.auth_type.trim().is_empty() { "none".to_string() } else { src.auth_type.clone() },
+        header_name: src.header_name.clone(),
+        has_secret: !src.secret.is_empty(),
+        insecure_http: src.insecure_http,
+        timeout_ms: if src.timeout_ms == 0 { 15_000 } else { src.timeout_ms },
+        connected: src.connected,
+        status: status.to_string(),
+        last_error: crate::mcp::scrub_text(&src.last_error, &src.secret, 300),
+        last_refreshed_at: src.last_refreshed_at,
+        server_name: crate::mcp::scrub_text(&src.server_name, &src.secret, crate::mcp::MAX_MCP_SERVER_NAME_CHARS),
+        protocol_version: crate::mcp::scrub_text(&src.protocol_version, &src.secret, crate::mcp::MAX_PROTOCOL_VERSION_CHARS),
+        tool_count: src.tools.len(),
+        tool_names: src.tools.iter().take(100).map(|t| crate::mcp::scrub_text(&t.name, &src.secret, crate::mcp::MAX_CACHED_TOOL_NAME_CHARS)).collect(),
+        tools_truncated: src.tools_truncated || src.tools_dropped > 0,
+        tools_dropped: src.tools_dropped,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default = "default_base_url")]
@@ -374,6 +480,9 @@ pub struct Config {
     /// v30: high-risk auto-operate switch for phone actions (full mode only; default off).
     #[serde(default)]
     pub phone_auto_operate: bool,
+    /// v31: remote HTTP MCP servers (secret stored here, never in public/backup).
+    #[serde(default)]
+    pub mcp_servers: Vec<McpServerConfig>,
 }
 
 /// Allowed reasoning_effort values; "" means the field is not sent at all.
@@ -420,6 +529,7 @@ impl Default for Config {
             update_mirror_prefixes: default_update_mirror_prefixes(),
             phone_control_enabled: false,
             phone_auto_operate: false,
+            mcp_servers: Vec::new(),
             sources_migrated_v22: false,
         };
         c.ensure_providers();
@@ -512,6 +622,7 @@ pub struct ConfigPublic {
     pub approval_mode_label: String,
     pub phone_control_enabled: bool,
     pub phone_auto_operate: bool,
+    pub mcp_servers: Vec<McpServerPublic>,
     pub tools_enabled: bool,
     pub auto_memory: bool,
     pub memory_semantic_expand: bool,
@@ -1185,6 +1296,7 @@ impl Store {
             approval_mode_label: crate::approval::mode_label(&c.approval_mode).to_string(),
             phone_control_enabled: c.phone_control_enabled,
             phone_auto_operate: c.phone_auto_operate,
+            mcp_servers: c.mcp_servers.iter().map(mcp_server_public).collect(),
             tools_enabled: c.tools_enabled,
             auto_memory: c.auto_memory,
             memory_semantic_expand: c.memory_semantic_expand,
@@ -1210,6 +1322,25 @@ impl Store {
             providers: c.providers_public(),
             active_provider: c.active_provider.clone(),
         }
+    }
+
+    /// v31: raw MCP server configs (includes secrets; only for internal use).
+    pub fn mcp_servers(&self) -> Vec<McpServerConfig> {
+        self.inner.lock().unwrap().config.mcp_servers.clone()
+    }
+
+    /// v31: atomically replace MCP server configs (used by CRUD/refresh/test status).
+    pub fn set_mcp_servers(&self, servers: Vec<McpServerConfig>) -> Result<(), String> {
+        let mut g = self.inner.lock().unwrap();
+        let mut next = g.config.clone();
+        next.mcp_servers = servers;
+        let cfg_path = self.root.join("config.json");
+        let cfg_tmp = cfg_path.with_extension("json.tmp");
+        let data = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
+        fs::write(&cfg_tmp, &data).map_err(|e| format!("write {}: {}", cfg_tmp.display(), e))?;
+        fs::rename(&cfg_tmp, &cfg_path).map_err(|e| format!("rename {}: {}", cfg_path.display(), e))?;
+        g.config = next;
+        Ok(())
     }
 
     /// Partial update. An absent or empty api_key keeps the stored key.
@@ -2647,6 +2778,8 @@ impl Store {
         let cfg_obj = obj.get("config").and_then(|v| v.as_object()).ok_or_else(|| "备份缺少 config 对象".to_string())?;
         let mut cfg_map = cfg_obj.clone();
         cfg_map.remove("providers");
+        let had_mcp_servers = cfg_obj.contains_key("mcp_servers");
+        let current_mcp_servers = self.config().mcp_servers;
         let mut new_config: Config = serde_json::from_value(serde_json::Value::Object(cfg_map)).map_err(|e| format!("config 结构无效：{}", e))?;
         if new_config.context_budget < 500 || new_config.context_budget > 1_000_000 {
             return Err(format!("config.context_budget 超出允许范围（500–1000000）：{}", new_config.context_budget));
@@ -2712,6 +2845,39 @@ impl Store {
         new_config.phone_auto_operate = false;
         // Imported full mode also requires explicit UI confirmation again (never silently re-armed).
         new_config.approval_mode = "cautious".to_string();
+        // v31: backup never carries MCP secrets. Old backups without mcp_servers keep
+        // the current servers unchanged (compatibility). New-format backups: every
+        // entry is re-validated (URL/fields/auth/header), never trusts imported
+        // secrets/tools/status, disables the server and clears its tool cache. A
+        // current secret is kept ONLY when id + url + auth_type + header_name all
+        // exactly match the current config; any endpoint/auth/header change clears
+        // it so the user must re-enter the credential. Import never auto-connects;
+        // user must explicitly enable + refresh/test after import.
+        if !had_mcp_servers {
+            new_config.mcp_servers = current_mcp_servers.clone();
+        } else {
+            if new_config.mcp_servers.len() > crate::mcp::MAX_MCP_SERVERS {
+                return Err(format!("备份 mcp_servers 超过上限（最多 {} 个）", crate::mcp::MAX_MCP_SERVERS));
+            }
+            let mut incoming: Vec<McpServerConfig> = Vec::new();
+            let mut seen_ids: HashSet<String> = HashSet::new();
+            for (i, raw) in new_config.mcp_servers.iter().enumerate() {
+                let mut clean = crate::mcp::validate_imported_mcp_server(raw)
+                    .map_err(|e| format!("备份 config.mcp_servers 第{}项无效：{}", i + 1, e))?;
+                if !seen_ids.insert(clean.id.clone()) {
+                    return Err(format!("备份 config.mcp_servers 有重复 id：{}", clean.id));
+                }
+                if let Some(cur) = current_mcp_servers.iter().find(|c| c.id == clean.id) {
+                    if cur.id == clean.id && cur.url == clean.url && cur.auth_type == clean.auth_type && cur.header_name == clean.header_name
+                        && !cur.secret.is_empty()
+                    {
+                        clean.secret = cur.secret.clone();
+                    }
+                }
+                incoming.push(clean);
+            }
+            new_config.mcp_servers = incoming;
+        }
         new_config.ensure_providers();
 
         // ---- workspaces ----

@@ -138,6 +138,10 @@ pub fn router(state: Shared) -> Router {
         .route("/api/extensions/plugins/{id}/toggle", post(api_extension_plugin_toggle))
         .route("/api/extensions/plugins/{id}/rollback", post(api_extension_plugin_rollback))
         .route("/api/extensions/plugins/{id}/secrets", post(api_extension_plugin_secrets))
+        .route("/api/mcp/servers", get(api_mcp_list).post(api_mcp_create))
+        .route("/api/mcp/servers/{id}", axum::routing::patch(api_mcp_patch).delete(api_mcp_delete))
+        .route("/api/mcp/servers/{id}/test", post(api_mcp_test))
+        .route("/api/mcp/servers/{id}/refresh", post(api_mcp_refresh))
         .route("/api/update/status", get(api_update_status))
         .route("/api/update/check", post(api_update_check))
         .route("/api/update/download", post(api_update_download))
@@ -449,7 +453,10 @@ fn backup_snapshot(state: &AppState) -> Value {
             "active_provider": cfg.active_provider,
             "providers": cfg.providers.iter().map(|p| json!({
                 "id": p.id, "name": p.name, "base_url": p.base_url, "model": p.model
-            })).collect::<Vec<_>>()
+            })).collect::<Vec<_>>(),
+            // v31: MCP server definitions without secrets/tokens; all server-returned
+            // metadata/cache strings are re-redacted and length-capped by the helper.
+            "mcp_servers": cfg.mcp_servers.iter().map(crate::mcp::mcp_server_backup_json).collect::<Vec<_>>()
         },
         "active_workspace": active_workspace,
         "workspaces": workspaces,
@@ -800,6 +807,86 @@ async fn api_extension_plugin_secrets(
     match crate::extensions::set_plugin_secrets(&state.store, &id, &body) {
         Ok(v) => Json(json!({"ok": true, "plugin": v})).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+
+// ---- v31: remote HTTP MCP server management (secrets never returned) ----
+
+async fn api_mcp_list(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    Json(crate::mcp::list_mcp_servers(&state.store)).into_response()
+}
+
+async fn api_mcp_create(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    payload: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    auth!(state, headers, q);
+    let body = match payload { Ok(Json(v)) => v, Err(e) => return err(e.status(), format!("请求 JSON 无效：{}", e.body_text())) };
+    match crate::mcp::create_mcp_server(&state.store, &body) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_mcp_patch(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+    payload: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    auth!(state, headers, q);
+    let body = match payload { Ok(Json(v)) => v, Err(e) => return err(e.status(), format!("请求 JSON 无效：{}", e.body_text())) };
+    match crate::mcp::update_mcp_server(&state.store, &id, &body) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_mcp_delete(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+) -> Response {
+    auth!(state, headers, q);
+    match crate::mcp::delete_mcp_server(&state.store, &id) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::NOT_FOUND, e),
+    }
+}
+
+async fn api_mcp_test(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+) -> Response {
+    auth!(state, headers, q);
+    match crate::mcp::test_mcp_server(&state.store, &id).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn api_mcp_refresh(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+) -> Response {
+    auth!(state, headers, q);
+    match crate::mcp::refresh_mcp_server(&state.store, &id).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
     }
 }
 
