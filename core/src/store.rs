@@ -144,6 +144,87 @@ fn workspace_base_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
     Ok(root.join("workspaces").join(id).join("files"))
 }
 
+/// True for symlinks and (on Windows) any reparse point such as a junction.
+pub fn is_reparse_or_symlink(meta: &fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() { return true; }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 { return true; }
+    }
+    false
+}
+
+/// Reject any existing component under `base` that is a symlink/junction/reparse point.
+fn reject_reparse_components(base: &Path, segments: &[String]) -> Result<(), String> {
+    let mut cur = base.to_path_buf();
+    for seg in segments {
+        cur.push(seg);
+        match fs::symlink_metadata(&cur) {
+            Ok(meta) => {
+                if is_reparse_or_symlink(&meta) {
+                    return Err(format!("不允许符号链接、联接点或重解析点：{}", seg));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(_) => break,
+        }
+    }
+    Ok(())
+}
+
+/// v30 strict workspace-relative resolver used by the code_run host helpers:
+/// rejects absolute/drive/backslash paths, `.`/`..`, empty segments, control chars,
+/// Windows reserved names, symlinks/junctions/reparse points on any existing component,
+/// and verifies the canonical deepest existing ancestor stays inside `base`.
+pub fn resolve_ws_strict(base: &Path, rel: &str) -> Result<PathBuf, String> {
+    let rel = rel.trim();
+    if rel.is_empty() { return Err("路径不能为空".into()); }
+    if rel.len() > 512 { return Err("路径过长（最多 512 字节）".into()); }
+    if rel.starts_with('/') || rel.starts_with('\\') || rel.contains('\\') {
+        return Err("不允许绝对路径或反斜杠路径；请使用当前工作区内的相对路径（如 notes/a.txt）".into());
+    }
+    if rel.len() >= 2 && rel.as_bytes()[1] == b':' {
+        return Err("不允许绝对路径（盘符路径）".into());
+    }
+    if rel.chars().any(|c| c == '\0' || c.is_control()) {
+        return Err("路径包含控制字符或空字节".into());
+    }
+    const WIN_RESERVED: &[&str] = &["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"];
+    let mut segs: Vec<String> = Vec::new();
+    for seg in rel.split('/') {
+        if seg.is_empty() { return Err("路径格式无效：包含空路径段".into()); }
+        if seg == "." || seg == ".." { return Err("不允许 . 或 .. 路径段（目录穿越被拒绝）".into()); }
+        if seg.contains(':') { return Err("路径段包含非法字符 ':'".into()); }
+        if seg.ends_with('.') || seg.ends_with(' ') {
+            return Err(format!("路径段不能以点或空格结尾：{}", seg));
+        }
+        let stem = seg.split('.').next().unwrap_or(seg).to_ascii_uppercase();
+        if WIN_RESERVED.contains(&stem.as_str()) {
+            return Err(format!("路径段使用了系统保留名称：{}", seg));
+        }
+        segs.push(seg.to_string());
+    }
+    reject_reparse_components(base, &segs)?;
+    let mut out = base.to_path_buf();
+    for s in &segs { out.push(s); }
+    // Defense in depth: canonicalize the deepest existing ancestor and confirm containment.
+    let mut probe = out.clone();
+    loop {
+        if fs::symlink_metadata(&probe).is_ok() {
+            let canon = fs::canonicalize(&probe).map_err(|e| format!("路径解析失败：{}", e))?;
+            let base_canon = fs::canonicalize(base).unwrap_or_else(|_| base.to_path_buf());
+            if !canon.starts_with(&base_canon) {
+                return Err("路径越出当前工作区，已拒绝".into());
+            }
+            break;
+        }
+        if probe == base || !probe.pop() { break; }
+    }
+    Ok(out)
+}
+
 fn count_files_rec(dir: &Path) -> usize {
     let Ok(rd) = fs::read_dir(dir) else { return 0 };
     let mut n = 0;
@@ -287,6 +368,12 @@ pub struct Config {
     /// v22 one-time default-source migration marker; not exposed over API. Custom URLs are never overwritten.
     #[serde(default)]
     pub sources_migrated_v22: bool,
+    /// v30: independent Android phone-control master switch (default off).
+    #[serde(default)]
+    pub phone_control_enabled: bool,
+    /// v30: high-risk auto-operate switch for phone actions (full mode only; default off).
+    #[serde(default)]
+    pub phone_auto_operate: bool,
 }
 
 /// Allowed reasoning_effort values; "" means the field is not sent at all.
@@ -331,6 +418,8 @@ impl Default for Config {
             update_url: default_update_url(),
             update_mirror_urls: default_update_mirror_urls(),
             update_mirror_prefixes: default_update_mirror_prefixes(),
+            phone_control_enabled: false,
+            phone_auto_operate: false,
             sources_migrated_v22: false,
         };
         c.ensure_providers();
@@ -421,6 +510,8 @@ pub struct ConfigPublic {
     pub approve_network: bool,
     pub approval_mode: String,
     pub approval_mode_label: String,
+    pub phone_control_enabled: bool,
+    pub phone_auto_operate: bool,
     pub tools_enabled: bool,
     pub auto_memory: bool,
     pub memory_semantic_expand: bool,
@@ -544,6 +635,27 @@ impl Message {
             ..Default::default()
         }
     }
+}
+
+/// v30: scrub plaintext phone_input text from stored tool_calls (old sessions and
+/// any caller that hasn't redacted yet). Keeps ref/clear; replaces text with
+/// "[已隐藏；N 字]".
+pub fn redact_sensitive_tool_calls(messages: &mut Vec<Message>) -> bool {
+    let mut changed = false;
+    for m in messages.iter_mut() {
+        if let Some(calls) = m.tool_calls.as_mut() {
+            for c in calls.iter_mut() {
+                if c.function.name == "phone_input" {
+                    let next = crate::approval::redact_args_for_display("phone_input", &c.function.arguments);
+                    if next != c.function.arguments {
+                        c.function.arguments = next;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    changed
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -985,6 +1097,7 @@ impl Store {
         let mut todos_changed = false;
         for s in &mut sessions {
             if !valid_ids.contains(&s.workspace_id) { s.workspace_id = DEFAULT_WORKSPACE_ID.to_string(); sessions_changed = true; }
+            if crate::store::redact_sensitive_tool_calls(&mut s.messages) { sessions_changed = true; }
         }
         for m in &mut memory {
             if !valid_ids.contains(&m.workspace_id) { m.workspace_id = DEFAULT_WORKSPACE_ID.to_string(); memory_changed = true; }
@@ -1070,6 +1183,8 @@ impl Store {
             approve_network: c.approve_network,
             approval_mode: c.approval_mode.clone(),
             approval_mode_label: crate::approval::mode_label(&c.approval_mode).to_string(),
+            phone_control_enabled: c.phone_control_enabled,
+            phone_auto_operate: c.phone_auto_operate,
             tools_enabled: c.tools_enabled,
             auto_memory: c.auto_memory,
             memory_semantic_expand: c.memory_semantic_expand,
@@ -1102,49 +1217,50 @@ impl Store {
         {
             let mut g = self.inner.lock().unwrap();
             g.config.ensure_providers();
+            let mut next = g.config.clone();
             let mut workspace_prompt_patch: Option<String> = None;
             if let Some(v) = patch.get("base_url").and_then(|v| v.as_str()) {
                 if !v.trim().is_empty() {
-                    g.config.base_url = v.trim().trim_end_matches('/').to_string();
+                    next.base_url = v.trim().trim_end_matches('/').to_string();
                 }
             }
             if let Some(v) = patch.get("model").and_then(|v| v.as_str()) {
                 if !v.trim().is_empty() {
-                    g.config.model = v.trim().to_string();
+                    next.model = v.trim().to_string();
                 }
             }
             if let Some(v) = patch.get("api_key").and_then(|v| v.as_str()) {
                 if !v.is_empty() {
-                    g.config.api_key = v.to_string();
+                    next.api_key = v.to_string();
                 }
             }
             if let Some(v) = patch.get("clear_api_key").and_then(|v| v.as_bool()) {
                 if v {
-                    g.config.api_key.clear();
+                    next.api_key.clear();
                 }
             }
             // Keep the active provider in sync with legacy /api/config writes.
-            let active_pid = g.config.active_provider.clone();
-            let legacy_base = g.config.base_url.clone();
-            let legacy_model = g.config.model.clone();
-            let legacy_key = g.config.api_key.clone();
-            if let Some(p) = g.config.providers.iter_mut().find(|p| p.id == active_pid) {
+            let active_pid = next.active_provider.clone();
+            let legacy_base = next.base_url.clone();
+            let legacy_model = next.model.clone();
+            let legacy_key = next.api_key.clone();
+            if let Some(p) = next.providers.iter_mut().find(|p| p.id == active_pid) {
                 p.base_url = legacy_base;
                 p.model = legacy_model;
                 p.api_key = legacy_key;
             }
             if let Some(v) = patch.get("context_budget").and_then(|v| v.as_u64()) {
-                g.config.context_budget = (v as usize).clamp(500, 1_000_000);
+                next.context_budget = (v as usize).clamp(500, 1_000_000);
             }
             if let Some(v) = patch.get("max_tool_rounds").and_then(|v| v.as_u64()) {
-                g.config.max_tool_rounds = (v as usize).clamp(0, 32);
+                next.max_tool_rounds = (v as usize).clamp(0, 32);
             }
             if let Some(v) = patch.get("reasoning_effort") {
                 if v.is_null() {
-                    g.config.reasoning_effort.clear();
+                    next.reasoning_effort.clear();
                 } else if let Some(txt) = v.as_str() {
                     match normalize_effort(txt) {
-                        Some(n) => g.config.reasoning_effort = n,
+                        Some(n) => next.reasoning_effort = n,
                         None => {
                             return Err(format!(
                                 "reasoning_effort 只能是 / none / low / medium / high，收到：{}",
@@ -1155,24 +1271,24 @@ impl Store {
                 }
             }
             if let Some(v) = patch.get("reader_proxy").and_then(|v| v.as_str()) {
-                g.config.reader_proxy = v.trim().to_string();
+                next.reader_proxy = v.trim().to_string();
             }
             if let Some(v) = patch.get("timezone") {
                 let tz = if v.is_null() { "".to_string() } else { v.as_str().unwrap_or("").to_string() };
                 let tz = if tz.trim().is_empty() { crate::timeutil::DEFAULT_TIMEZONE.to_string() } else { tz };
                 match crate::timeutil::normalize_timezone(&tz) {
-                    Some(n) => g.config.timezone = n,
+                    Some(n) => next.timezone = n,
                     None => return Err(format!("不支持的时区：{}（支持 Asia/Shanghai 北京时间、UTC）", tz)),
                 }
             }
             if let Some(v) = patch.get("system_prompt") {
                 if v.is_null() {
-                    g.config.system_prompt.clear();
+                    next.system_prompt.clear();
                 } else if let Some(txt) = v.as_str() {
                     if txt.chars().count() > 8000 {
                         return Err("系统提示词太长（最多 8000 字）".into());
                     }
-                    g.config.system_prompt = txt.to_string();
+                    next.system_prompt = txt.to_string();
                 }
             }
             if let Some(v) = patch.get("workspace_prompt") {
@@ -1186,18 +1302,18 @@ impl Store {
                 }
             }
             if let Some(v) = patch.get("search_url").and_then(|v| v.as_str()) {
-                g.config.search_url = v.trim().to_string();
+                next.search_url = v.trim().to_string();
             }
             for key in ["registry_url", "update_url"] {
                 if let Some(v) = patch.get(key).and_then(|v| v.as_str()) {
                     let val = v.trim();
                     if val.chars().count() > 600 { return Err(format!("{} 太长", key)); }
-                    if key == "registry_url" { g.config.registry_url = val.to_string(); }
+                    if key == "registry_url" { next.registry_url = val.to_string(); }
                     else {
                         if !val.is_empty() && !crate::update::is_placeholder_update_url(val) {
                             crate::update::validate_update_url(val).map_err(|e| format!("update_url 无效：{}", e))?;
                         }
-                        g.config.update_url = val.to_string();
+                        next.update_url = val.to_string();
                     }
                 }
             }
@@ -1218,45 +1334,99 @@ impl Store {
                     if key == "update_mirror_prefixes" {
                         for s in &list { crate::update::validate_mirror_prefix(s).map_err(|e| format!("update_mirror_prefixes 无效：{}", e))?; }
                     }
-                    if key == "registry_mirror_urls" { g.config.registry_mirror_urls = list; }
-                    else if key == "download_mirror_prefixes" { g.config.download_mirror_prefixes = list; }
-                    else if key == "update_mirror_urls" { g.config.update_mirror_urls = list; }
-                    else { g.config.update_mirror_prefixes = list; }
+                    if key == "registry_mirror_urls" { next.registry_mirror_urls = list; }
+                    else if key == "download_mirror_prefixes" { next.download_mirror_prefixes = list; }
+                    else if key == "update_mirror_urls" { next.update_mirror_urls = list; }
+                    else { next.update_mirror_prefixes = list; }
                 }
             }
             if let Some(v) = patch.get("approve_network").and_then(|v| v.as_bool()) {
-                g.config.approve_network = v;
+                next.approve_network = v;
             }
             if let Some(v) = patch.get("approval_mode") {
                 let raw = v.as_str().ok_or_else(|| "approval_mode 必须是 cautious / auto / full".to_string())?;
-                let next = crate::approval::normalize_mode(raw).ok_or_else(|| format!("未知权限模式：{}（可选 cautious/auto/full）", raw))?;
-                if next == "full" && g.config.approval_mode != "full" && patch.get("confirm_full").and_then(|x| x.as_bool()) != Some(true) {
+                let next_mode = crate::approval::normalize_mode(raw).ok_or_else(|| format!("未知权限模式：{}（可选 cautious/auto/full）", raw))?;
+                if next_mode == "full" && next.approval_mode != "full" && patch.get("confirm_full").and_then(|x| x.as_bool()) != Some(true) {
                     return Err("切换到完全权限（full）需要二次确认：请同时传 confirm_full=true（界面会弹红色警告确认）".into());
                 }
-                g.config.approval_mode = next;
+                next.approval_mode = next_mode;
+                // v30 fix: leaving full / setting a non-full mode clears the dangerous
+                // phone auto-operate switch server-side even if not named in the patch.
+                if next.approval_mode != "full" { next.phone_auto_operate = false; }
             }
+            if let Some(v) = patch.get("phone_control_enabled") {
+                let b = v.as_bool().ok_or_else(|| "phone_control_enabled 必须是布尔值".to_string())?;
+                if b && !next.phone_control_enabled && patch.get("confirm_phone_control").and_then(|x| x.as_bool()) != Some(true) {
+                    return Err("开启手机操控需要二次确认：模型将能看到手机屏幕内容并模拟操作，屏幕内容会发给当前云端模型 Provider；请同时传 confirm_phone_control=true".into());
+                }
+                if !b { next.phone_auto_operate = false; }
+                next.phone_control_enabled = b;
+            }
+            if let Some(v) = patch.get("phone_auto_operate") {
+                let b = v.as_bool().ok_or_else(|| "phone_auto_operate 必须是布尔值".to_string())?;
+                if b {
+                    if !next.phone_control_enabled {
+                        return Err("请先开启手机操控总开关，再打开「允许自动操作屏幕（高风险）」".into());
+                    }
+                    if next.approval_mode != "full" {
+                        return Err("「允许自动操作屏幕（高风险）」仅在完全权限（full）模式下可开启".into());
+                    }
+                    if patch.get("confirm_phone_auto").and_then(|x| x.as_bool()) != Some(true) {
+                        return Err("开启「允许自动操作屏幕（高风险）」需要二次确认：请同时传 confirm_phone_auto=true".into());
+                    }
+                }
+                next.phone_auto_operate = b;
+            }
+            // Final invariant: non-full modes never keep the dangerous switch armed.
+            if next.approval_mode != "full" { next.phone_auto_operate = false; }
             if let Some(v) = patch.get("tools_enabled").and_then(|v| v.as_bool()) {
-                g.config.tools_enabled = v;
+                next.tools_enabled = v;
             }
             if let Some(v) = patch.get("auto_memory").and_then(|v| v.as_bool()) {
-                g.config.auto_memory = v;
+                next.auto_memory = v;
             }
             if let Some(v) = patch.get("memory_semantic_expand").and_then(|v| v.as_bool()) {
-                g.config.memory_semantic_expand = v;
+                next.memory_semantic_expand = v;
             }
             if let Some(v) = patch.get("auto_compact").and_then(|v| v.as_bool()) {
-                g.config.auto_compact = v;
+                next.auto_compact = v;
             }
+            let mut next_workspaces: Option<Vec<Workspace>> = None;
             if let Some(p) = workspace_prompt_patch {
-                if let Some(w) = g.workspaces.iter_mut().find(|w| w.id == DEFAULT_WORKSPACE_ID) {
+                let mut ws_list = g.workspaces.clone();
+                if let Some(w) = ws_list.iter_mut().find(|w| w.id == DEFAULT_WORKSPACE_ID) {
                     w.prompt = p.clone();
                     w.updated_at = now_ts();
                 }
                 // Keep the legacy config alias in sync with the default workspace.
-                g.config.workspace_prompt = p;
-                self.persist_workspaces(&g)?;
+                next.workspace_prompt = p;
+                next_workspaces = Some(ws_list);
             }
-            write_json(&self.root.join("config.json"), &g.config)?;
+            // Serialize and write both files before committing to memory. Any
+            // validation error above has already returned without touching g/disk.
+            let cfg_path = self.root.join("config.json");
+            let cfg_tmp = cfg_path.with_extension("json.tmp");
+            let cfg_data = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
+            fs::write(&cfg_tmp, &cfg_data).map_err(|e| format!("write {}: {}", cfg_tmp.display(), e))?;
+            let mut ws_tmp_path: Option<PathBuf> = None;
+            if let Some(ws_list) = &next_workspaces {
+                let ws_path = self.root.join("workspaces.json");
+                let ws_tmp = ws_path.with_extension("json.tmp");
+                let ws_data = serde_json::to_vec_pretty(&WorkspaceFile { active_workspace: g.active_workspace.clone(), workspaces: ws_list.clone() }).map_err(|e| e.to_string())?;
+                fs::write(&ws_tmp, &ws_data).map_err(|e| format!("write {}: {}", ws_tmp.display(), e))?;
+                ws_tmp_path = Some(ws_tmp);
+            }
+            fs::rename(&cfg_tmp, &cfg_path).map_err(|e| format!("rename {}: {}", cfg_path.display(), e))?;
+            if let Some(ws_tmp) = ws_tmp_path {
+                let ws_path = self.root.join("workspaces.json");
+                if let Err(e) = fs::rename(&ws_tmp, &ws_path) {
+                    return Err(format!("rename {}: {}", ws_path.display(), e));
+                }
+            }
+            g.config = next;
+            if let Some(ws_list) = next_workspaces {
+                g.workspaces = ws_list;
+            }
         }
         Ok(self.config_public())
     }
@@ -2304,11 +2474,13 @@ impl Store {
         let p = Path::new(rel);
         if p.is_absolute() { return Err("absolute paths are not allowed".into()); }
         let mut out = base.clone();
+        let mut segs: Vec<String> = Vec::new();
         for c in p.components() {
             match c {
                 Component::Normal(seg) => {
                     let s = seg.to_string_lossy();
                     if s.contains(':') { return Err("invalid path segment".into()); }
+                    segs.push(s.to_string());
                     out.push(seg);
                 }
                 Component::CurDir => {}
@@ -2317,11 +2489,28 @@ impl Store {
             }
         }
         if !out.starts_with(&base) { return Err("path escapes the workspace".into()); }
+        // v30: refuse symlinks/junctions/reparse points on every existing component under base.
+        reject_reparse_components(&base, &segs)?;
         Ok(out)
     }
     pub fn resolve_ws(&self, rel: &str) -> Result<PathBuf, String> {
         let ws = self.active_workspace_id();
         self.resolve_ws_in(&ws, rel)
+    }
+    /// v30: canonical, existing filesystem root of one workspace (created if missing).
+    pub fn workspace_fs_base(&self, workspace_id: &str) -> Result<PathBuf, String> {
+        self.ensure_workspace(workspace_id)?;
+        let dir = workspace_base_dir(&self.root, workspace_id)?;
+        fs::create_dir_all(&dir).map_err(|e| format!("无法创建工作区目录：{}", e))?;
+        if let Ok(meta) = fs::symlink_metadata(&dir) {
+            if is_reparse_or_symlink(&meta) { return Err("工作区目录不允许是符号链接或联接点".into()); }
+        }
+        fs::canonicalize(&dir).map_err(|e| format!("工作区目录不可用：{}", e))
+    }
+    /// v30: strict workspace path resolution (see `resolve_ws_strict`).
+    pub fn resolve_ws_strict_in(&self, workspace_id: &str, rel: &str) -> Result<PathBuf, String> {
+        let base = self.workspace_fs_base(workspace_id)?;
+        resolve_ws_strict(&base, rel)
     }
     pub fn ws_list(&self, rel: &str) -> Result<String, String> {
         let ws = self.active_workspace_id();
@@ -2517,6 +2706,12 @@ impl Store {
             new_config.active_provider = new_config.providers.first().map(|p| p.id.clone()).unwrap_or_default();
         }
         new_config.api_key = String::new();
+        // v30: imported backups must never re-arm phone control / dangerous auto-operate;
+        // the user has to explicitly confirm the master switch again after import.
+        new_config.phone_control_enabled = false;
+        new_config.phone_auto_operate = false;
+        // Imported full mode also requires explicit UI confirmation again (never silently re-armed).
+        new_config.approval_mode = "cautious".to_string();
         new_config.ensure_providers();
 
         // ---- workspaces ----
@@ -2734,6 +2929,10 @@ impl Store {
         g.todos = todos;
         g.scheduled_tasks = scheduled;
         g.notifications.clear();
+        drop(g);
+        // v30: clear any old phone snapshots and ask the Android bridge to stop.
+        crate::phone::clear_all_snaps(self);
+        crate::phone::bridge_stop_sync(self);
         Ok(summary)
     }
 }

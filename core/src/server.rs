@@ -119,6 +119,8 @@ pub fn router(state: Shared) -> Router {
         .route("/api/chat/cancel", post(api_cancel))
         .route("/api/approval", post(api_approval))
         .route("/api/config", get(api_config_get).post(api_config_post))
+        .route("/api/phone/state", get(api_phone_state))
+        .route("/api/phone/stop", post(api_phone_stop))
         .route("/api/config/test", post(api_config_test))
         .route("/api/models", post(api_models))
         .route("/api/sessions", get(api_sessions).post(api_session_new))
@@ -557,8 +559,33 @@ async fn api_config_post(
             if body.get("update_url").is_some() || body.get("update_mirror_urls").is_some() || body.get("update_mirror_prefixes").is_some() {
                 let _ = state.updates.reset_if_idle(&state.store);
             }
+            if body.get("phone_control_enabled").is_some() && body.get("phone_control_enabled").and_then(|v| v.as_bool()) == Some(false) {
+                crate::phone::clear_all_snaps(&state.store);
+                let _ = crate::phone::bridge_stop(&state.store).await;
+            }
             Json(c).into_response()
         }
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_phone_state(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    Json(crate::phone::phone_state_value(&state.store).await).into_response()
+}
+
+async fn api_phone_stop(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    match crate::phone::stop_phone_control(&state.store).await {
+        Ok(v) => Json(v).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }
 }
@@ -1125,7 +1152,11 @@ async fn api_session_get(
     auth!(state, headers, q);
     let target = match resolve_workspace(&state, &q, None) { Ok(v) => v, Err(r) => return r };
     match state.store.session(&id) {
-        Some(s) if s.workspace_id == target => Json(s).into_response(),
+        Some(mut s) if s.workspace_id == target => {
+            // v30: defense-in-depth for old/unredacted data on API reads.
+            crate::store::redact_sensitive_tool_calls(&mut s.messages);
+            Json(s).into_response()
+        }
         _ => err(StatusCode::NOT_FOUND, "session not found in this workspace"),
     }
 }

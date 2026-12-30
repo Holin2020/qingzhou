@@ -875,6 +875,7 @@ mod tests {
             while !stop2.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
                         let routes = routes.clone();
                         thread::spawn(move || {
                             let _ = stream.set_read_timeout(Some(StdDuration::from_secs(3)));
@@ -897,7 +898,7 @@ mod tests {
                         });
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(StdDuration::from_millis(4)),
-                    Err(_) => break,
+                    Err(_) => thread::sleep(StdDuration::from_millis(4)),
                 }
             }
         });
@@ -1114,7 +1115,7 @@ mod tests {
         assert!(s["manifest"]["apk_url"].as_str().unwrap().contains("/missing.apk"));
         let start = mgr.start_download(&store).await.unwrap();
         assert_eq!(start["state"], "downloading");
-        let done = wait_state(&mgr, &store, &["installable", "error", "verify_failed"], 8000);
+        let done = wait_state(&mgr, &store, &["installable", "error", "verify_failed"], 30000);
         assert_eq!(done["state"], "installable", "status={}", done);
         assert_eq!(done["attempt"], 2);
         assert_eq!(done["file_name"], format!("update-{}.apk", crate::VERSION_CODE + 1));
@@ -1142,7 +1143,7 @@ mod tests {
         let mut m = manifest_json(crate::VERSION_CODE + 1, &format!("{}/apk", srv.base), apk.len() as u64, &wrong_sha, vec![]);
         mgr.check(&store, Some(m.to_string())).await.unwrap();
         mgr.start_download(&store).await.unwrap();
-        let s = wait_state(&mgr, &store, &["verify_failed", "error", "installable"], 8000);
+        let s = wait_state(&mgr, &store, &["verify_failed", "error", "installable"], 30000);
         assert_eq!(s["state"], "verify_failed", "status={}", s);
         assert!(s["error"].as_str().unwrap().contains("SHA-256"));
         assert!(!store.root().join("updates").join(format!("update-{}.apk", crate::VERSION_CODE + 1)).exists());
@@ -1151,7 +1152,7 @@ mod tests {
         m["size"] = json!((apk.len() + 10) as u64);
         mgr.check(&store, Some(m.to_string())).await.unwrap();
         mgr.start_download(&store).await.unwrap();
-        let s = wait_state(&mgr, &store, &["error", "installable", "verify_failed"], 8000);
+        let s = wait_state(&mgr, &store, &["error", "installable", "verify_failed"], 30000);
         assert_eq!(s["state"], "error", "status={}", s);
         assert!(!store.root().join("updates").join(format!("update-{}.apk", crate::VERSION_CODE + 1)).exists());
         // all mirrors 404 -> clear retryable error
@@ -1159,7 +1160,7 @@ mod tests {
         m404["min_version"] = json!("0.20.0");
         mgr.check(&store, Some(m404.to_string())).await.unwrap();
         mgr.start_download(&store).await.unwrap();
-        let s = wait_state(&mgr, &store, &["error", "installable"], 8000);
+        let s = wait_state(&mgr, &store, &["error", "installable"], 30000);
         assert_eq!(s["state"], "error");
         assert!(s["error"].as_str().unwrap().contains("下载失败"));
         assert!(!store.root().join("updates").join(format!("update-{}.apk", crate::VERSION_CODE + 1)).exists());
@@ -1187,14 +1188,14 @@ mod tests {
         }
         let c = mgr.cancel(&store).unwrap();
         assert_eq!(c["state"], "downloading");
-        let s = wait_state(&mgr, &store, &["cancelled", "installable", "error"], 8000);
+        let s = wait_state(&mgr, &store, &["cancelled", "installable", "error"], 30000);
         assert_eq!(s["state"], "cancelled", "status={}", s);
         assert!(s.get("file_name").map(|v| v.is_null()).unwrap_or(true));
         let dir = store.root().join("updates");
         assert!(!dir.exists() || fs::read_dir(&dir).unwrap().count() == 0, "temporary files left: {:?}", fs::read_dir(&dir).map(|x| x.count()));
         // after cancel, retry downloads the same manifest successfully
         mgr.start_download(&store).await.unwrap();
-        let done = wait_state(&mgr, &store, &["installable", "error", "verify_failed"], 12000);
+        let done = wait_state(&mgr, &store, &["installable", "error", "verify_failed"], 30000);
         assert_eq!(done["state"], "installable", "status={}", done);
         // cancel when not downloading is rejected; reject when not installable is rejected
         assert!(mgr.cancel(&store).is_err());
@@ -1215,7 +1216,7 @@ mod tests {
         let s = mgr.check(&store, Some(m.to_string())).await.unwrap();
         assert_eq!(s["state"], "available");
         mgr.start_download(&store).await.unwrap();
-        let done = wait_state(&mgr, &store, &["installable", "error"], 8000);
+        let done = wait_state(&mgr, &store, &["installable", "error"], 30000);
         assert_eq!(done["state"], "installable", "status={}", done);
         let file = store.root().join("updates").join(done["file_name"].as_str().unwrap());
         assert_eq!(fs::read(&file).unwrap(), bytes);

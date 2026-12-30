@@ -1254,7 +1254,7 @@ function check(name, cond, detail) {
       const todoAfter = (await req("GET", "/api/todos")).todos;
       const madeTodo = todoAfter.find((x) => x.text === "交作业");
       const todoToolRes = rTodo.events.find((e) => e.name === "tool" && e.payload.phase === "result");
-      check("v13 agent todo_add needs approval and accepts explicit Beijing reminder time", !!addApproval && addArgs.text === "交作业" && addArgs.remind_at === expectedTodoLocal && todoRemindMs > Date.now() && todoAfter.length === todoBefore + 1 && !!madeTodo && madeTodo.remind_at === todoRemindMs && !!todoToolRes && todoToolRes.payload.ok === true && String(todoToolRes.payload.output).includes("2026"), JSON.stringify({ approval: addApproval, expected: expectedTodoLocal, made: madeTodo, tool: todoToolRes && todoToolRes.payload }).slice(0, 700));
+      check("v13 agent todo_add needs approval and accepts explicit Beijing reminder time", !!addApproval && addArgs.text === "交作业" && addArgs.remind_at === expectedTodoLocal && todoRemindMs > Date.now() && todoAfter.length === todoBefore + 1 && !!madeTodo && madeTodo.remind_at === todoRemindMs && !!todoToolRes && todoToolRes.payload.ok === true && String(todoToolRes.payload.output).includes(expectedTodoLocal.slice(0, 4)), JSON.stringify({ approval: addApproval, expected: expectedTodoLocal, made: madeTodo, tool: todoToolRes && todoToolRes.payload }).slice(0, 700));
       check("v13 scheduled times computed by model are Beijing wall-clock and map to UTC-8h epoch", addArgs.remind_at === expectedTodoLocal && /^\d{4}-\d{2}-\d{2} 08:00$/.test(addArgs.remind_at || "") && todoRemindMs === Date.UTC(+addArgs.remind_at.slice(0,4), +addArgs.remind_at.slice(5,7)-1, +addArgs.remind_at.slice(8,10), 8, 0) - BJ, addArgs.remind_at + " => " + todoRemindMs);
 
       // 4) denied todo_add creates nothing
@@ -1879,7 +1879,7 @@ function check(name, cond, detail) {
       const cfgB = await req("POST", "/api/config", { search_url: "https://v18-search.example/q={query}", reader_proxy: "https://v18-reader.example/", max_tool_rounds: 7, context_budget: 12345, auto_compact: false, memory_semantic_expand: false, approve_network: true, tools_enabled: true, reasoning_effort: "high", timezone: "UTC", system_prompt: "V18系统提示词" });
       const bk18 = await req("GET", "/api/backup");
       const bkDump = JSON.stringify(bk18);
-      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.29.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
+      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.30.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
       // Mutate current world: delete backup workspace, add dirty data, rotate keys/add unmatched provider.
       await req("DELETE", "/api/workspaces/" + widB + "?confirm=1");
       await req("POST", "/api/memory", { text: "V18导入前脏数据" });
@@ -2587,7 +2587,7 @@ function check(name, cond, detail) {
       const ui21 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
       const storeSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
       const serverSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
-      check("v29 version bumped to 0.29.0 / versionCode 29 across core+android", manifestSrc21.includes('android:versionCode="29"') && manifestSrc21.includes('android:versionName="0.29.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.29.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 29"));
+      check("v30 version bumped to 0.30.0 / versionCode 30 across core+android", manifestSrc21.includes('android:versionCode="30"') && manifestSrc21.includes('android:versionName="0.30.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.30.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.lock"), "utf8").includes('version = "0.30.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 30"));
       const extSrc22 = fs.readFileSync(path.join(ROOT, "core", "src", "extensions.rs"), "utf8");
       check("v22 default update/registry sources point to Holin2020/qingzhou with jsDelivr mirrors and ghproxy prefixes", extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json") && extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && extSrc22.includes("https://gh-proxy.com/") && extSrc22.includes("LEGACY_REGISTRY_URL") && extSrc22.includes("LEGACY_UPDATE_URL"));
       check("v22 store migrates only legacy placeholder sources and preserves customized URLs", storeSrc21.includes("sources_migrated_v22") && storeSrc21.includes("LEGACY_REGISTRY_URL") && storeSrc21.includes("LEGACY_UPDATE_URL") && storeSrc21.includes("config.registry_mirror_urls.is_empty()") && storeSrc21.includes("config.update_mirror_urls.is_empty()"));
@@ -2614,8 +2614,8 @@ function check(name, cond, detail) {
       let apkMode21 = "good";
       const makeManifest21 = (over = {}) => Object.assign({
         format: "qingzhou-update",
-        versionCode: 30,
-        versionName: "0.30.0-test",
+        versionCode: 31,
+        versionName: "0.31.0-test",
         apk_url: "",
         mirror_urls: [],
         sha256: goodSha21,
@@ -2675,7 +2675,7 @@ function check(name, cond, detail) {
 
         const cfgStart21 = await req("GET", "/api/config");
         const defaultPrefixes21 = Array.isArray(cfgStart21.update_mirror_prefixes) ? cfgStart21.update_mirror_prefixes.slice() : [];
-        check("v29 config exposes version 29 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 29 && cfgStart21.app_version_name === "0.29.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
+        check("v30 config exposes version 30 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 30 && cfgStart21.app_version_name === "0.30.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
         const stStart21 = await req("GET", "/api/update/status");
         check("v22 fresh startup is idle with new default source configured and does NOT auto-fetch update.json", stStart21.state === "idle" && stStart21.configured === true && stStart21.busy === false && String(stStart21.manifest_url).includes("Holin2020/qingzhou/main/update.json") && fixReqs21.length === 0, JSON.stringify({ state: stStart21.state, configured: stStart21.configured, url: stStart21.manifest_url, reqs: fixReqs21.slice() }));
         // Explicitly switch to the old placeholder to verify the unconfigured/retryable error path without network.
@@ -2698,14 +2698,14 @@ function check(name, cond, detail) {
         check("v21 status configured but still no fetch until explicit check", stCfg21.configured === true && stCfg21.state === "idle" && !JSON.stringify(stCfg21).includes(secTok21) && fixReqs21.length === 0, JSON.stringify({ state: stCfg21.state, configured: stCfg21.configured, reqs: fixReqs21.slice() }));
 
         const checked21 = await tryReq21("POST", "/api/update/check", {});
-        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 30 && checked21.data.manifest.versionName === "0.30.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
+        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 31 && checked21.data.manifest.versionName === "0.31.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
         check("v21 update status never echoes source token or raw APK query", !JSON.stringify(checked21.data).includes(secTok21) && !JSON.stringify(await req("GET", "/api/update/status")).includes(secTok21));
 
         const dlStart21 = await req("POST", "/api/update/download", {});
         check("v21 start download returns downloading state rather than blocking", dlStart21.state === "downloading" || dlStart21.state === "verifying" || dlStart21.state === "installable", "state=" + dlStart21.state);
         const dlDone21 = await waitUpdate21(["installable", "error", "verify_failed"], 10000);
-        const updFile21 = path.join(DATA, "updates", "update-30.apk");
-        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-30.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
+        const updFile21 = path.join(DATA, "updates", "update-31.apk");
+        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-31.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
         check("v21 downloaded file lives under app-owned updates directory and no part residue", fs.existsSync(updFile21) && fs.readdirSync(path.join(DATA, "updates")).filter((f) => f.endsWith(".part")).length === 0, JSON.stringify(fs.existsSync(path.join(DATA, "updates")) ? fs.readdirSync(path.join(DATA, "updates")) : []));
 
         const rejected21 = await req("POST", "/api/update/reject", { reason: "模拟签名证书不一致" });
@@ -2713,30 +2713,30 @@ function check(name, cond, detail) {
         const rejectAgain21 = await tryReq21("POST", "/api/update/reject", { reason: "x" });
         check("v21 reject endpoint refuses when nothing is awaiting verification", rejectAgain21.status === 400, String(rejectAgain21.status));
 
-        const badSha21 = makeManifest21({ versionCode: 30, versionName: "0.30.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
+        const badSha21 = makeManifest21({ versionCode: 31, versionName: "0.31.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
         const chkBad21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(badSha21) });
-        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 30, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
+        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 31, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
         const reqsBeforeBadDl21 = fixReqs21.length;
         await req("POST", "/api/update/download", {});
         const badDone21 = await waitUpdate21(["verify_failed", "error", "installable"], 10000);
-        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-30.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
+        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-31.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
 
-        const sizeBad21 = makeManifest21({ versionCode: 31, versionName: "0.31.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
+        const sizeBad21 = makeManifest21({ versionCode: 32, versionName: "0.32.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
         await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sizeBad21) });
         await req("POST", "/api/update/download", {});
         const sizeDone21 = await waitUpdate21(["error", "verify_failed", "installable"], 10000);
-        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-31.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
+        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-32.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
 
-        const sameVer21 = makeManifest21({ versionCode: 29, versionName: "0.29.0", apk_url: fixBase21 + "/good.apk" });
+        const sameVer21 = makeManifest21({ versionCode: 30, versionName: "0.30.0", apk_url: fixBase21 + "/good.apk" });
         const sameChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sameVer21) });
         const sameDl21 = await tryReq21("POST", "/api/update/download", {});
         check("v21 same/older version is latest and cannot download or show install", sameChk21.state === "latest" && sameDl21.status === 400, JSON.stringify({ state: sameChk21.state, dl: sameDl21.status }));
         const olderVer21 = makeManifest21({ versionCode: 26, versionName: "0.26.0", apk_url: fixBase21 + "/good.apk" });
         const olderChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(olderVer21) });
         check("v21 older manifest code is also reported latest", olderChk21.state === "latest", olderChk21.state);
-        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 31, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
+        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 32, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
         check("v21 invalid manifest schema rejected", badSchema21.status === 400 && /format/.test(badSchema21.text), badSchema21.status + " " + badSchema21.text.slice(0, 120));
-        const highMin21 = makeManifest21({ versionCode: 32, versionName: "0.32.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
+        const highMin21 = makeManifest21({ versionCode: 33, versionName: "0.33.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
         const highMinChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(highMin21) });
         check("v21 min_version above current app refuses update with clear error", highMinChk21.state === "error" && String(highMinChk21.error).includes("最低版本"), JSON.stringify({ state: highMinChk21.state, error: highMinChk21.error }));
         const cancelIdle21 = await tryReq21("POST", "/api/update/cancel", {});
@@ -2889,8 +2889,8 @@ function check(name, cond, detail) {
       const jsSrc28 = fs.readFileSync(path.join(ROOT, "core", "src", "jssandbox.rs"), "utf8");
       const agentSrc28 = fs.readFileSync(path.join(ROOT, "core", "src", "agent.rs"), "utf8");
       const manifestSrc28 = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
-      check("v28 code_run is Effect::ReadOnly / network:false and prompt mentions it", /name: "code_run"[\s\S]*?effect: Effect::ReadOnly,[\s\S]*?network: false,/.test(toolsSrc28) && agentSrc28.includes("code_run（纯内存 JS 沙箱") && jsSrc28.includes("set_memory_limit") && jsSrc28.includes("set_interrupt_handler") && jsSrc28.includes("delete globalThis.__qz_log"));
-      check("v28 keeps Android permission set and narrow JS bridge unchanged (no new permissions, no extra JS bridge)", (manifestSrc28.match(/<uses-permission /g) || []).length === 10 && (fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8").match(/addJavascriptInterface/g) || []).length === 1);
+      check("v28 code_run is Effect::ReadOnly / network:false and prompt mentions it", /name: "code_run"[\s\S]*?effect: Effect::ReadOnly,[\s\S]*?network: false,/.test(toolsSrc28) && agentSrc28.includes("code_run（受限 QuickJS 沙箱") && agentSrc28.includes("可显式 opt-in 受限工作区文件与联网") && jsSrc28.includes("set_memory_limit") && jsSrc28.includes("set_interrupt_handler") && jsSrc28.includes("delete globalThis.__qz_log"));
+      check("v28 keeps Android permission set and narrow JS bridge unchanged (no new permissions, no extra JS bridge)", (manifestSrc28.match(/<uses-permission /g) || []).length === 11 && (fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8").match(/addJavascriptInterface/g) || []).length === 1);
 
       await req("POST", "/api/config", { approval_mode: "cautious" });
       const auditBefore28 = (await req("GET", "/api/audit?limit=200")).entries.length;
@@ -2939,6 +2939,339 @@ function check(name, cond, detail) {
 
       await req("POST", "/api/config", { approval_mode: "cautious" });
       check("v28 restores cautious mode after tests", (await req("GET", "/api/config")).approval_mode === "cautious");
+    }
+
+    // --- v30: code_run host helpers + Android phone control ---
+    {
+      const fs30 = fs;
+      const p30 = path;
+      const file30 = (...parts) => p30.join(DATA, ...parts);
+      await req("POST", "/api/config", { approval_mode: "cautious", approve_network: false });
+      const toolResults30 = (r) => r.events.filter((e) => e.name === "tool" && e.payload.phase === "result").map((e) => e.payload);
+
+      // --- A. code_run host helpers ---
+      let asked30 = 0;
+      const s30flagless = (await req("POST", "/api/sessions", { title: "v30 code_run flagless" })).id;
+      const r30flagless = await chat(s30flagless, "v30dirflagless", { onApproval: () => { asked30 += 1; return true; } });
+      const t30flagless = toolResults30(r30flagless);
+      check("v30 code_run qz.fs.write without allow_write is refused, no approval and no file", asked30 === 0 && t30flagless.length === 1 && t30flagless[0].ok === false && /未开启写入/.test(String(t30flagless[0].output)) && /allow_write:true/.test(String(t30flagless[0].output)) && !fs30.existsSync(file30("workspace", "v30", "noflag.txt")), JSON.stringify({ asked: asked30, tools: t30flagless }).slice(0, 320));
+
+      let asked30b = 0;
+      const s30reject = (await req("POST", "/api/sessions", { title: "v30 code_run reject write" })).id;
+      const r30reject = await chat(s30reject, "v30dirreject", { onApproval: () => { asked30b += 1; return false; } });
+      const t30reject = toolResults30(r30reject);
+      check("v30 code_run allow_write in cautious mode asks first; rejection executes nothing and writes no file", asked30b === 1 && r30reject.events.some((e) => e.name === "approval_request" && e.payload.name === "code_run") && t30reject.length === 1 && t30reject[0].ok === false && /用户拒绝/.test(String(t30reject[0].output)) && !fs30.existsSync(file30("workspace", "v30", "rejected.txt")), JSON.stringify({ asked: asked30b, tools: t30reject }).slice(0, 320));
+
+      let asked30c = 0;
+      const s30approve = (await req("POST", "/api/sessions", { title: "v30 code_run approve write" })).id;
+      const r30approve = await chat(s30approve, "v30dirapprove", { onApproval: () => { asked30c += 1; return true; } });
+      const t30approve = toolResults30(r30approve);
+      const approvedPath30 = file30("workspace", "v30", "approved.txt");
+      check("v30 code_run allow_write approved in cautious mode writes file and returns path/size/SHA-256 summary", asked30c === 1 && t30approve.length === 1 && t30approve[0].ok === true && fs30.existsSync(approvedPath30) && fs30.readFileSync(approvedPath30, "utf8") === "approved-by-user" && String(t30approve[0].output).includes("【宿主能力摘要】") && String(t30approve[0].output).includes("v30/approved.txt") && String(t30approve[0].output).includes("SHA-256") && !String(t30approve[0].output).includes("approved-by-user"), JSON.stringify(t30approve).slice(0, 320));
+
+      const s30write = (await req("POST", "/api/sessions", { title: "v30 code_run write" })).id;
+      const r30write = await chat(s30write, "v30dirwrite", { onApproval: () => true });
+      const t30write = toolResults30(r30write);
+      check("v30 code_run qz.fs.write allow_write writes v30/out.txt and lists metadata", t30write.length === 1 && t30write[0].ok === true && fs30.readFileSync(file30("workspace", "v30", "out.txt"), "utf8") === "HELLO-V30-WRITE" && !String(t30write[0].output).includes("HELLO-V30-WRITE") && String(t30write[0].output).includes("v30/out.txt") && String(t30write[0].output).includes("SHA-256") && String(t30write[0].output).includes("本次写入 1 个工作区文件"), JSON.stringify(t30write).slice(0, 320));
+
+      let asked30read = 0;
+      const s30read = (await req("POST", "/api/sessions", { title: "v30 code_run read" })).id;
+      const r30read = await chat(s30read, "v30dirread", { onApproval: () => { asked30read += 1; return true; } });
+      const t30read = toolResults30(r30read);
+      check("v30 code_run qz.fs.read/exists/list works read-only without approval", asked30read === 0 && t30read.length === 1 && t30read[0].ok === true && String(t30read[0].output).startsWith("true|HELLO-V30-WRITE|"), JSON.stringify({ asked: asked30read, out: t30read[0] && String(t30read[0].output).slice(0, 120) }));
+
+      for (const mode30 of ["auto", "full"]) {
+        await req("POST", "/api/config", mode30 === "full" ? { approval_mode: "full", confirm_full: true } : { approval_mode: "auto" });
+        const auditBefore30 = (await req("GET", "/api/audit?limit=200")).entries.length;
+        const s30m = (await req("POST", "/api/sessions", { title: "v30 code_run " + mode30 + " write" })).id;
+        let asked30m = 0;
+        const r30m = await chat(s30m, mode30 === "full" ? "v30dirfull" : "v30dirauto", { onApproval: () => { asked30m += 1; return true; } });
+        const t30m = toolResults30(r30m);
+        const audit30 = await req("GET", "/api/audit?limit=200");
+        const target30 = file30("workspace", "v30", mode30 === "full" ? "full.txt" : "auto.txt");
+        const entry30 = audit30.entries.find((e) => e.tool === "code_run" && e.decision === "auto_allowed");
+        check("v30 " + mode30 + " mode auto-allows code_run allow_write with auto_approved trace + audit and writes file", asked30m === 0 && r30m.events.some((e) => e.name === "auto_approved" && e.payload.name === "code_run") && t30m.length === 1 && t30m[0].ok === true && fs30.existsSync(target30) && audit30.entries.length === auditBefore30 + 1 && !!entry30 && entry30.ok === true && !JSON.stringify(audit30).includes(mode30 === "full" ? "full-allowed" : "auto-allowed") && !JSON.stringify(audit30).includes("qz.fs.write("), JSON.stringify({ mode: mode30, asked: asked30m, audit: audit30.entries.length - auditBefore30, out: t30m[0] && String(t30m[0].output).slice(0, 120) }).slice(0, 360));
+        await req("POST", "/api/config", { approval_mode: "cautious" });
+      }
+
+      await req("POST", "/api/config", { approval_mode: "cautious", approve_network: true });
+      let askedF30 = 0;
+      const s30f1 = (await req("POST", "/api/sessions", { title: "v30 fetch reject" })).id;
+      const r30f1 = await chat(s30f1, "v30codefetch", { onApproval: () => { askedF30 += 1; return false; } });
+      const t30f1 = toolResults30(r30f1);
+      check("v30 approve_network on: code_run allow_network asks before executing; rejection never runs the script", askedF30 === 1 && r30f1.events.some((e) => e.name === "approval_request" && e.payload.name === "code_run") && t30f1.length === 1 && t30f1[0].ok === false && /用户拒绝/.test(String(t30f1[0].output)) && !/qz\.fetch|URL 校验/.test(String(t30f1[0].output)), JSON.stringify({ asked: askedF30, out: t30f1[0] && String(t30f1[0].output).slice(0, 140) }));
+
+      let askedF30b = 0;
+      const s30f2 = (await req("POST", "/api/sessions", { title: "v30 fetch approved ssrf" })).id;
+      const r30f2 = await chat(s30f2, "v30codefetch", { onApproval: () => { askedF30b += 1; return true; } });
+      const t30f2 = toolResults30(r30f2);
+      check("v30 approved allow_network runs qz.fetch but SSRF blocks loopback URL before any request", askedF30b === 1 && t30f2.length === 1 && t30f2[0].ok === false && /URL 校验失败/.test(String(t30f2[0].output)) && /not allowed|不允许/.test(String(t30f2[0].output)), JSON.stringify(t30f2[0] && String(t30f2[0].output).slice(0, 200)));
+
+      await req("POST", "/api/config", { approve_network: false });
+      let askedF30c = 0;
+      const s30f3 = (await req("POST", "/api/sessions", { title: "v30 fetch ungated" })).id;
+      const r30f3 = await chat(s30f3, "v30codefetch", { onApproval: () => { askedF30c += 1; return true; } });
+      const t30f3 = toolResults30(r30f3);
+      check("v30 approve_network off: code_run allow_network executes without per-call approval and still SSRF-blocks", askedF30c === 0 && t30f3.length === 1 && t30f3[0].ok === false && /URL 校验失败/.test(String(t30f3[0].output)), JSON.stringify({ asked: askedF30c, out: t30f3[0] && String(t30f3[0].output).slice(0, 160) }));
+
+      const s30tr = (await req("POST", "/api/sessions", { title: "v30 code_run trunc" })).id;
+      const r30tr = await chat(s30tr, "v30codetrunc");
+      const t30tr = toolResults30(r30tr);
+      check("v30 code_run large output is explicitly truncated and bounded", t30tr.length === 1 && t30tr[0].ok === true && String(t30tr[0].output).startsWith("xxxx") && /已截断/.test(String(t30tr[0].output)) && String(t30tr[0].output).length <= 48 * 1024 + 300, JSON.stringify(t30tr[0] && { len: String(t30tr[0].output).length, tail: String(t30tr[0].output).slice(-90) }));
+      const s30host = (await req("POST", "/api/sessions", { title: "v30 code_run host" })).id;
+      const r30host = await chat(s30host, "v30codehost");
+      const t30host = toolResults30(r30host);
+      check("v30 code_run exposes frozen qz facade without host globals", t30host.length === 1 && t30host[0].ok === true && String(t30host[0].output) === "object,true,function,function,undefined", JSON.stringify(t30host[0] && t30host[0].output));
+
+      await req("POST", "/api/config", { approval_mode: "full", confirm_full: true });
+      const task30w = await req("POST", "/api/scheduled-tasks", { name: "v30定时写拒绝", prompt: "v30dirunattendwrite", repeat: "once", run_at: Date.now() - 1000, enabled: true });
+      const tick30w = await req("POST", "/api/scheduler/tick", {});
+      const ran30w = tick30w.ran.find((r) => r.id === task30w.task.id);
+      const sessAfter30w = (await req("GET", "/api/sessions")).sessions;
+      const row30w = sessAfter30w.find((s) => s.id === (ran30w && ran30w.session_id));
+      const msg30w = row30w ? (await req("GET", "/api/sessions/" + row30w.id)).messages.find((m) => m.role === "tool" && m.name === "code_run") : null;
+      check("v30 unattended scheduled code_run write is denied and writes no file", !!msg30w && /无人值守/.test(String(msg30w.content)) && /allow_write/.test(String(msg30w.content)) && !fs30.existsSync(file30("workspace", "v30", "unattended.txt")), JSON.stringify(msg30w && String(msg30w.content).slice(0, 160)));
+      const task30r = await req("POST", "/api/scheduled-tasks", { name: "v30定时读允许", prompt: "v30dirunattendread", repeat: "once", run_at: Date.now() - 1000, enabled: true });
+      const tick30r = await req("POST", "/api/scheduler/tick", {});
+      const ran30r = tick30r.ran.find((r) => r.id === task30r.task.id);
+      const sessAfter30r = (await req("GET", "/api/sessions")).sessions;
+      const row30r = sessAfter30r.find((s) => s.id === (ran30r && ran30r.session_id));
+      const msg30r = row30r ? (await req("GET", "/api/sessions/" + row30r.id)).messages.find((m) => m.role === "tool" && m.name === "code_run") : null;
+      check("v30 unattended scheduled read-only code_run can read workspace file", !!msg30r && String(msg30r.content).includes("HELLO-V30-WRITE") && !/无人值守/.test(String(msg30r.content)), JSON.stringify(msg30r && String(msg30r.content).slice(0, 160)));
+      await req("DELETE", "/api/scheduled-tasks/" + task30w.task.id);
+      await req("DELETE", "/api/scheduled-tasks/" + task30r.task.id);
+      await req("POST", "/api/config", { approval_mode: "cautious" });
+
+      // --- B. phone control ---
+      const phoneTok = "accept-phone-bridge-token-123456";
+      const phoneMock = { highRisk: false, actions: [], screenshotCalls: 0, stopCalls: 0, snapshotCalls: 0 };
+      const png30 = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4]);
+      const phoneSnapshotNodes = () => {
+        const arr = [];
+        arr.push({ class: "android.widget.EditText", role: "EditText", text: "phone-secret-password", desc: "secret-desc", hint: "secret-hint", bounds: [100, 300, 900, 400], clickable: true, editable: true, scrollable: false, checked: false, enabled: true, password: true, view_id: "pwd" });
+        arr.push({ class: "android.widget.Button", role: "Button", text: "发送", desc: "发送按钮", hint: "", bounds: [100, 100, 300, 200], clickable: true, editable: false, scrollable: false, checked: false, enabled: true, password: false, view_id: "send_btn" });
+        for (let i = 0; i < 190; i++) arr.push({ class: "android.widget.TextView", role: "TextView", text: "node-" + i, desc: "", hint: "", bounds: [0, i, 100, i + 10], clickable: false, editable: false, scrollable: false, checked: false, enabled: true, password: false, view_id: "v" + i });
+        return arr;
+      };
+      const phoneSrv30 = http.createServer((rq, rs) => {
+        const u = new URL(rq.url, "http://x");
+        if (u.pathname === "/__control") {
+          if (u.searchParams.has("high_risk")) phoneMock.highRisk = u.searchParams.get("high_risk") === "1";
+          rs.writeHead(200, { "content-type": "application/json" });
+          return rs.end(JSON.stringify({ ok: true, highRisk: phoneMock.highRisk }));
+        }
+        if (rq.headers["x-qz-bridge-token"] !== phoneTok) {
+          rs.writeHead(401, { "content-type": "application/json" });
+          return rs.end(JSON.stringify({ ok: false, error: "bad token" }));
+        }
+        let body = "";
+        rq.on("data", (d) => (body += d));
+        rq.on("end", () => {
+          const send = (obj) => { rs.writeHead(200, { "content-type": "application/json" }); rs.end(JSON.stringify(obj)); };
+          if (rq.method === "GET" && u.pathname === "/status") {
+            return send({ ok: true, accessibility_enabled: true, accessibility_connected: true, media_projection_active: false, foreground_package: "com.example.demo", foreground_activity: "com.example.demo.MainActivity", window_title: "示例应用", screen_locked: false });
+          }
+          if (rq.method === "POST" && u.pathname === "/snapshot") {
+            phoneMock.snapshotCalls += 1;
+            if (phoneMock.highRisk) {
+              return send({ ok: true, package: "com.android.packageinstaller", activity: "Install", title: "安装应用", secure: false, nodes: [{ class: "android.widget.Button", role: "Button", text: "安装", desc: "", hint: "", bounds: [10, 10, 110, 110], clickable: true, editable: false, scrollable: false, checked: false, enabled: true, password: false, view_id: "install_ok" }] });
+            }
+            return send({ ok: true, package: "com.example.demo", activity: "com.example.demo.MainActivity", title: "示例应用", secure: false, nodes: phoneSnapshotNodes() });
+          }
+          if (rq.method === "POST" && u.pathname === "/action") {
+            let a = {};
+            try { a = JSON.parse(body || "{}"); } catch (e) {}
+            phoneMock.actions.push(a);
+            return send({ ok: true, message: "ok" });
+          }
+          if (rq.method === "POST" && u.pathname === "/screenshot") {
+            phoneMock.screenshotCalls += 1;
+            return send({ ok: true, base64: png30.toString("base64"), width: 100, height: 200 });
+          }
+          if (rq.method === "POST" && u.pathname === "/stop") {
+            phoneMock.stopCalls += 1;
+            return send({ ok: true });
+          }
+          rs.writeHead(404, { "content-type": "application/json" });
+          rs.end(JSON.stringify({ ok: false, error: "not found" }));
+        });
+      });
+      await new Promise((resolve) => phoneSrv30.listen(0, "127.0.0.1", resolve));
+      const phonePort30 = phoneSrv30.address().port;
+      fs.writeFileSync(path.join(DATA, "phone_bridge.json"), JSON.stringify({ port: phonePort30, token: phoneTok }));
+      try {
+        const cfgPhone0 = await req("GET", "/api/config");
+        const statePhone0 = await req("GET", "/api/phone/state");
+        check("v30 phone control defaults off and /api/phone/state reports bridge/accessibility/Shizuku status", cfgPhone0.phone_control_enabled === false && cfgPhone0.phone_auto_operate === false && statePhone0.available === true && statePhone0.accessibility_connected === true && statePhone0.shizuku === "暂未接入（可选）" && statePhone0.phone_control_enabled === false, JSON.stringify({ cfg: { c: cfgPhone0.phone_control_enabled, a: cfgPhone0.phone_auto_operate }, state: statePhone0 }));
+        let noConfirmPhone = "";
+        try { await req("POST", "/api/config", { phone_control_enabled: true }); } catch (e) { noConfirmPhone = e.message; }
+        check("v30 enabling phone control requires explicit second confirmation", /confirm_phone_control/.test(noConfirmPhone) && /屏幕内容会发给当前云端模型 Provider/.test(noConfirmPhone) && (await req("GET", "/api/config")).phone_control_enabled === false, noConfirmPhone.slice(0, 180));
+
+        let askedPhone0 = 0;
+        const sPhone0 = (await req("POST", "/api/sessions", { title: "v30 phone disabled" })).id;
+        const rPhone0 = await chat(sPhone0, "v30phonetap", { onApproval: () => { askedPhone0 += 1; return true; } });
+        const tPhone0 = toolResults30(rPhone0);
+        check("v30 while master switch is off all phone tools fail closed without approval or bridge action", askedPhone0 === 0 && tPhone0.length === 1 && tPhone0[0].ok === false && /总开关未开启/.test(String(tPhone0[0].output)) && phoneMock.actions.length === 0, JSON.stringify({ asked: askedPhone0, out: tPhone0[0] && String(tPhone0[0].output).slice(0, 140) }));
+
+        const cfgPhoneOn = await req("POST", "/api/config", { phone_control_enabled: true, confirm_phone_control: true });
+        check("v30 confirmed phone control enables independent master switch", cfgPhoneOn.phone_control_enabled === true && cfgPhoneOn.phone_auto_operate === false, JSON.stringify({ c: cfgPhoneOn.phone_control_enabled }));
+        const sPhoneStatus = (await req("POST", "/api/sessions", { title: "v30 phone status" })).id;
+        const rPhoneStatus = await chat(sPhoneStatus, "v30phonestatus");
+        const tPhoneStatus = toolResults30(rPhoneStatus);
+        check("v30 phone_status reports master switch, accessibility, projection, Shizuku and foreground app", tPhoneStatus.length === 1 && tPhoneStatus[0].ok === true && /总开关：已开启/.test(String(tPhoneStatus[0].output)) && /无障碍服务：已连接/.test(String(tPhoneStatus[0].output)) && /Shizuku：暂未接入/.test(String(tPhoneStatus[0].output)) && /com\.example\.demo/.test(String(tPhoneStatus[0].output)) && /不可信/.test(String(tPhoneStatus[0].output)), JSON.stringify(tPhoneStatus[0] && String(tPhoneStatus[0].output).slice(0, 260)));
+
+        const sPhoneSnap = (await req("POST", "/api/sessions", { title: "v30 phone snapshot" })).id;
+        const rPhoneSnap = await chat(sPhoneSnap, "v30phonesnapshot");
+        const tPhoneSnap = toolResults30(rPhoneSnap);
+        const snapOut30 = tPhoneSnap[0] ? String(tPhoneSnap[0].output) : "";
+        check("v30 phone_snapshot returns refs/priority nodes with password hidden, truncation and untrusted note", tPhoneSnap.length === 1 && tPhoneSnap[0].ok === true && /不可信/.test(snapOut30) && /isPassword/.test(snapOut30) && /已截断/.test(snapOut30) && /\[r\d+-1\]/.test(snapOut30) && !snapOut30.includes("phone-secret-password") && !snapOut30.includes("secret-desc") && !snapOut30.includes("secret-hint"), JSON.stringify({ len: snapOut30.length, head: snapOut30.slice(0, 260) }));
+
+        let askedPhoneTap1 = 0;
+        const sPhoneTap1 = (await req("POST", "/api/sessions", { title: "v30 phone tap reject" })).id;
+        const rPhoneTap1 = await chat(sPhoneTap1, "v30phonetap", { onApproval: () => { askedPhoneTap1 += 1; return false; } });
+        const tPhoneTap1 = toolResults30(rPhoneTap1);
+        check("v30 cautious phone_tap asks before acting; rejection leaves bridge untouched", askedPhoneTap1 === 1 && rPhoneTap1.events.some((e) => e.name === "approval_request" && e.payload.name === "phone_tap") && tPhoneTap1.length === 1 && tPhoneTap1[0].ok === false && /用户拒绝/.test(String(tPhoneTap1[0].output)) && phoneMock.actions.length === 0, JSON.stringify({ asked: askedPhoneTap1, actions: phoneMock.actions.length, out: tPhoneTap1[0] && String(tPhoneTap1[0].output).slice(0, 120) }));
+
+        let askedPhoneTap2 = 0;
+        const sPhoneTap2 = (await req("POST", "/api/sessions", { title: "v30 phone tap allow" })).id;
+        const rPhoneTap2 = await chat(sPhoneTap2, "v30phonetap", { onApproval: () => { askedPhoneTap2 += 1; return true; } });
+        const tPhoneTap2 = toolResults30(rPhoneTap2);
+        const lastAction30 = phoneMock.actions[phoneMock.actions.length - 1] || {};
+        check("v30 cautious phone_tap approved sends tap coordinates to phone bridge", askedPhoneTap2 === 1 && tPhoneTap2.length === 1 && tPhoneTap2[0].ok === true && /已点击坐标 \(120, 340\)/.test(String(tPhoneTap2[0].output)) && phoneMock.actions.length === 1 && lastAction30.action === "tap" && lastAction30.x === 120 && lastAction30.y === 340, JSON.stringify({ actions: phoneMock.actions, out: tPhoneTap2[0] && String(tPhoneTap2[0].output).slice(0, 120) }));
+
+        await req("POST", "/api/config", { approval_mode: "auto" });
+        let askedPhoneAuto = 0;
+        const sPhoneAuto = (await req("POST", "/api/sessions", { title: "v30 phone auto asks" })).id;
+        const rPhoneAuto = await chat(sPhoneAuto, "v30phonetap", { onApproval: () => { askedPhoneAuto += 1; return false; } });
+        const tPhoneAuto = toolResults30(rPhoneAuto);
+        check("v30 workspace-auto mode still asks for phone_tap and does not act on rejection", askedPhoneAuto === 1 && rPhoneAuto.events.some((e) => e.name === "approval_request" && e.payload.name === "phone_tap") && tPhoneAuto.length === 1 && tPhoneAuto[0].ok === false && phoneMock.actions.length === 1, JSON.stringify({ asked: askedPhoneAuto, actions: phoneMock.actions.length }));
+
+        await req("POST", "/api/config", { approval_mode: "full", confirm_full: true });
+        let askedPhoneFull = 0;
+        const sPhoneFull = (await req("POST", "/api/sessions", { title: "v30 phone full asks" })).id;
+        const rPhoneFull = await chat(sPhoneFull, "v30phonetap", { onApproval: () => { askedPhoneFull += 1; return false; } });
+        const tPhoneFull = toolResults30(rPhoneFull);
+        check("v30 full permission mode does NOT override phone control: phone_tap still asks by default", askedPhoneFull === 1 && rPhoneFull.events.some((e) => e.name === "approval_request" && e.payload.name === "phone_tap") && tPhoneFull.length === 1 && tPhoneFull[0].ok === false && phoneMock.actions.length === 1, JSON.stringify({ asked: askedPhoneFull, actions: phoneMock.actions.length }));
+        let phoneAutoNoConfirm = "";
+        try { await req("POST", "/api/config", { phone_auto_operate: true }); } catch (e) { phoneAutoNoConfirm = e.message; }
+        check("v30 dangerous auto-operate sub-switch requires confirm_phone_auto", /confirm_phone_auto/.test(phoneAutoNoConfirm) && (await req("GET", "/api/config")).phone_auto_operate === false, phoneAutoNoConfirm.slice(0, 160));
+        await req("POST", "/api/config", { phone_auto_operate: true, confirm_phone_auto: true });
+
+        const auditBeforeTapAuto30 = (await req("GET", "/api/audit?limit=200")).entries.length;
+        let askedPhoneFullAuto = 0;
+        const sPhoneFullAuto = (await req("POST", "/api/sessions", { title: "v30 phone full auto tap" })).id;
+        const rPhoneFullAuto = await chat(sPhoneFullAuto, "v30phonetap", { onApproval: () => { askedPhoneFullAuto += 1; return true; } });
+        const tPhoneFullAuto = toolResults30(rPhoneFullAuto);
+        const auditPhoneAuto30 = await req("GET", "/api/audit?limit=200");
+        check("v30 full + dangerous sub-switch auto-allows phone_tap with auto_approved trace and audit", askedPhoneFullAuto === 0 && rPhoneFullAuto.events.some((e) => e.name === "auto_approved" && e.payload.name === "phone_tap") && tPhoneFullAuto.length === 1 && tPhoneFullAuto[0].ok === true && auditPhoneAuto30.entries.length === auditBeforeTapAuto30 + 1 && auditPhoneAuto30.entries.some((e) => e.tool === "phone_tap" && e.decision === "auto_allowed"), JSON.stringify({ asked: askedPhoneFullAuto, audit: auditPhoneAuto30.entries.length - auditBeforeTapAuto30, out: tPhoneFullAuto[0] && String(tPhoneFullAuto[0].output).slice(0, 120) }));
+
+        const inputSecret30 = "V30-ACCEPT-SECRET-INPUT-777";
+        const auditBeforeInput30 = (await req("GET", "/api/audit?limit=200")).entries.length;
+        let askedPhoneInput = 0;
+        const sPhoneInput = (await req("POST", "/api/sessions", { title: "v30 phone input redacted" })).id;
+        const rPhoneInput = await chat(sPhoneInput, "v30phoneinput", { onApproval: () => { askedPhoneInput += 1; return true; } });
+        const tPhoneInput = toolResults30(rPhoneInput);
+        const inputResult30 = tPhoneInput.find((t) => t.name === "phone_input");
+        const inputStartEvents30 = rPhoneInput.events.filter((e) => e.name === "tool" && e.payload.phase === "start" && e.payload.name === "phone_input");
+        const auditPhoneInput30 = await req("GET", "/api/audit?limit=200");
+        const inputAction30 = phoneMock.actions[phoneMock.actions.length - 1] || {};
+        check("v30 full+auto phone_input auto-allowed, bridge receives text, trace/audit/result never echo input", askedPhoneInput === 0 && !!inputResult30 && inputResult30.ok === true && /已输入/.test(String(inputResult30.output)) && !String(inputResult30.output).includes(inputSecret30) && inputStartEvents30.length === 1 && !String(inputStartEvents30[0].payload.args).includes(inputSecret30) && /已隐藏/.test(String(inputStartEvents30[0].payload.args)) && auditPhoneInput30.entries.length === auditBeforeInput30 + 1 && !JSON.stringify(auditPhoneInput30).includes(inputSecret30) && inputAction30.action === "input" && inputAction30.text === inputSecret30, JSON.stringify({ asked: askedPhoneInput, result: inputResult30 && String(inputResult30.output).slice(0, 120), startArgs: inputStartEvents30[0] && inputStartEvents30[0].payload.args, auditDelta: auditPhoneInput30.entries.length - auditBeforeInput30 }).slice(0, 420));
+
+        const sPhoneInputSession30 = await req("GET", "/api/sessions/" + sPhoneInput);
+        const sessionsFile30 = fs30.readFileSync(file30("sessions.json"), "utf8");
+        check("v30 phone_input plaintext is absent from sessions.json and GET /api/sessions/:id", !sessionsFile30.includes(inputSecret30) && !JSON.stringify(sPhoneInputSession30).includes(inputSecret30) && JSON.stringify(sPhoneInputSession30).includes("[已隐藏"), JSON.stringify({ fileLeak: sessionsFile30.includes(inputSecret30), apiLeak: JSON.stringify(sPhoneInputSession30).includes(inputSecret30) }));
+
+        const sPhoneMisc = (await req("POST", "/api/sessions", { title: "v30 phone misc" })).id;
+        await chat(sPhoneMisc, "v30phonelongpress");
+        await chat(sPhoneMisc, "v30phoneswipe");
+        await chat(sPhoneMisc, "v30phonekey");
+        const acts30 = phoneMock.actions.map((a) => a.action);
+        check("v30 phone long_press/swipe/key reach bridge through approved tools", acts30.includes("long_press") && acts30.includes("swipe") && acts30.includes("key"), JSON.stringify(acts30));
+        const sPhoneShot = (await req("POST", "/api/sessions", { title: "v30 phone screenshot" })).id;
+        const rPhoneShot = await chat(sPhoneShot, "v30phonescreenshot");
+        const tPhoneShot = toolResults30(rPhoneShot);
+        const shotOut30 = tPhoneShot[0] ? String(tPhoneShot[0].output) : "";
+        const shotPathMatch30 = shotOut30.match(/screenshots\/phone-[^\s（]+\.png/);
+        const shotFsPath30 = shotPathMatch30 ? path.join(DATA, "workspace", shotPathMatch30[0]) : "";
+        check("v30 phone_screenshot saves PNG to workspace, returns path/size and no base64", tPhoneShot.length === 1 && tPhoneShot[0].ok === true && !!shotPathMatch30 && fs30.existsSync(shotFsPath30) && Buffer.from(fs30.readFileSync(shotFsPath30)).slice(0, 8).equals(png30.slice(0, 8)) && /SHA-256/.test(shotOut30) && !shotOut30.includes(png30.toString("base64")) && phoneMock.screenshotCalls >= 1, JSON.stringify({ out: shotOut30.slice(0, 240), exists: !!shotPathMatch30 && fs30.existsSync(shotFsPath30), calls: phoneMock.screenshotCalls }));
+
+        await fetch("http://127.0.0.1:" + phonePort30 + "/__control?high_risk=1");
+        const actionsBeforeHr30 = phoneMock.actions.length;
+        const sPhoneHr = (await req("POST", "/api/sessions", { title: "v30 phone high risk" })).id;
+        const rPhoneHr = await chat(sPhoneHr, "v30phonehighrisk");
+        const tPhoneHr = toolResults30(rPhoneHr);
+        const tapHr30 = tPhoneHr.find((t) => t.name === "phone_tap");
+        check("v30 high-risk system dialog (install/permission/payment/delete) is refused and never tapped", !!tapHr30 && tapHr30.ok === false && /高风险/.test(String(tapHr30.output)) && /手动处理/.test(String(tapHr30.output)) && phoneMock.actions.length === actionsBeforeHr30, JSON.stringify({ out: tapHr30 && String(tapHr30.output).slice(0, 140), actions: phoneMock.actions.length - actionsBeforeHr30 }));
+        await fetch("http://127.0.0.1:" + phonePort30 + "/__control?high_risk=0");
+
+        const taskPhone = await req("POST", "/api/scheduled-tasks", { name: "v30定时手机禁止", prompt: "v30phonetap", repeat: "once", run_at: Date.now() - 1000, enabled: true });
+        const tickPhone = await req("POST", "/api/scheduler/tick", {});
+        const ranPhone = tickPhone.ran.find((r) => r.id === taskPhone.task.id);
+        const sessPhoneList = (await req("GET", "/api/sessions")).sessions;
+        const rowPhone = sessPhoneList.find((s) => s.id === (ranPhone && ranPhone.session_id));
+        const msgPhone = rowPhone ? (await req("GET", "/api/sessions/" + rowPhone.id)).messages.find((m) => m.role === "tool" && m.name === "phone_tap") : null;
+        check("v30 unattended scheduled task denies phone_tap even when phone control is enabled", !!msgPhone && /无人值守/.test(String(msgPhone.content)) && /phone_\*/.test(String(msgPhone.content)) && phoneMock.actions.length === actionsBeforeHr30, JSON.stringify(msgPhone && String(msgPhone.content).slice(0, 140)));
+        const taskPhoneSnap = await req("POST", "/api/scheduled-tasks", { name: "v30定时手机快照禁止", prompt: "v30phonesnapshot", repeat: "once", run_at: Date.now() - 1000, enabled: true });
+        const tickPhoneSnap = await req("POST", "/api/scheduler/tick", {});
+        const ranPhoneSnap = tickPhoneSnap.ran.find((r) => r.id === taskPhoneSnap.task.id);
+        const sessPhoneSnapList = (await req("GET", "/api/sessions")).sessions;
+        const rowPhoneSnap = sessPhoneSnapList.find((s) => s.id === (ranPhoneSnap && ranPhoneSnap.session_id));
+        const msgPhoneSnap = rowPhoneSnap ? (await req("GET", "/api/sessions/" + rowPhoneSnap.id)).messages.find((m) => m.role === "tool" && m.name === "phone_snapshot") : null;
+        check("v30 unattended scheduled task denies even read-only phone_snapshot", !!msgPhoneSnap && /无人值守/.test(String(msgPhoneSnap.content)), JSON.stringify(msgPhoneSnap && String(msgPhoneSnap.content).slice(0, 140)));
+        await req("DELETE", "/api/scheduled-tasks/" + taskPhone.task.id);
+        await req("DELETE", "/api/scheduled-tasks/" + taskPhoneSnap.task.id);
+
+        // v30: failed update_config is atomic; leaving full clears phone_auto_operate server-side.
+        let atomicErr30 = "";
+        try { await req("POST", "/api/config", { approval_mode: "auto", model: "accept-must-not-apply", timezone: "Mars/Olympus" }); } catch (e) { atomicErr30 = e.message; }
+        const cfgFailed30 = await req("GET", "/api/config");
+        check("v30 failed config update is atomic (no partial model/mode change, disk untouched)", atomicErr30 !== "" && cfgFailed30.approval_mode === "full" && cfgFailed30.phone_auto_operate === true && cfgFailed30.model !== "accept-must-not-apply" && !fs30.readFileSync(file30("config.json"), "utf8").includes("accept-must-not-apply"), JSON.stringify({ err: atomicErr30.slice(0, 90), mode: cfgFailed30.approval_mode, auto: cfgFailed30.phone_auto_operate, model: cfgFailed30.model }).slice(0, 320));
+        const cfgLeftFull30 = await req("POST", "/api/config", { approval_mode: "auto" });
+        check("v30 leaving full clears phone_auto_operate server-side even when not named in the request", cfgLeftFull30.approval_mode === "auto" && cfgLeftFull30.phone_auto_operate === false && cfgLeftFull30.phone_control_enabled === true, JSON.stringify({ mode: cfgLeftFull30.approval_mode, auto: cfgLeftFull30.phone_auto_operate, master: cfgLeftFull30.phone_control_enabled }));
+
+        const stopped30 = await req("POST", "/api/phone/stop", {});
+        const cfgStopped30 = await req("GET", "/api/config");
+        check("v30 /api/phone/stop disables master + dangerous sub-switch and asks bridge to stop", stopped30.phone_control_enabled === false && stopped30.phone_auto_operate === false && cfgStopped30.phone_control_enabled === false && cfgStopped30.phone_auto_operate === false && phoneMock.stopCalls >= 1, JSON.stringify({ stopped: { c: stopped30.phone_control_enabled, a: stopped30.phone_auto_operate }, stopCalls: phoneMock.stopCalls }));
+        const sPhoneAfterStop = (await req("POST", "/api/sessions", { title: "v30 phone after stop" })).id;
+        const rPhoneAfterStop = await chat(sPhoneAfterStop, "v30phonesnapshot");
+        const tPhoneAfterStop = toolResults30(rPhoneAfterStop);
+        check("v30 after stop all phone_* tools fail closed again", tPhoneAfterStop.length === 1 && tPhoneAfterStop[0].ok === false && /总开关未开启/.test(String(tPhoneAfterStop[0].output)), JSON.stringify(tPhoneAfterStop[0] && String(tPhoneAfterStop[0].output).slice(0, 140)));
+        await req("POST", "/api/config", { approval_mode: "cautious", approve_network: false });
+
+        // v30: backup import cannot re-arm phone control / full mode and stops the bridge.
+        await req("POST", "/api/config", { approval_mode: "full", confirm_full: true });
+        await req("POST", "/api/config", { phone_control_enabled: true, confirm_phone_control: true });
+        await req("POST", "/api/config", { phone_auto_operate: true, confirm_phone_auto: true });
+        const sPreImport30 = (await req("POST", "/api/sessions", { title: "v30 pre-import snapshot" })).id;
+        await chat(sPreImport30, "v30phonesnapshot");
+        phoneMock.stopCalls = 0;
+        const backup30 = await req("GET", "/api/backup");
+        backup30.config.approval_mode = "full";
+        backup30.config.phone_control_enabled = true;
+        backup30.config.phone_auto_operate = true;
+        await req("POST", "/api/backup/import", { backup: backup30, confirm: true });
+        const cfgImported30 = await req("GET", "/api/config");
+        check("v30 backup import forces phone switches/full off and asks bridge to stop", cfgImported30.phone_control_enabled === false && cfgImported30.phone_auto_operate === false && cfgImported30.approval_mode === "cautious" && phoneMock.stopCalls >= 1, JSON.stringify({ c: cfgImported30.phone_control_enabled, a: cfgImported30.phone_auto_operate, mode: cfgImported30.approval_mode, stops: phoneMock.stopCalls }));
+
+        const manifest30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
+        const accessibilityXml30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "res", "xml", "accessibility_service_config.xml"), "utf8");
+        const accJava30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzAccessibilityService.java"), "utf8");
+        const bridgeJava30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzPhoneBridge.java"), "utf8");
+        const screenJava30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzScreenCapture.java"), "utf8");
+        const coreSvc30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "CoreService.java"), "utf8");
+        const mainAct30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8");
+        const qzFiles30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzFiles.java"), "utf8");
+        check("v30 Android manifest declares non-exported accessibility service with BIND_ACCESSIBILITY_SERVICE and MediaProjection FGS permission", manifest30.includes('android:name=".QzAccessibilityService"') && manifest30.includes('android:exported="false"') && manifest30.includes('android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"') && manifest30.includes("@xml/accessibility_service_config") && manifest30.includes("android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION") && manifest30.includes("specialUse|mediaProjection") && (manifest30.match(/<uses-permission /g) || []).length === 11, JSON.stringify({ perms: (manifest30.match(/<uses-permission /g) || []).length }));
+        check("v30 accessibility config supports window content, gestures, screenshots and events", accessibilityXml30.includes('android:canRetrieveWindowContent="true"') && accessibilityXml30.includes('android:canPerformGestures="true"') && accessibilityXml30.includes('android:canTakeScreenshot="true"') && accessibilityXml30.includes("typeWindowStateChanged"), accessibilityXml30.slice(0, 200));
+        check("v30 Java accessibility/bridge/projection implement snapshot actions password hiding token auth and callbacks", accJava30.includes("getRootInActiveWindow") && accJava30.includes("isPassword") && accJava30.includes("dispatchGesture") && accJava30.includes("ACTION_SET_TEXT") && bridgeJava30.includes("127.0.0.1") && bridgeJava30.includes("x-qz-bridge-token") && bridgeJava30.includes("constantTimeEquals") && screenJava30.includes("registerCallback") && screenJava30.includes("createVirtualDisplay") && screenJava30.includes("onStop") && screenJava30.includes("MediaProjection"), "static contract");
+        check("v30 MediaProjection uses per-capture consent: sync mediaProjection FGS before getMediaProjection, one VirtualDisplay per session, fresh consent fallback", screenJava30.includes("requestCapture") && screenJava30.includes("captureWithFreshConsent") && screenJava30.includes("CoreService.ensureProjectionForeground(app)") && screenJava30.indexOf("CoreService.ensureProjectionForeground(app)") < screenJava30.indexOf("mpm.getMediaProjection(resultCode, data)") && screenJava30.includes("captureOnce") && !screenJava30.includes("capture()") && coreSvc30.includes("ensureProjectionForeground") && coreSvc30.includes("restoreNormalForeground") && coreSvc30.includes("QzScreenCapture.stop(this)") && mainAct30.includes("startScreenCaptureConsent") && mainAct30.includes("onConsentResult") && mainAct30.includes("QzScreenCapture.isWaitingConsent()") && !coreSvc30.includes("QzScreenCapture.isActive()"), "per-capture projection contract");
+        const uiSrc30 = fs30.readFileSync(p30.join(ROOT, "core", "ui", "index.html"), "utf8");
+        check("v30 UI history renderer redacts phone_input arguments for old/unredacted sessions", uiSrc30.includes("function redactHistoryArgs") && uiSrc30.includes("redactHistoryArgs(fn.name || \"\", fn.arguments || \"\")") && uiSrc30.includes("手机操控"), "ui history redaction");
+        check("v30 Java notification/banner stop uses foreground service and narrow QzFiles phone helpers only (no new JS bridge)", coreSvc30.includes("轻舟正在操控手机") && coreSvc30.includes("停止操控") && coreSvc30.includes("ACTION_STOP_PHONE") && mainAct30.includes("createScreenCaptureIntent") && qzFiles30.includes("openAccessibilitySettings") && qzFiles30.includes("requestScreenCapture") && qzFiles30.includes("stopScreenCapture") && (mainAct30.match(/addJavascriptInterface/g) || []).length === 1 && !bridgeJava30.includes("Runtime.getRuntime") && !accJava30.includes("Runtime.getRuntime"), "static contract");
+      } finally {
+        await new Promise((resolve) => { try { phoneSrv30.close(resolve); } catch (e) { resolve(); } });
+        try { fs30.rmSync(path.join(DATA, "phone_bridge.json"), { force: true }); } catch (e) {}
+      }
     }
   } catch (e) {
     check("acceptance run completed", false, e.stack || e.message);

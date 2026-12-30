@@ -5,9 +5,11 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.content.pm.PackageManager;
+import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -22,6 +24,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.ValueCallback;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -44,17 +47,22 @@ public class MainActivity extends Activity {
     private static final String TAG = "Qingzhou";
     private static final int REQ_FILE = 1001;
     private static final int REQ_NOTIF_PERMISSION = 1002;
+    private static final int REQ_SCREEN_CAPTURE = 1003;
     private ValueCallback<Uri[]> fileCallback;
     private WebView web;
     private String pendingSessionId = null;
     private String pendingWorkspaceId = null;
     private int mainFrameRetries = 0;
+    private boolean consentDialogShowing = false;
+    private static volatile MainActivity currentActivity = null;
+    static MainActivity getCurrentActivity() { return currentActivity; }
 
     private interface Callback { void onReady(int port, String token); void onError(String message); }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        currentActivity = this;
         handleLaunchIntent(getIntent());
         TextView status = new TextView(this);
         status.setText("正在启动本地核心…");
@@ -170,10 +178,22 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        currentActivity = this;
         setIntent(intent);
         handleLaunchIntent(intent);
         deliverPendingSession();
+        handleCaptureIntent(intent);
     }
+
+    private void handleCaptureIntent(Intent intent) {
+        if (intent == null) return;
+        boolean need = intent.getBooleanExtra("qz_request_capture", false);
+        if (need) {
+            intent.removeExtra("qz_request_capture");
+            QzScreenCapture.onActivityReady(this);
+        }
+    }
+
 
     private void deliverPendingSession() {
         if (web == null || pendingSessionId == null) return;
@@ -188,6 +208,7 @@ public class MainActivity extends Activity {
 
     private void showWeb(int port, String token) {
         mainFrameRetries = 0;
+        final int corePort = port;
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -211,7 +232,8 @@ public class MainActivity extends Activity {
                 if ("qingzhou".equals(u.getScheme())) { handleQzUri(u); return true; }
                 String host = u.getHost();
                 boolean loopback = "127.0.0.1".equals(host) || "localhost".equals(host);
-                return !loopback;
+                // v30: only the current core port is allowed; other loopback ports must not load in this WebView (no QzFiles bridge).
+                return !(loopback && u.getPort() == corePort);
             }
             @Override
 
@@ -420,18 +442,50 @@ public class MainActivity extends Activity {
         try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        NativeStatus.write(this);
-        if (web != null) {
-            try { web.evaluateJavascript("(function(){try{if(window.qzRefreshNative)window.qzRefreshNative();}catch(e){}})()", null); } catch (Exception ignored) {}
-        }
-        deliverPendingSession();
+    public void openAccessibilitySettings() {
+        try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception e) { openAppSettings(); }
+    }
+
+    public void openAppDetailsSettings() { openAppSettings(); }
+
+    public void requestScreenCapture() {
+        QzScreenCapture.requestCapture(this, true, new QzScreenCapture.CaptureCallback() {
+            @Override public void onCapture(final Bitmap bitmap, final String error) {
+                if (bitmap != null) { try { bitmap.recycle(); } catch (Throwable ignored) {} }
+                runOnUiThread(new Runnable() { @Override public void run() {
+                    try {
+                        Toast.makeText(MainActivity.this, error == null ? "截屏授权与测试成功（仅本次截图；Android 14+ 每次 MediaProjection 截图都会重新确认）" : error, Toast.LENGTH_LONG).show();
+                    } catch (Throwable ignored) {}
+                } });
+            }
+        });
+    }
+
+    /** Called by QzScreenCapture on the UI thread to launch the system consent dialog. */
+    public void startScreenCaptureConsent() {
+        if (consentDialogShowing) return;
+        consentDialogShowing = true;
+        runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+                MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+                if (mpm == null) { consentDialogShowing = false; QzScreenCapture.failPending("系统不支持 MediaProjection"); return; }
+                startActivityForResult(mpm.createScreenCaptureIntent(), REQ_SCREEN_CAPTURE);
+            } catch (Throwable t) {
+                consentDialogShowing = false;
+                QzScreenCapture.failPending("无法发起截屏授权：" + QzAccessibilityService.safeMsg(t));
+            }
+        } });
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_SCREEN_CAPTURE) {
+            consentDialogShowing = false;
+            // v30: synchronously switch FGS to mediaProjection type inside onConsentResult
+            // before getMediaProjection(); one consent == one VirtualDisplay capture.
+            QzScreenCapture.onConsentResult(resultCode, data);
+            return;
+        }
         if (requestCode != REQ_FILE) { super.onActivityResult(requestCode, resultCode, data); return; }
         ValueCallback<Uri[]> cb = fileCallback; fileCallback = null;
         if (cb == null) return;
@@ -472,6 +526,10 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
         if (web != null) { web.destroy(); web = null; }
+        if (currentActivity == this) currentActivity = null;
+        if (QzScreenCapture.isWaitingConsent()) {
+            try { QzScreenCapture.cancelPending("授权界面已关闭，请重新发起截屏授权"); } catch (Throwable ignored) {}
+        }
         // Do NOT destroy CoreService/core here: background reminders and scheduled tasks rely on them.
         super.onDestroy();
     }

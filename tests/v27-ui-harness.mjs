@@ -339,6 +339,73 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
   assert(c.approval_mode === "auto" && byId.composerPermNow.textContent.includes("工作区自动") && byId.composerPermSeg.children[1].classList.contains("on"), "permission bubble switches to workspace auto and syncs card + bubble");
   await clickEl(byId.permModeSeg.children[0]); await sleep(150);
 
+  // v30: phone control settings UI (master switch confirm, danger sub-switch, stop banner)
+  {
+    const uiToken30 = new URL(URL_).searchParams.get("token");
+    const apiPost30 = async (p, body) => {
+      const r = await realFetch(origin + p + "?token=" + uiToken30, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const t = await r.text();
+      if (!r.ok) throw new Error(t || ("HTTP " + r.status));
+      return t ? JSON.parse(t) : null;
+    };
+    assert(!!byId.cfgPhoneControl && !byId.cfgPhoneControl.checked && !!byId.cfgPhoneAuto && byId.cfgPhoneAuto.disabled && byId.phoneBanner.hidden && html.includes("手机操控（Android）") && html.includes("模型将能看到手机屏幕内容并模拟操作；屏幕内容会发给当前云端模型 Provider") && html.includes("允许自动操作屏幕（高风险）") && html.includes("Shizuku（可选）") && html.includes("暂未接入"), "v30 phone settings section exists with master default off, danger sub-switch disabled and banner hidden");
+    let qzPhoneCalls = [];
+    ctx.QzFiles = {
+      openAccessibilitySettings: function(){ qzPhoneCalls.push("accessibility"); },
+      openAppDetailsSettings: function(){ qzPhoneCalls.push("appDetails"); },
+      requestScreenCapture: function(){ qzPhoneCalls.push("captureStart"); },
+      stopScreenCapture: function(){ qzPhoneCalls.push("captureStop"); },
+    };
+    await clickEl(byId.btnPhoneAccessibility); await clickEl(byId.btnPhoneAppDetails); await clickEl(byId.btnPhoneScreenStart); await clickEl(byId.btnPhoneScreenStop);
+    assert(qzPhoneCalls.join(",") === "accessibility,appDetails,captureStart,captureStop", "v30 phone settings buttons call narrow QzFiles helpers only");
+    const redHist30 = ctx.redactHistoryArgs("phone_input", JSON.stringify({ ref: "r3-2", text: "SECRET-HIST-INPUT", clear: true }));
+    assert(redHist30.includes("[已隐藏") && !redHist30.includes("SECRET-HIST-INPUT") && redHist30.includes("r3-2") && redHist30.includes("clear") && ctx.redactHistoryArgs("phone_tap", "{\"x\":1}") === "{\"x\":1}", "v30 UI history redaction hides phone_input text for old/unredacted sessions");
+    // master switch cancel path
+    byId.cfgPhoneControl.checked = true;
+    let pPhone30 = byId.cfgPhoneControl.onchange();
+    await waitDialog();
+    assert(byId.uiDialogTitle.textContent.includes("开启手机操控") && byId.uiDialogMsg.textContent.includes("模型将能看到手机屏幕内容并模拟操作；屏幕内容会发给当前云端模型 Provider") && byId.uiDialogConfirm.className.includes("danger"), "v30 enabling phone control shows explicit screen-content/cloud-provider danger confirmation");
+    await clickEl(byId.uiDialogCancel); await pPhone30; await sleep(160);
+    let cPhone30 = await ctx.__api.api("/api/config");
+    assert(cPhone30.phone_control_enabled === false && !byId.cfgPhoneControl.checked && byId.phoneBanner.hidden, "v30 cancelling phone master confirmation keeps control off");
+    // master switch confirm path
+    byId.cfgPhoneControl.checked = true;
+    pPhone30 = byId.cfgPhoneControl.onchange();
+    await waitDialog();
+    await clickEl(byId.uiDialogConfirm); await pPhone30; await sleep(350);
+    cPhone30 = await ctx.__api.api("/api/config");
+    assert(cPhone30.phone_control_enabled === true && byId.cfgPhoneControl.checked && !byId.phoneBanner.hidden && byId.phoneBadge.textContent.includes("已开启"), "v30 confirming enables phone control and shows active banner/badge");
+    assert(html.includes("轻舟正在操控手机") && html.includes("停止操控") && !!byId.btnPhoneStopBanner && !byId.phoneBanner.hidden, "v30 active phone banner shows 轻舟正在操控手机 with stop button");
+    assert(byId.phoneAccessibilityStatus.textContent.length > 0 && byId.phoneShizukuStatus.textContent.includes("暂未接入"), "v30 phone status rows render accessibility/projection/Shizuku states");
+    // danger sub-switch is enabled only in full mode and off by default
+    assert(byId.cfgPhoneAuto.disabled && !byId.cfgPhoneAuto.checked, "v30 dangerous auto-operate sub-switch stays disabled outside full mode");
+    await apiPost30("/api/config", { approval_mode: "full", confirm_full: true });
+    await ev("loadConfig"); await sleep(250);
+    assert(!byId.cfgPhoneAuto.disabled && !byId.cfgPhoneAuto.checked, "v30 full mode enables danger sub-switch but leaves it off by default");
+    byId.cfgPhoneAuto.checked = true;
+    let pAutoPhone30 = byId.cfgPhoneAuto.onchange();
+    await waitDialog();
+    assert(byId.uiDialogTitle.textContent.includes("允许自动操作屏幕（高风险）") && byId.uiDialogMsg.textContent.includes("不再逐次询问") && byId.uiDialogConfirm.className.includes("danger"), "v30 danger sub-switch asks for a red high-risk confirmation");
+    await clickEl(byId.uiDialogCancel); await sleep(160);
+    cPhone30 = await ctx.__api.api("/api/config");
+    assert(cPhone30.phone_auto_operate === false && !byId.cfgPhoneAuto.checked, "v30 cancelling danger confirmation keeps auto-operate off");
+    byId.cfgPhoneAuto.checked = true;
+    pAutoPhone30 = byId.cfgPhoneAuto.onchange();
+    await waitDialog();
+    await clickEl(byId.uiDialogConfirm); await pAutoPhone30; await sleep(300);
+    cPhone30 = await ctx.__api.api("/api/config");
+    assert(cPhone30.phone_auto_operate === true && byId.cfgPhoneAuto.checked, "v30 confirming enables dangerous auto-operate in full mode");
+    // leaving full mode turns off and disables the danger sub-switch
+    await ev("applyApprovalMode", "cautious"); await sleep(350);
+    cPhone30 = await ctx.__api.api("/api/config");
+    assert(cPhone30.approval_mode === "cautious" && cPhone30.phone_auto_operate === false && byId.cfgPhoneAuto.disabled && !byId.cfgPhoneAuto.checked, "v30 leaving full mode disables and clears the danger auto-operate sub-switch");
+    // banner stop disables master switch and hides banner
+    await clickEl(byId.btnPhoneStopBanner); await sleep(350);
+    cPhone30 = await ctx.__api.api("/api/config");
+    assert(cPhone30.phone_control_enabled === false && cPhone30.phone_auto_operate === false && !byId.cfgPhoneControl.checked && byId.phoneBanner.hidden && byId.phoneBadge.textContent.includes("默认关闭"), "v30 stop banner button disables phone control, clears auto switch and hides banner");
+    ctx.QzFiles = undefined; ctx.__lastAnchor = null;
+  }
+
   // Stub File constructor ignores instance properties; use plain object with expected fields.
   // Upload office fixtures through UI addFiles (stub File(array, name, opts))
   for (const fn of ["sample.docx", "sample.xlsx", "sample.pptx"]) {

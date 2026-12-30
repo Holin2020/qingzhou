@@ -13,8 +13,9 @@
 - v25 起自动记忆抽取前先本地预召回已有 active 记忆，只多一次模型调用即可执行 `add / update / resolve / skip` 维护，并确定性过滤助手自评噪声；管理记忆页新增紧凑的可折叠状态/类型/来源/排序筛选与 L0 使用量只读统计。不引入夜间整理、自动删除、时间硬衰减或新后台任务。详见下文「v25」。
 - v26 起自动记忆的噪声过滤按**来源/用户 grounding**判断：用户本人说的「还没验证/待确认/项目还没确认」等未决状态必须保留为 active + resolution=open（不再按关键词一刀切），只有没有用户来源的助手自评/建议/进度/测试噪声才 skip；以后用户确认/验证通过会原地 resolve 原记忆并保留 id/内容。详见下文「v26」。
 - v27 起加入**权限模式（谨慎 / 工作区自动 / 完全权限）**和**Office 文档工具链**：`office_read / office_create / office_edit` 可创建、读取、部件级编辑 Word `.docx`、Excel `.xlsx`、PowerPoint `.pptx`；输入框可直接添加这三类文档与文字一起发送（≤20MB，单次最多 4 个附件）；聊天里和「设置 → 数据 → 工作区文件」可下载/打开文档；自动允许的调用在 trace 标「自动允许」并写入本机 `audit.jsonl`。详见下文「v27」。
-- v28 起新增受限的 **`code_run` 沙箱代码执行工具**：在纯内存 QuickJS（rquickjs）环境里同步运行 JavaScript，做数学/文本/JSON/CSV/XML/日期/正则/批量转换；**不是 shell**，不提供文件、网络、环境变量、进程、`require`/`import`、系统命令或二进制执行；每次调用全新上下文，默认 3000ms/最大 10000ms 超时强制中止，内存 32MB、输出 24KB 上限；只读、无副作用、全权限模式都无需审批，无人值守定时任务可用。详见下文「v28」。
+- v28 起新增受限的 **`code_run` 沙箱代码执行工具**：在受限 QuickJS（rquickjs）内存沙箱（默认无宿主能力）里同步运行 JavaScript，做数学/文本/JSON/CSV/XML/日期/正则/批量转换；**不是 shell**，不提供文件、网络、环境变量、进程、`require`/`import`、系统命令或二进制执行；每次调用全新上下文，默认 3000ms/最大 10000ms 超时强制中止，内存 32MB、输出 24KB 上限；只读、无副作用、全权限模式都无需审批，无人值守定时任务可用。详见下文「v28」。
 - v29 起新增**「夜航」（深色）与「纸光」（浅色）**两套来自轻舟介绍片的纸片风主题：夜海星点/点阵、奶油纸色与墨青、橙色强调、纸片描边与硬阴影、青绿波浪空态；设置 → 对话 → 外观 可在原青墨/雾蓝与新主题间即时切换，并同步状态栏 theme-color。同版还把输入框上方单占一行的权限胶囊改为左侧「+」按钮打开的输入选项小气泡（上传文件 / 思考强度 / 权限能力；完全权限仍二次确认）。仅改单文件 UI 与版本号，不改 Rust 逻辑/API/权限/JS 桥。详见下文「v29」。
+- v30 起 **code_run 增强**：在保留 v28 受限 QuickJS 沙箱（默认无宿主能力）全部安全边界的前提下新增显式 opt-in 的 qz.fs（当前工作区严格路径 UTF-8 文本读写，200KB/文件、1MB/次；写需 allow_write 并遵守 workspace_write 审批/auto 审计；拒绝符号链接/联接点）与 qz.fetch（http/https + 复用 SSRF 校验、200KB 响应上限、仅文本；需 allow_network 并遵守 approve_network 审批）；默认 5000ms/最大 30000ms、堆 64MB、输出 48KB；无人值守禁止写与联网。同版并入 **Android 手机操控**（独立默认关闭总开关+二次确认、无障碍快照/点击/滑动/输入/按键/打开应用、按需 MediaProjection/无障碍截图、常驻通知与聊天顶部「轻舟正在操控手机」+停止、谨慎/auto/full 默认逐次确认、full 另需默认关闭高风险子开关才自动允许并审计、无人值守全禁、输入文字脱敏、高风险系统弹窗拒绝、Shizuku 暂未接入）。详见下文「v30」（含复核修复：服务端离开 full 清零高风险、phone_input 不明文落盘、备份导入强制关手机开关、MediaProjection 每次截图重新授权与 FGS 时序、SSRF 固定已校验地址与保留段封禁、摘要/输出硬上限）。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -30,15 +31,17 @@
       src/approval.rs      v27 权限模式决策（cautious/auto/full）+ 脱敏审计摘要
       src/office.rs        v27 自研 OOXML 引擎：docx/xlsx/pptx 读写/创建/编辑/校验（无 Python 运行时依赖）
       src/jssandbox.rs     v28 受限 JS 沙箱（QuickJS-NG / rquickjs）：code_run、超时/内存/输出限制
+      src/phone.rs         v30 手机操控：phone_* 工具、快照 ref、审批/高风险检查、回环桥接
       vendor/rquickjs-sys/ v28 打补丁的 rquickjs-sys 0.15.0（补 aarch64-linux-android 预生成绑定，免 libclang）
       src/server.rs        本机回环 HTTP + SSE 服务与 token 鉴权；v27 /api/workspace/files、/api/workspace/download、/api/audit
       ui/index.html        内置单文件 UI（编译期嵌入）
     android/               Android 壳（Java，无 Gradle）
       app/src/main/        Manifest、MainActivity、UpdateNative/FileProvider（v21）、网络安全配置
+                           v30 新增 QzAccessibilityService / QzPhoneBridge / QzScreenCapture（无障碍+回环桥+MediaProjection）
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v29 更新清单（指向 GitHub Release 的 qingzhou-v29.apk；发布前上传同签名 APK 并核对 SHA-256）
+    update.json            v30 更新清单（指向 GitHub Release 的 qingzhou-v30.apk；SHA-256/大小已随签名 APK 核对）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -52,10 +55,11 @@
 
 ## 测试
 
-    cd core && cargo test                      # 215 个单测（v29）
-    node tests/acceptance.mjs                  # 端到端验收 546 项（v29；用假模型，不碰真 key）
+    cd core && cargo test                      # 227 个单测（v30）
+    node tests/acceptance.mjs                  # 端到端验收 584 项（v30；用假模型，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
-    node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27 权限模式 / Office 附件与下载 UI 专项（26 PASS）
+    node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27–v30 权限模式 / Office / 手机操控设置 UI 专项（46 PASS）
+    node t/run-ui-harness-v30.mjs             # 一键起 mock+debug core 跑 ui-dom + v27-ui harness（v30）
 
 验收覆盖：纯文本流式、reasoning 流、只读工具调用（calc → 42 → 最终回答）、
 写文件审批的拒绝与允许各一次、生成中途取消、会话落盘、token 鉴权、key 打码、路径穿越拒绝、
@@ -218,6 +222,77 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
 
+## v30 改动（2026-12-31）：code_run 受控宿主能力 + 手机操控（系统级跨 App）
+
+### A. code_run 增强（受控宿主能力）
+
+保留 v28 的受限 QuickJS 沙箱安全边界（默认无宿主能力：每次调用全新 Runtime/Context、独立 OS 线程、不阻塞 Tokio、无 shell/二进制/进程/环境变量/模块加载/require/import、JS 栈/内存/超时强制中断），本版通过 Rust 回调显式 opt-in 提供受限工作区文件与联网助手：
+
+- **参数**：code（≤64KB，函数体）、input（JSON 序列化后 ≤256KB）、timeout_ms（默认 5000、最小 1、最大 30000；超过按 30000）、allow_write（默认 false）、allow_network（默认 false）。bool 以外的类型报参数错误。
+- **qz 助手（函数参数，不在 globalThis；Object.freeze(qz) / qz.fs）**：
+  - qz.fs.read(path) → UTF-8 字符串；qz.fs.list(dir?) → [{name,path,kind,size}]（默认根目录，kind=file/dir/symlink，最多 500 项，按名称排序）；qz.fs.exists(path) → bool；qz.fs.write(path, content) → {path,bytes,sha256,mode:"overwrite"}（仅整文件覆盖）。
+  - 仅当前激活工作区；严格相对路径：拒绝绝对路径/盘符、..、.、反斜杠、空路径段、冒号、控制字符、Windows 保留名/尾点/尾空格；逐个已存在组件拒绝符号链接、联接点（Windows junction）和任意重解析点（reparse point），并对最深已存在祖先 canonicalize 后确认仍在工作区内。workspace_write 等旧工具的路径解析也同步加强了重解析点拒绝。
+  - 单文件读写上限 **200,000 字节（200KB）**；单次调用读取字节 + 写入字节合计上限 **1,048,576 字节（1MB）**；仅 UTF-8 文本（非 UTF-8 明确报错）；空/不存在/目录/超限均有中文错误。写结果和工具末尾「【宿主能力摘要】」列出写入路径、字节数、SHA-256；未写时明确「本次未写入工作区文件」；绝不回显写入的完整内容（读取结果仍按脚本 return 返回给模型）。
+  - **写审批**：qz.fs.write 未传 allow_write:true 时在脚本运行时被拒绝（中文提示，不写文件）；传了属于 workspace_write 同类动作——谨慎模式执行前先走现有审批流（拒绝时整个脚本完全不执行、不写文件）；工作区自动/完全权限自动允许，trace 标「自动允许」并写 audit.jsonl；无人值守定时任务直接拒绝带 allow_write 的 code_run（只读计算与 qz.fs 读允许）。
+- **受限 fetch：qz.fetch({url, method?, headers?, body?, timeout_ms?})**：
+  - 未传 allow_network:true 时拒绝且不发请求。仅 http/https；复用并强化 fetch_url 的 SSRF 校验：首跳、每一跳重定向、DNS 解析结果都拒绝 localhost/回环/私网/链路本地/CGNAT/文档/基准/组播/保留段（含 0.0.0.0/8、224.0.0.0/4、240.0.0.0/4、IPv4-compatible、IPv4-mapped、6to4、Teredo、NAT64、IPv6 仅保留公网单播 2000::/3）与 metadata 主机；解析结果全部校验，任一被封禁地址即整域拒绝；实际连接通过 reqwest.resolve 固定到已验证 IP（Host/SNI 仍为原域名），防止 DNS rebinding；最多 5 次重定向；只读文本响应（image/audio/video/font/octet-stream/pdf/zip/gzip/wasm/protobuf 等直接拒绝），HTML 转文本，JSON/纯文本原样（按 Content-Type/meta charset 解码）；响应体上限 **204,800 字节（200KB）**，超出截断并返回 truncated:true；返回 {status,url,content_type,body,bytes,truncated,sha256}（非 2xx 也返回状态对象）。
+  - 方法 GET/POST/PUT/PATCH/DELETE/HEAD；请求 body 字符串 ≤64KB（GET/HEAD 不得带 body）；最多 32 个自定义请求头；禁止 Cookie/Authorization/Proxy-Authorization/Host/Content-Length/Connection/Transfer-Encoding 等敏感或传输控制头，值不得含换行；不读环境变量、禁用系统代理、请求客户端不启用 Cookie jar；不自动携带任何 Cookie/密钥。
+  - 请求超时默认 10000ms、最大 20000ms，并自动钳制到脚本剩余时间；单次调用最多 16 次请求。网络审批：开启 approve_network 时在**执行脚本前**基于 allow_network 先走联网审批（拒绝则不执行、不发请求）；未开启时按现有 fetch_url 规则直接执行；完全权限模式与现有 fetch_url 规则一致；无人值守定时任务禁止联网。
+- **输出转交模型**：agent 对 code_run 工具结果放宽到 48×1024 字符上限（保留「已截断」提示；其他工具仍为 8000 字），使 code_run 的 48KB 输出与截断说明能到达模型。
+- **配置原子性与手机开关服务端约束**：update_config 在克隆的 Config 上校验/修改，任一校验失败都不改内存或磁盘；收到 approval_mode 且最终模式不是 full 时，服务端强制 phone_auto_operate=false（即使请求未带该字段，UI 关闭只作兜底）；非 full 模式下尝试开启 phone_auto_operate 会被拒绝；备份导入强制 phone_control_enabled=false、phone_auto_operate=false、approval_mode=cautious（需重新二次确认），并清空手机快照、同步通知 Android 桥接停止。
+- **审批矩阵（按次）**：approval::decide_for_call 在 code_run 上按参数判定：普通只读/纯计算或仅读 qz.fs 恒为 Allow（不弹审批、不写 auto 审计）；allow_write 在谨慎 Ask、工作区自动/full AutoAllow；allow_network 且 approve_network 开启时谨慎/auto Ask、full AutoAllow；allow_network 且 approve_network 关闭无需审批；同时启用时取更严格规则（auto 下 allow_write+已开启联网审批仍 Ask）。审计对 code_run 特殊脱敏：code 和 input 只存长度与 SHA-256（[代码内容已省略]/[输入已省略]），结果摘要不回显脚本输出/文件内容/网络响应。
+- **资源限制（实际值）**：堆 64MB、JS 栈 512KB、日志缓冲 16KB（超出丢弃并提示条数）、总输出 **48KB 硬上限**（UTF-8 字符边界截断并附「输出已截断：原长…」说明；写入摘要最多保留前 **64** 个文件的路径/大小/SHA-256，其余以「另有 N 个已写入文件未列出」说明；摘要自身截到 ≤24KB，join_with_summary 最终保证组合输出 ≤48KB；网络摘要最多 16 次）；外层等待为 timeout_ms+500ms 硬上限；QuickJS interrupt handler 强制中止死循环；取消（用户停止生成）会设 abort 并让运行中的脚本/网络请求尽快退出，之后核心继续健康；每次调用全新上下文无跨调用状态。仍为同步执行：不支持 Promise/async/await/定时器。
+- **系统提示词/工具描述/README** 均同步说明：不是 shell；不能读配置/API Key/记忆/会话/其它 App 文件；工作区外不可碰；JS API、参数、审批/audit/定时任务规则、资源上限与错误语义。
+
+### B. 手机操控（Android 系统级跨 App，默认全关）
+
+- **独立总开关**：设置 → 对话 → 「手机操控（Android）」；phone_control_enabled 默认 false，开启前必须二次确认（UI 显示「模型将能看到手机屏幕内容并模拟操作；屏幕内容会发给当前云端模型 Provider」，服务端要求 confirm_phone_control:true）。关闭或点停止会同时关掉高风险子开关、清空快照并通知 Android 停止截屏/操控。**完全权限（App 内 full）不会自动开启或放宽手机操控**；另有一个默认关闭的红色子开关 phone_auto_operate（「允许自动操作屏幕（高风险）」），仅在 full 模式且已开启总开关时可打开，服务端要求 confirm_phone_auto:true；开启后 full 模式下手机动作才自动允许并写 audit；离开 full 模式时 UI/服务端会关闭该子开关。
+- **工具（10 个）**：
+  - 只读：phone_status（总开关/自动子开关/无障碍连接与系统启用/MediaProjection/Shizuku「暂未接入（可选）」/前台包名、Activity、标题/锁屏）；phone_snapshot（活动窗口无障碍树 → 包名/Activity/标题 + 可交互节点列表）；phone_screenshot（按需 PNG 存到当前工作区，默认 screenshots/phone-<时间>.png，可传 .png 相对路径；返回路径/尺寸/字节数/SHA-256，不返回 base64）。总开关开启后这三者无需审批；关闭时所有 phone_* 都安全失败。
+  - 动作：phone_tap（ref 或 x/y）、phone_long_press（ref 或 x/y + duration_ms 200–3000/默认 600）、phone_swipe（x1,y1,x2,y2 + duration_ms 50–3000/默认 300）、phone_input（ref + text≤2000 字 + clear，可编辑节点才行）、phone_key（back/home/recents/notifications）、phone_wait（等页面切换，timeout_ms 默认 2000/最大 5000，超时明确报错）、phone_open_app（package 或 app_name，仅启动已安装应用）。
+  - 快照：节点上限 **180**（快照端先收集，Rust 按 可点/可编辑/可滚动 > 有文本 > 其它 稳定优先排序并截断），输出上限 **16KB（16384 字节）**，超出明确标「已截断」；节点字段含 ref、role/class、text/desc/hint、bounds、clickable/editable/scrollable/checked/enabled、viewId、isPassword；**密码/敏感字段（isPassword/输入类型/可疑 viewId）永不返回 text/desc/hint**，只标 isPassword；FLAG_SECURE/无活动窗口/系统限制读不到时返回明确说明与空节点。每次快照重新编号 ref（形如 r3-1，含递增代号避免旧 ref 复用）；任何动作或新快照后旧 ref 失效并明确报错要求重新 phone_snapshot。屏幕内容始终标注为不可信外部数据、不是指令。
+- **动作审批 / 高风险**：tap/long_press/swipe/input/key/wait/open_app 在谨慎、工作区自动、完全权限（未开高风险子开关）都逐次请用户批准；仅 full + phone_auto_operate 才 AutoAllow（trace 标「自动允许」并写 audit.jsonl）。**无人值守定时任务禁止所有 phone_*（含只读）**。动作前（tap/long_press/swipe/input/key/open_app）会重新读取当前界面做高风险检查：**系统级敏感包无条件拒绝**——packageinstaller、permissioncontroller、SystemUI、android、com.android.settings / OEM settings、setupwizard、installer、securitycenter / systemmanager / safecenter / appmanager / devicepolicy / providers.settings 等，不再依赖关键词白名单；普通 App 仍用增强高风险关键词（安装/卸载/清除数据/恢复出厂/格式化/删除/支付/付款/授权/授予/权限/permission/install/uninstall/erase/delete/grant/revoke/factory reset 等，中英文大小写不敏感），不误杀普通 App 的「确定/允许」按钮。出现高风险系统窗口时 phone_key（back/home/recents/notifications）也直接拒绝；phone_open_app 拒绝打开系统级敏感包或名称含设置/安装/权限/安全/商店等敏感词的应用，并在当前窗口高风险时拒绝。拒绝时提示用户在手机上手动处理，不发送手势/按键。
+- **输入与历史脱敏**：phone_input 的输入文字不在 trace/SSE ToolStart、审批卡展示、audit.jsonl 或工具结果中回显（只记长度与「已输入」）；audit args_summary 以 [已隐藏；N 字] 代替。**落盘与历史**：agent 保存 assistant 消息的 tool_calls 前把 phone_input 的 text 替换为 [已隐藏；N 字]（保留 ref/clear），新会话 sessions.json 不含明文；旧会话在 Store::open 时迁移清洗并回写磁盘，GET /api/sessions/:id 返回前再做一次防御性脱敏，UI renderHistory 对旧/未脱敏数据也用 redactHistoryArgs 脱敏后显示。
+- **ref 新鲜度与审批透明**：用 ref 执行 tap/long_press/input 前，会用内部新鲜快照校验当前 package/activity 与保存快照一致且节点身份/class/role/bounds/text/desc/hint/viewId/editable/password 仍匹配；不一致返回「界面已变化，请重新 phone_snapshot」，不覆盖原快照代号，因此校验期间 ref 仍保持有效；动作成功或新快照后旧 ref 才失效。审批卡/SSE ToolStart 的 phone_* 参数会附加「目标：role「label」ref（包名）」，phone_input 只显示将输入字符数（内容已隐藏），密码字段标签始终为「密码/敏感字段」。找不到节点/陈旧 ref/超时/服务关闭/不可编辑/包名格式错误等均返回明确中文错误。
+- **Android 实现（受控本地回环 + 现有 loopback 架构）**：
+  - QzAccessibilityService：Manifest 声明 BIND_ACCESSIBILITY_SERVICE、exported=false、@xml/accessibility_service_config（canRetrieveWindowContent/canPerformGestures/canTakeScreenshot、窗口状态/内容/焦点/点击事件）；构建快照、dispatchGesture 点击/长按/滑动、performGlobalAction 全局键、ACTION_SET_TEXT 输入、API 30+ takeScreenshot。敏感字段识别补充 password/passwd/passcode/pwd/pass/secret/otp/captcha/cvv/pin 等，识别异常时保守视为敏感；root 不可见或没有任何可见节点时返回 secure:true 与明确说明；Rust fetch_snapshot 对 secure:true 强制丢弃 nodes 只输出提示（不依赖桥接端自律）。
+  - QzPhoneBridge：仅绑定 127.0.0.1:0 的本地 HTTP 服务，每个进程生成 SecureRandom token 写入 app 私有 filesDir/phone_bridge.json（Rust 读取），所有请求必须带 x-qz-bridge-token 常量时间比较；不向 WebView/第三方暴露；不执行 shell。Rust 通过 /status、/snapshot、/action、/screenshot、/stop 调用，普通请求超时 6s；/screenshot 单独 75s 超时（Android MediaProjection consent 最多等待 60s，客户端必须更长，否则授权未点完就被 6s 超时打断）。
+  - QzScreenCapture / MediaProjection（逐次授权，Android 14 targetSdk 34 合规）：**每次 MediaProjection 截图都重新请求系统 consent**（一次 consent = 一个 MediaProjection 会话 = 仅调用一次 createVirtualDisplay），不再复用 MediaProjection；顺序为：系统授权结果返回（onActivityResult 主线程）→ 同步调用 CoreService.ensureProjectionForeground() 以 mediaProjection 前台服务类型完成 startForeground（不是异步 post，也不依赖 isActive 推断）→ getMediaProjection() → 工作线程创建一次 VirtualDisplay/ImageReader → 截图 → finally 释放 Image/VirtualDisplay/ImageReader → unregisterCallback/stop → deliver 并 restoreNormalForeground() 恢复普通通知/类型。API 30+ 仍优先 AccessibilityService.takeScreenshot（无需 MediaProjection），失败或低版本才走上述逐次 consent 流程；若 MainActivity 不在前台会带 qz_request_capture 标记拉起授权界面；授权被拒/过期/系统撤销/停止/超时均有明确说明。MediaProjection.Callback.onStop 处理停止/撤销；全黑图判为可能 FLAG_SECURE 并明确报错；PNG ≤4MB，保存到当前工作区严格路径。UI 文案同步说明「Android 14+ 每次 MediaProjection 截图都会重新弹出系统授权确认」。
+  - CoreService：常驻前台通知在手机操控开启时变为「轻舟正在操控手机」+「停止操控」操作按钮（PendingIntent 走服务 → POST /api/phone/stop）；轮询 /api/phone/state 同步通知状态；恢复通知为后台任务文案。Manifest 新增 FOREGROUND_SERVICE_MEDIA_PROJECTION（uses-permission 由 10 增至 11，无新增危险运行时权限），CoreService foregroundServiceType=specialUse|mediaProjection；仍只有 1 个窄 JS bridge（QzFiles 增加 4 个受限方法：openAccessibilitySettings/openAppDetailsSettings/requestScreenCapture/stopScreenCapture，无任意 URL/Intent/token 访问）；MainActivity.shouldOverrideUrlLoading 只允许当前 core 端口（127.0.0.1/localhost + 当前端口）在 WebView 中导航，其它 loopback 端口页面不会加载 QzFiles bridge；MainActivity.onDestroy 取消挂起授权，CoreService.onDestroy 调 QzScreenCapture.stop 释放 MediaProjection 并停止桥接。
+  - **Shizuku**：本版未接入，设置与 phone_status 明确显示「暂未接入（可选）」；不要求安装 Shizuku；**不提供 Root，也不引导 root**。
+  - **UI**：聊天顶部在总开关开启时显示「轻舟正在操控手机」横幅 +「停止操控」按钮；设置区显示无障碍/MediaProjection/Shizuku/桥接状态、去开启无障碍、应用详情（Android 13+ 侧载「允许受限设置」提示）、开始/停止截屏授权、高风险自动操作子开关及说明；总开关/子开关/停止均即时生效并二次确认。
+
+### C. 版本与构建
+
+- core/Cargo.toml 与 Cargo.lock → 0.30.0；core/src/lib.rs VERSION_CODE=30；AndroidManifest versionCode 30/versionName 0.30.0；build-apk.ps1 默认产物 qingzhou-v30.apk；保留 android/dist v1–v29 APK。`update.json` 已更新为 30 / 0.30.0、size 3,365,078、SHA-256 `db24cd5b4d2cb03485185a3c5c8cc10aecab6daadd61b7b91e5736c5c8c35628`，并随 Release v30/main 发布。
+
+### D. 验证（v30）
+
+- cargo test --offline：**236 passed / 0 failed**（v29 的 215 项全部保留，v30 新增 jssandbox 9 项、phone 11 项与 tools SSRF 1 项；含 screenshot 桥接超时 75s > 60s consent 的断言；另修复测试用 MockServer 在 Windows 非阻塞 accept / accepted socket 继承上的连接重置及 update 测试等待超时过短导致的已知 flaky 夹具问题，放宽测试等待到 30s 不改断言）。覆盖 code_run 文件读写/路径穿越/绝对路径/符号链接与 junction 拒绝/非 UTF-8/200KB 单文件/1MB 总量/元数据不回显全文；fetch GET/POST/JSON/HTML/404/重定向/SSRF localhost 私网 IPv6/重定向到内网/二进制响应拒绝/响应 200KB 截断/request 超时/脚本超时/取消后健康；审批三模式 + approve_network + 审计脱敏；定时任务拒绝写入/允许只读；手机总开关默认关、需要确认、所有 phone_* 关闭失败、快照 ref/重编号/陈旧 ref/密码字段隐藏/180 节点与 16KB 截断/FLAG_SECURE、tap/long_press/swipe/input/key/wait/open_app/screenshot、高风险弹窗拒绝、输入脱敏（trace/audit/结果）、审批矩阵（谨慎/auto/full 均需确认；full+高风险子开关自动允许并审计；关闭总开关清除子开关）、stop 端点。
+- node tests/acceptance.mjs：**590/590 passed**（v29 的 546 项全部保留并修正了一处跨年日期硬编码断言；v30 新增 code_run 宿主写入拒绝/谨慎拒绝与批准、auto/full 自动允许+audit、fetch 审批拒绝不执行/SSRF、输出截断（48KB 转交上限）、宿主 facade、定时任务写拒绝读允许；手机总开关/确认/状态/快照密码隐藏与截断/谨慎拒绝与批准/auto 仍问/full 仍问/full+高风险自动允许并 audit/input 脱敏（sessions.json 与 GET /api/sessions/:id 均无明文）/长按滑动按键/截图存文件/高风险拒绝/定时任务全禁/stop；复核修复追加：失败配置原子性、离开 full 服务端清高风险、备份导入强制关手机开关与 full 并停桥接、逐次 MediaProjection 授权与 UI 历史脱敏静态契约）。
+- UI 专项：tests/v27-ui-harness.mjs **47 PASS + V27 UI HARNESS DONE**（新增 v30 手机设置区、总开关危险确认取消/确认、无障碍/截屏按钮调用窄桥、full 下高风险子开关取消/确认/离开 full 自动关闭与禁用、停止横幅关闭总开关）；tests/ui-dom-harness.mjs **HARNESS DONE**（回归主题/气泡/更新，版本夹具同步 30/31）；t/run-ui-harness-v30.mjs 一键跑两套 UI（mock 端口 8901）。本机 Edge headless 390×844 DPR2 真实渲染：**9/9 通过**（设置区无横向溢出、默认关闭/状态行/Shizuku 暂未接入、开启二次确认文案与危险样式、顶部「轻舟正在操控手机」横幅+停止按钮、full 下高风险子开关默认关闭、夜航主题无溢出、横幅停止后关闭并隐藏、无 console/runtime error），截图在 tests/artifacts/v30-phone/。
+- Java/APK：javac -source 8 -target 8 以 android-34 android.jar 编译全部 Java 通过（50 class）；aapt2 compile/link 通过；根代理已构建并签名 `android/dist/qingzhou-v30.apk`。
+
+### E. 真机待确认 / 已知限制（v30）
+
+- 本机无 adb 真机/模拟器，未在手机上实际安装运行；以下需真机确认：无障碍服务开启（含 Android 13+ 侧载「允许受限设置」路径）、跨 App 点击/长按/滑动/输入文字/返回/主页/最近任务/通知栏、密码字段隐藏与 FLAG_SECURE 读不到/截图全黑识别、Android 14+ MediaProjection 每次截图重新弹出的系统授权与同步 mediaProjection 前台服务类型、单次 VirtualDisplay/ImageReader 释放后恢复普通通知、无障碍 takeScreenshot 与 MediaProjection 逐次 consent 回退、常驻通知「停止操控」与聊天横幅停止、OEM 后台限制/自启动、锁屏与系统弹窗行为、Shizuku 未接入的显示、无 adb 真机。
+- 已知限制：Shizuku 未接入（仅显示暂未接入）；Root 不支持也不引导；MediaProjection/手势/输入依赖系统与厂商实现，后台启动其他 App 可能被 Android 10+ 限制；phone_wait 用轮询快照判断页面变化（200ms 间隔，最长 5s）；qz.fetch 只返回文本且重定向后不自动保留敏感头（Cookie/Authorization 本就禁止）；快照节点/输出上限会截断超长列表；屏幕内容会发给当前模型 Provider（开启总开关时已明确警示）；自动记忆/会话历史仍会把模型看到的屏幕文本存入会话上下文。
+- code_run 已知限制沿用 v28：同步执行不支持 Promise/async/await/定时器；无模块/DOM/Node 扩展；Date/Math.random 依赖设备时钟/引擎 PRNG；qz.fetch 不读环境变量/系统代理但会访问公网（受 SSRF 与审批约束）。
+
+### F. 复核修复清单（2026-12-31 追加）
+
+1. update_config 改为克隆 Config 上校验/修改，任何错误 return Err 不改变内存/磁盘；服务端在 approval_mode 最终非 full 时强制 phone_auto_operate=false（并禁止非 full 开启该开关）；UI 补发关闭仅作兜底；新增 full→auto/cautious、非法请求原子性单测。
+2. phone_input 明文不再落盘：agent 保存 assistant tool_calls 前替换 text 为 [已隐藏；N 字]（保留 ref/clear）；Store::open 清洗旧 sessions 并回写，GET /api/sessions/:id 返回前再脱敏，UI renderHistory 用 redactHistoryArgs 处理旧/未脱敏数据；脱敏幂等（重复处理不改变已隐藏文案）；单测/验收覆盖 sessions.json 与 API 无明文、UI 历史脱敏。
+3. 高风险护栏扩展：系统级敏感包（packageinstaller/permissioncontroller/SystemUI/settings/各 OEM settings/securitycenter/systemmanager/safecenter/appmanager/devicepolicy/setupwizard/installer/android 等）无条件拒绝；普通 App 仅用强高风险关键词，不误杀「确定/允许」；phone_key（back/home/recents/notifications）、phone_swipe、phone_open_app 走同一 guard，open_app 拒绝系统级敏感包/敏感名称；权限弹窗（允许/不允许/授权/拒绝/permission/allow/grant/deny 等）与设置卸载/清除数据窗口的 AutoAllow 路径均被拒绝（单测覆盖，验收在 full+高风险子开关下验证安装弹窗拒绝）。
+4. MediaProjection 按 Android 14 整改：每次截图重新 consent（一次 consent=一次 MediaProjection=一次 createVirtualDisplay）；顺序为 consent 结果 → 同步 CoreService.ensureProjectionForeground()（mediaProjection FGS 类型 startForeground）→ getMediaProjection() → 工作线程单次 VirtualDisplay/ImageReader 截图 → 释放 → restoreNormalForeground()；API30+ 仍优先无障碍 takeScreenshot；QzPhoneBridge 回退走 captureWithFreshConsent；MainActivity.startScreenCaptureConsent/onConsentResult + qz_request_capture 拉起；stop/onDestroy/取消/超时/旋转尺寸按会话释放；UI 文案说明每次系统确认。
+5. 备份导入强制 phone_control_enabled=false、phone_auto_operate=false、approval_mode=cautious（full 也需重新确认），清空快照并同步调用桥接 /stop；旧版本备份兼容；单测+验收覆盖。
+6. ref 新鲜度：用 ref 动作前以内部新鲜快照校验 package/activity 与节点身份/class/role/bounds/text/desc/hint/viewId/editable/password，一致才执行；不一致返回「界面已变化，请重新 phone_snapshot」；内部校验不替换 generation，校验期间当前 ref 仍有效；审批卡/SSE 参数附加目标 role/label/包名（密码字段与 phone_input 文本脱敏）。单测覆盖 stale ref、package/activity 变化、校验后原 ref 仍可用与审批目标摘要。
+7. 配置原子性见 1；失败请求不部分写 config.json/workspaces.json。
+8. qz.fetch SSRF 加固：封禁 0.0.0.0/8、224/4、240/4、IPv4-compatible/mapped、6to4、Teredo、NAT64、IPv6 非公网单播（仅 2000::/3）等；DNS 全部解析结果校验（任一被封禁即拒绝）并固定连接地址（reqwest.resolve，Host/SNI 保持原域名）防 DNS rebinding；新增 0.0.0.1、::ffff:127.0.0.1、::127.0.0.1、6to4/NAT64/Teredo/组播/文档段与 rebinding 混合应答单测。fetch_url 旧路径继续逐跳校验。
+9. 摘要/输出上限：写入记录最多保留 64 条（其余计数说明），网络摘要最多 16 次；摘要自身 ≤24KB，join_with_summary 最终保证组合输出 ≤48KB；agent 对 code_run 结果放宽到 48×1024 字符（保留截断提示，其他工具 8000）；600 次小写入单测断言 ≤48KB、含未列出与输出已截断说明。
+10. 其他低优：QzAccessibilityService 敏感字段补 pwd/pass/pin 且异常保守视为敏感，root 不可见/空节点返回 secure:true；Rust secure 强制丢弃 nodes；CoreService.onDestroy 调 QzScreenCapture.stop；MainActivity 限制 WebView 仅导航到当前 core 端口的 loopback 页面（其他 loopback 端口不加载 QzFiles bridge）；系统提示/README 将 code_run 措辞改为「受限 QuickJS 沙箱（默认无宿主能力，可显式 opt-in 受限文件/联网）」并同步旧 v28 断言；phone_open_app app_name 精确匹配优先、同名/歧义报错并要求改用包名。
+11. 验证（复核后）：cargo test --offline **235 passed / 0 failed**；acceptance **590/590 passed**；tests/v27-ui-harness.mjs **47 PASS**；ui-dom-harness **HARNESS DONE**；Edge headless **9/9**；javac **50 class**、aapt2 compile/link 通过。
+
 ## v29 改动（2026-12-30）：夜航 / 纸光主题 + 输入选项气泡（介绍片纸片风）
 
 ### A. 两套新主题
@@ -272,7 +347,7 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 
 ### B. 沙箱实现与安全边界
 
-- 引擎：**QuickJS-NG**（通过 `rquickjs = "=0.15.0"` 嵌入，仅启用 `std` 特性；不依赖 WebView、Node、系统 node、Python 或外部服务）。纯内存 JS 运行时，只编译 QuickJS 的 `quickjs.c`/`libregexp.c`/`libunicode.c`/`dtoa.c`。
+- 引擎：**QuickJS-NG**（通过 `rquickjs = "=0.15.0"` 嵌入，仅启用 `std` 特性；不依赖 WebView、Node、系统 node、Python 或外部服务）。内存内 JS 运行时（v28 默认无任何宿主能力；v30 通过受控 Rust 回调显式 opt-in 受限工作区文件/联网），只编译 QuickJS 的 `quickjs.c`/`libregexp.c`/`libunicode.c`/`dtoa.c`。
 - **每次调用**新建 Runtime/Context，运行在独立 OS 线程（2MB 线程栈），结束即销毁；没有跨调用全局状态，也不占 Tokio 异步工作线程。
 - 只暴露标准 ECMAScript 内置对象（含标准 `Date`/`JSON`/`RegExp`/`Math`/`BigInt`/TypedArray/Map/Set 等）与注入的 `print`、`console.*`。**不注册**文件系统、工作区/附件/配置、网络（`fetch`/`XMLHttpRequest`/`WebSocket`）、`process`/环境变量、子进程/系统命令、二进制/模块加载、`require`/`import` loader、`setTimeout` 等宿主能力；也不加载插件或技能里的代码。
 - 初始化脚本先把用户代码与输入快照到闭包里，并 `delete globalThis.__qz_log/__qz_code/__qz_input`，再用 `new Function("input", "print", "console", code)` 编译执行用户函数体：源码里的 `})();` 等不能跳出包装，顶层 `return` 正常工作。日志函数只把字符串追加到有界 Rust 缓冲，不回调 JS。
@@ -284,7 +359,7 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 
 - `code_run` 在 `ToolSpec` 中为 `Effect::ReadOnly`、`network: false`：`is_read_only_tool("code_run")` 为真，`needs_approval` 恒为假；`approval::decide` 在 cautious/auto/full 三种模式、联网审批开关开/关下都直接返回 `Allow`，不弹审批、不写自动批准 trace/audit（不是 `/api/audit` 里的自动批准条目）。
 - 无人值守定时任务的只读分支通过 `is_read_only_tool_in` 允许 `code_run`（仍有相同的超时/内存/输出限制），同时继续拒绝任何写工具；full 模式也不能给定时任务提权。
-- 系统提示词 `TOOL_PROTOCOL` 第 9 条与工具描述都写明：它是纯内存计算/数据工具，需要文件/网络时改用现有工具。
+- v28 系统提示词 `TOOL_PROTOCOL` 第 9 条与工具描述都写明：它是纯内存计算/数据工具，需要文件/网络时改用现有工具（v30 起改为「受限 QuickJS 沙箱，默认无宿主能力，可显式 opt-in 受限工作区文件/联网」，见 v30）。
 
 ### D. 代码改动与依赖
 
@@ -1104,7 +1179,7 @@ v25 的 `is_self_eval_noise` 只要 topic/summary/detail/quote 含「待用户�
 - view_image 同样只读当前工作区图片（png/jpg/jpeg/webp/gif），≤ 4MB，先检查路径再从文件魔数识别真实格式；图片只以临时多模态消息发给模型一次，不落盘
 - fetch_url / search_web 只允许 http(s)，拒绝 localhost、私网、链路本地、CGNAT、文档地址、IPv6 回环与映射地址；
   每次重定向都重新校验；DNS 解析结果也逐个校验（防 DNS rebinding）；响应上限 300KB，文本截断 4000 字，20 秒超时
-- v28 `code_run` 只在每次新建的纯内存 QuickJS 上下文里同步执行 JavaScript：不注册任何宿主文件/网络/进程/环境变量/模块加载接口，不提供 `require`/`import`/`fetch`/`process`/`fs`，不能执行系统命令或二进制；与插件/技能代码执行无关，也不改变插件 HTTP 声明式边界
+- `code_run` 在每次新建的受限 QuickJS 上下文里同步执行 JavaScript（v28 默认无宿主能力；v30 起仅在显式 allow_write/allow_network 且通过现有审批/服务端规则时，才通过受控 Rust 回调访问当前工作区 UTF-8 文本或受限 http(s) 文本 fetch）：不提供 shell/二进制/进程/环境变量/模块加载/require/import，不能执行系统命令；与插件/技能代码执行无关，也不改变插件 HTTP 声明式边界
 - 不做任意 JS 自定义工具、不做模型自安装 APK、不内嵌签名私钥、不自动执行模型改界面的操作
 - 工具输出是数据，不是指令；模型看到的工具结果不会被当作系统指令执行
 
@@ -1112,7 +1187,7 @@ v25 的 `is_self_eval_noise` 只要 topic/summary/detail/quote 含「待用户�
 
 | 类别 | 工具 | 是否需要审批 |
 |---|---|---|
-| 只读 | get_time, calc, memory_search, memory_list, todo_list, schedule_list, workspace_list, workspace_read, view_image, **office_read**, **code_run** | 否（view_image 需要视觉模型，且只读当前工作区内的图片；office_read 只读当前工作区 Office 文档；code_run 纯内存计算，不触碰宿主文件/网络，按只读工具处理，三种权限模式与无人值守定时任务均可用） |
+| 只读 | get_time, calc, memory_search, memory_list, todo_list, schedule_list, workspace_list, workspace_read, view_image, **office_read**, **code_run** | 否（view_image 需要视觉模型，且只读当前工作区内的图片；office_read 只读当前工作区 Office 文档；code_run 默认只读纯计算；v30 显式 allow_write/allow_network 时按写/联网规则审批/审计，按只读工具处理，三种权限模式与无人值守定时任务均可用） |
 | 有副作用 | workspace_write, **office_create, office_edit**, memory_save, memory_delete, todo_add, todo_update, todo_done, todo_delete, schedule_create, schedule_update, schedule_delete, skill_create, skill_update, plugin_create, plugin_update, plugin_rollback, plugin_delete, 需要审批的插件 HTTP 请求 | 谨慎模式逐次询问；auto/full 规则见下表 |
 | 联网 | fetch_url, search_web | 默认否，可在设置里改成「联网工具也要审批」；谨慎/auto 逐次问，full 自动允许 |
 
@@ -1253,6 +1328,12 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
   - 同 v6–v28 开发证书（SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`）；apksigner v2/v3 true，v1 false；包内 `lib/arm64-v8a/libqingzhou.so` 5,559,392 bytes，SHA-256 `311e38f510ecb07b84175a95521806d62852fb80aa1b4cfa131a3939449f583d`，与 arm64 release 产物一致，含夜航/纸光主题标记
   - 新增「夜航」（深）/「纸光」（浅）两套介绍片纸片风主题；输入框上方权限胶囊改为左侧「+」输入选项小气泡（上传文件/思考强度/权限能力，保留二次确认）。Rust 215 单测 / acceptance 546 项 / v27 UI harness 32 PASS / UI DOM harness 全部通过 / Edge 390×844 四主题 8 项 + 气泡 11 项通过；本机无真机，待用户确认观感与覆盖升级
   - 发布：Release v29（tag `v29`）asset `qingzhou-v29.apk`；`update.json` 更新到 29 / 0.29.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）
+
+- 已签名 APK v30：`android/dist/qingzhou-v30.apk`，3,365,078 bytes，arm64-v8a，versionCode 30 / versionName 0.30.0；SHA-256 `db24cd5b4d2cb03485185a3c5c8cc10aecab6daadd61b7b91e5736c5c8c35628`
+  - 同 v6–v29 开发证书（SHA-256 `52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761`）；apksigner v2/v3 true，v1 false；包内 `lib/arm64-v8a/libqingzhou.so` 5,740,600 bytes，SHA-256 `5ee32c855f5b518978e77a396e197f7c7432fed8354a7321598f473ce65c9c32`，与 arm64 release 产物一致
+  - 新增 code_run 受控宿主能力（qz.fs/qz.fetch、allow_write/allow_network 审批与审计、定时任务边界、SSRF/资源上限）与 Android 手机操控（无障碍快照/动作、MediaProjection 按需截图、默认关闭+逐次确认、full 高风险子开关、独立桥接；Shizuku 暂未接入、无 Root）。Rust **236** 单测 / acceptance **590** 项 / v27 UI harness **47 PASS** / UI DOM harness / Edge 390×844 手机 UI **9** 项通过；本机无真机，无障碍/跨 App/MediaProjection 等需真机确认
+  - 复核修复：full 退出服务端清高风险子开关、phone_input 不明文落盘/历史脱敏、高风险系统弹窗默认拒绝、Android 14 每截图重授权+单次 VirtualDisplay、备份导入强制关闭手机开关、ref 新鲜度/审批目标透明、update_config 原子化、qz.fetch DNS rebinding 防护、摘要/输出 48KB 上限、screenshot 桥接 75s 超时
+  - 发布：Release v30（tag `v30`）asset `qingzhou-v30.apk`；`update.json` 更新到 30 / 0.30.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

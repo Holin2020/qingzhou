@@ -658,6 +658,138 @@ const server = http.createServer((req, res) => {
       else { textChunk(res, "v28hostprobe 完成"); }
       res.write("data: [DONE]\n\n"); res.end(); return;
     }
+    // v30: code_run host helpers (workspace read/write, fetch approval, output caps) + phone control.
+    if (userText.includes("v30dirflagless")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_flagless", "code_run", JSON.stringify({ code: "return qz.fs.write('v30/noflag.txt', 'blocked');" }));
+      else textChunk(res, "v30dirflagless 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30dirreject")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_reject", "code_run", JSON.stringify({ code: "return qz.fs.write('v30/rejected.txt', 'rejected');", allow_write: true }));
+      else textChunk(res, "v30dirreject 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30dirapprove")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_approve", "code_run", JSON.stringify({ code: "return qz.fs.write('v30/approved.txt', 'approved-by-user');", allow_write: true }));
+      else textChunk(res, "v30dirapprove 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30dirauto")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_auto", "code_run", JSON.stringify({ code: "return qz.fs.write('v30/auto.txt', 'auto-allowed');", allow_write: true }));
+      else textChunk(res, "v30dirauto 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30dirfull")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_full", "code_run", JSON.stringify({ code: "return qz.fs.write('v30/full.txt', 'full-allowed');", allow_write: true }));
+      else textChunk(res, "v30dirfull 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30dirwrite")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_write", "code_run", JSON.stringify({ code: "return qz.fs.write('v30/out.txt', 'HELLO-V30-WRITE');", allow_write: true }));
+      else textChunk(res, "v30dirwrite 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30dirread")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_read", "code_run", JSON.stringify({ code: "return [qz.fs.exists('v30/out.txt'), qz.fs.read('v30/out.txt'), qz.fs.list('v30').length].join('|');" }));
+      else textChunk(res, "v30dirread 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30dirunattendwrite")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_unattend_write", "code_run", JSON.stringify({ code: "return qz.fs.write('v30/unattended.txt', 'nope');", allow_write: true }));
+      else textChunk(res, "v30dirunattendwrite 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30dirunattendread")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_unattend_read", "code_run", JSON.stringify({ code: "return qz.fs.read('v30/out.txt');" }));
+      else textChunk(res, "v30dirunattendread 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30codefetch")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_fetch", "code_run", JSON.stringify({ code: "return qz.fetch({url: 'http://127.0.0.1:9/v30-fetch', timeout_ms: 300});", allow_network: true }));
+      else textChunk(res, "v30codefetch 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30codetrunc")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_trunc", "code_run", JSON.stringify({ code: "return 'x'.repeat(60000);" }));
+      else textChunk(res, "v30codetrunc 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30codehost")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_host", "code_run", JSON.stringify({ code: "return [typeof qz, Object.isFrozen(qz), typeof qz.fs.read, typeof qz.fetch, typeof globalThis.__qz_host].join(',');" }));
+      else textChunk(res, "v30codehost 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30phonestatus")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_phone_status", "phone_status", "{}");
+      else textChunk(res, "v30phonestatus 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30phonesnapshot")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_phone_snapshot", "phone_snapshot", "{}");
+      else textChunk(res, "v30phonesnapshot 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30phonetap")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_phone_tap", "phone_tap", JSON.stringify({ x: 120, y: 340 }));
+      else textChunk(res, "v30phonetap 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30phonelongpress")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_phone_long", "phone_long_press", JSON.stringify({ x: 120, y: 340, duration_ms: 700 }));
+      else textChunk(res, "v30phonelongpress 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30phoneswipe")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_phone_swipe", "phone_swipe", JSON.stringify({ x1: 10, y1: 20, x2: 30, y2: 40 }));
+      else textChunk(res, "v30phoneswipe 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30phonekey")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_phone_key", "phone_key", JSON.stringify({ key: "back" }));
+      else textChunk(res, "v30phonekey 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30phoneinput")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_phone_snap_for_input", "phone_snapshot", "{}");
+      else if (toolsDone === 1) {
+        const rm = String(toolResults || "").match(/\[(r\d+-\d+)\]/);
+        const ref = rm ? rm[1] : "r-missing-1";
+        toolChunk(res, "call_v30_phone_input", "phone_input", JSON.stringify({ ref: ref, text: "V30-ACCEPT-SECRET-INPUT-777", clear: true }));
+      } else textChunk(res, "v30phoneinput 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30phonescreenshot")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_phone_shot", "phone_screenshot", "{}");
+      else textChunk(res, "v30phonescreenshot 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v30phonehighrisk")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v30_phone_snap_hr", "phone_snapshot", "{}");
+      else if (toolsDone === 1) toolChunk(res, "call_v30_phone_tap_hr", "phone_tap", JSON.stringify({ x: 60, y: 60 }));
+      else textChunk(res, "v30phonehighrisk 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
     if (userText.includes("followflow")) {
       if (!sawToolResult) {
         textChunk(res, "滚动测试开始。");

@@ -62,6 +62,54 @@ pub fn decide(store: &Store, mode: &str, name: &str, approve_network: bool) -> D
     }
 }
 
+/// v30: per-call decision. code_run stays read-only by default, but explicit
+/// allow_write behaves like workspace_write (cautious asks; auto/full auto-allow
+/// with trace+audit) and allow_network follows the fetch_url/approve_network rule
+/// (when approve_network is on, auto mode still asks; full auto-allows; when off,
+/// network-only calls need no approval). Unattended denial is enforced by agent
+/// before this decision is used.
+pub fn decide_for_call(store: &Store, mode: &str, name: &str, approve_network: bool, args: &Value) -> Decision {
+    if name.starts_with("phone_") {
+        let cfg = store.config();
+        if !cfg.phone_control_enabled {
+            // Fail closed inside the tool without bothering the user for approval.
+            return Decision::Allow;
+        }
+        if matches!(name, "phone_status" | "phone_snapshot" | "phone_screenshot") {
+            return Decision::Allow;
+        }
+        let mode = normalize_mode(mode).unwrap_or_else(|| MODE_CAUTIOUS.to_string());
+        if mode == MODE_FULL && cfg.phone_auto_operate {
+            return Decision::AutoAllow {
+                mode,
+                label: format!("自动允许（模式：{}，手机操控高风险自动操作）", mode_label(MODE_FULL)),
+            };
+        }
+        return Decision::Ask;
+    }
+    if name != "code_run" {
+        return decide(store, mode, name, approve_network);
+    }
+    let (allow_write, allow_network) = crate::jssandbox::code_run_flags(args);
+    let network_gated = allow_network && approve_network;
+    let needs = allow_write || network_gated;
+    if !needs { return Decision::Allow; }
+    let mode = normalize_mode(mode).unwrap_or_else(|| MODE_CAUTIOUS.to_string());
+    match mode.as_str() {
+        MODE_FULL => Decision::AutoAllow { mode, label: format!("自动允许（模式：{}）", mode_label(MODE_FULL)) },
+        MODE_AUTO => {
+            // Same as workspace_write: auto allows in-workspace writes. Network
+            // approval (approve_network on) still asks in auto mode, matching fetch_url.
+            if allow_write && !network_gated {
+                Decision::AutoAllow { mode: mode.clone(), label: format!("自动允许（模式：{}）", mode_label(&mode)) }
+            } else {
+                Decision::Ask
+            }
+        }
+        _ => Decision::Ask,
+    }
+}
+
 fn key_sensitive(k: &str) -> bool {
     let l = k.to_lowercase();
     ["api_key", "apikey", "token", "secret", "password", "passwd", "authorization", "cookie", "private_key", "credential", "auth"]
@@ -91,6 +139,83 @@ fn result_brief(out: &str) -> String {
     let c: String = one.chars().take(180).collect(); if one.chars().count() > 180 { format!("{}…", c) } else { c }
 }
 
+/// v30: code_run audit arguments omit the script body and input entirely; only
+/// capability flags/hashes are stored so written file contents cannot leak.
+fn args_summary_for_tool(tool: &str, args_raw: &str) -> String {
+    if tool == "phone_input" {
+        let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
+        if let Some(o) = v.as_object() {
+            let mut m = serde_json::Map::new();
+            if let Some(r) = o.get("ref") { m.insert("ref".into(), r.clone()); }
+            if let Some(c) = o.get("clear") { m.insert("clear".into(), c.clone()); }
+            if let Some(t) = o.get("text").and_then(|x| x.as_str()) {
+                m.insert("text".into(), json!(format!("[已隐藏；{} 字]", t.chars().count())));
+            }
+            let s = serde_json::to_string(&Value::Object(m)).unwrap_or_default();
+            return s.chars().take(700).collect();
+        }
+    }
+    if tool != "code_run" {
+        return args_summary(args_raw);
+    }
+    let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
+    let Some(o) = v.as_object() else {
+        return "(非 JSON 参数)".to_string();
+    };
+    let mut m = serde_json::Map::new();
+    if let Some(code) = o.get("code").and_then(|x| x.as_str()) {
+        m.insert("code".into(), json!(format!("[代码内容已省略；{} 字，SHA-256 {}]", code.chars().count(), args_sha256(code))));
+    }
+    for k in ["allow_write", "allow_network", "timeout_ms"] {
+        if let Some(x) = o.get(k) { m.insert(k.into(), x.clone()); }
+    }
+    if let Some(inp) = o.get("input") {
+        let s = serde_json::to_string(inp).unwrap_or_default();
+        m.insert("input".into(), json!(format!("[输入已省略；{} 字节，SHA-256 {}]", s.len(), args_sha256(&s))));
+    }
+    let s = serde_json::to_string(&Value::Object(m)).unwrap_or_default();
+    s.chars().take(700).collect()
+}
+
+/// v30: code_run results can include script output, file text or fetched bodies;
+/// audit only keeps a generic marker (metadata summary stays in session trace).
+fn result_brief_for_tool(tool: &str, out: &str) -> String {
+    if tool == "code_run" {
+        return "code_run 已执行（脚本输出、文件内容与网络响应不写入审计）".to_string();
+    }
+    if tool == "phone_input" {
+        return "phone_input 已执行（输入内容不写入审计）".to_string();
+    }
+    result_brief(out)
+}
+
+/// v30: redact phone_input text before showing tool args in UI trace/approval cards.
+pub fn redact_args_for_display(name: &str, args_raw: &str) -> String {
+    if name != "phone_input" {
+        return args_raw.to_string();
+    }
+    let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
+    let Some(o) = v.as_object() else {
+        // Never echo malformed phone_input args in trace/audit/storage.
+        return "{\"text\":\"[已隐藏]\"}".to_string();
+    };
+    let mut m = serde_json::Map::new();
+    for (k, val) in o {
+        if k == "text" {
+            let already = val.as_str().map(|s| s.starts_with("[已隐藏")).unwrap_or(false);
+            if already {
+                m.insert(k.clone(), val.clone());
+            } else {
+                let n = val.as_str().map(|s| s.chars().count()).unwrap_or(0);
+                m.insert(k.clone(), json!(format!("[已隐藏；{} 字]", n)));
+            }
+        } else {
+            m.insert(k.clone(), val.clone());
+        }
+    }
+    serde_json::to_string(&Value::Object(m)).unwrap_or_else(|_| "{\"text\":\"[已隐藏]\"}".to_string())
+}
+
 /// 自动批准后写本地审计日志（%data%/audit.jsonl）。不记录完整密钥/参数；哈希用于追溯原始参数。
 pub fn record_auto(store: &Store, mode: &str, tool: &str, args_raw: &str, decision_label: &str, ok: bool, output: &str) -> Result<(), String> {
     let entry = json!({
@@ -101,9 +226,9 @@ pub fn record_auto(store: &Store, mode: &str, tool: &str, args_raw: &str, decisi
         "decision": "auto_allowed",
         "decision_label": decision_label,
         "args_sha256": args_sha256(args_raw),
-        "args_summary": args_summary(args_raw),
+        "args_summary": args_summary_for_tool(tool, args_raw),
         "ok": ok,
-        "result_summary": result_brief(output),
+        "result_summary": result_brief_for_tool(tool, output),
         "output_sha256": args_sha256(output),
     });
     let path = store.root().join("audit.jsonl");
@@ -118,11 +243,11 @@ pub fn record_auto(store: &Store, mode: &str, tool: &str, args_raw: &str, decisi
 pub fn mode_policy_public() -> Value {
     json!({
         "modes": [
-            {"id": "cautious", "label": "谨慎（默认）", "summary": "所有需审批的工具逐次弹窗确认；只读工具保持原样。"},
-            {"id": "auto", "label": "工作区自动（省心）", "summary": "自动批准 App 内常规创作/整理操作；插件写操作、插件 HTTP 写请求、删除记忆仍逐次确认。" , "auto_allow": AUTO_ALLOW_TOOLS},
-            {"id": "full", "label": "完全权限 · App 内", "summary": "模型可调用的全部工具（含插件创建/更新/回滚/删除/HTTP 写请求）自动允许；仍不授予 Android/system/root 权限，不能自动安装 APK、改系统设置、清 Key、备份覆盖导入。开启需红色二次确认。", "auto_allow": ["* 模型可调用的全部内置/动态工具"]}
+            {"id": "cautious", "label": "谨慎（默认）", "summary": "所有需审批的工具逐次弹窗确认；只读工具保持原样。code_run 默认只读/纯计算免审批，只有显式 allow_write/allow_network 才按写/联网规则处理。"},
+            {"id": "auto", "label": "工作区自动（省心）", "summary": "自动批准 App 内常规创作/整理操作；插件写操作、插件 HTTP 写请求、删除记忆仍逐次确认。code_run 的 allow_write 同 workspace_write 自动允许并审计；allow_network 在 approve_network 开启时仍逐次确认。" , "auto_allow": AUTO_ALLOW_TOOLS},
+            {"id": "full", "label": "完全权限 · App 内", "summary": "模型可调用的全部 App 内工具（含插件创建/更新/回滚/删除/HTTP 写请求）自动允许；手机操控不受完全权限自动覆盖，仍由独立总开关控制且动作默认逐次确认，只有另开「允许自动操作屏幕（高风险）」才自动允许并审计；仍不授予 Android/system/root 权限，不能自动安装 APK、改系统设置、清 Key、备份覆盖导入。开启需红色二次确认。", "auto_allow": ["* 模型可调用的全部内置/动态工具（手机操控动作除外，需独立高风险子开关）"]}
         ],
-        "auto_always_ask": ["memory_delete", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete", "需要审批的插件 HTTP 请求", "approve_network 开启时的 fetch_url/search_web（auto 模式不自动放宽网络读）"],
+        "auto_always_ask": ["memory_delete", "plugin_create", "plugin_update", "plugin_rollback", "plugin_delete", "需要审批的插件 HTTP 请求", "approve_network 开启时的 fetch_url/search_web/code_run allow_network（auto 模式不自动放宽网络读）", "phone_tap/phone_long_press/phone_swipe/phone_input/phone_key/phone_wait/phone_open_app（谨慎/工作区自动逐次确认；完全权限也需另开高风险子开关）"],
         "auto_full_never_bypass": ["Android 系统权限/系统设置", "安装 APK/应用更新（属于 UI/系统动作）", "清除 API Key", "备份覆盖导入/回滚点", "无人值守定时任务仍只读，权限模式不能给它开写权限"],
         "audit_log": "audit.jsonl"
     })

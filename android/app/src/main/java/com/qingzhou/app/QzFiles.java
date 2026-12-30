@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 
@@ -40,6 +41,41 @@ public final class QzFiles {
             catch (Throwable e) { toast("打开文档失败：" + clean(e.getMessage())); }
         } });
         t.setDaemon(true); t.start();
+    }
+
+    /** v30: narrow phone-control helpers. No arbitrary intents/URLs or token access are exposed. */
+    @JavascriptInterface
+    public void openAccessibilitySettings() {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+                if (act instanceof MainActivity) ((MainActivity) act).openAccessibilitySettings();
+                else act.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (Throwable e) { Toast.makeText(act, "无法打开无障碍设置", Toast.LENGTH_LONG).show(); }
+        } });
+    }
+
+    @JavascriptInterface
+    public void openAppDetailsSettings() {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+                if (act instanceof MainActivity) ((MainActivity) act).openAppDetailsSettings();
+                else act.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + act.getPackageName())));
+            } catch (Throwable ignored) {}
+        } });
+    }
+
+    @JavascriptInterface
+    public void requestScreenCapture() {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+                if (act instanceof MainActivity) ((MainActivity) act).requestScreenCapture();
+            } catch (Throwable e) { Toast.makeText(act, "无法发起截屏授权", Toast.LENGTH_LONG).show(); }
+        } });
+    }
+
+    @JavascriptInterface
+    public void stopScreenCapture() {
+        try { QzScreenCapture.stop(act.getApplicationContext()); toast("已停止截屏授权"); } catch (Throwable ignored) {}
     }
 
     private void openNow(String relPath, String ws, String displayName) throws Exception {

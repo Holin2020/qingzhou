@@ -790,6 +790,17 @@ html[data-theme="paper"] .composer-pop{border-width:2px}
 html[data-theme="night"] .composer-pop::after{border-color:var(--edge);border-width:1px}
 html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-width:2px}
 </style>
+#phoneGroup .phone-status-grid{margin:8px 0 6px;border-top:1px dashed var(--line);border-bottom:1px dashed var(--line);padding:4px 0}
+#phoneGroup .phone-status-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0;font-size:12.5px;color:var(--muted)}
+#phoneGroup .phone-status-row b{color:var(--text);font-weight:600;text-align:right;overflow-wrap:anywhere}
+#phoneGroup .phone-btn-row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
+#phoneGroup .phone-btn-row .btn{flex:1 1 auto;min-height:40px}
+#phoneGroup .danger-row .switch-title{color:var(--bad)}
+#phoneGroup .danger-row{border-top:1px dashed var(--line);margin-top:8px;padding-top:8px}
+.phone-banner{display:flex;align-items:center;gap:8px;margin:6px 10px 0;padding:8px 10px;border-radius:10px;background:var(--bad);color:#fff;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.18);position:sticky;top:6px;z-index:6}
+.phone-banner[hidden]{display:none !important}
+.phone-banner-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phone-banner .btn{flex:none;min-height:34px;padding:0 10px;border-radius:8px;background:#fff;color:var(--bad);border-color:transparent;font-weight:700}
 </head>
 <body>
 <header>
@@ -818,6 +829,11 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
 </header>
 
 <div class="stage">
+  <div class="phone-banner" id="phoneBanner" hidden role="status" aria-live="polite">
+    <span class="phone-banner-text">轻舟正在操控手机</span>
+    <button class="btn" id="btnPhoneStopBanner" type="button">停止操控</button>
+  </div>
+
   <button class="summary-bar" id="summaryBar" type="button" hidden aria-label="查看早期对话摘要">
     <span class="summary-title" id="summaryTitle">早期对话已压缩</span>
     <span class="summary-meta" id="summaryMeta"></span>
@@ -1015,6 +1031,29 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
         <ul class="perm-list" id="permList"></ul>
         <div class="hintline">切换立即生效并保存；自动允许会在过程 trace 里标记「自动允许」，并写入本机 audit.jsonl（参数脱敏摘要 + SHA-256），设置→数据 可查看。</div>
       </div>
+      <div class="group" id="phoneGroup">
+        <div class="group-head"><span class="group-title">手机操控（Android）</span><span class="group-note" id="phoneBadge">默认关闭</span></div>
+        <label class="switch-row"><span class="switch-text"><span class="switch-title">允许模型操控手机（系统级跨 App）</span><span class="switch-sub">独立总开关，默认关闭；完全权限模式也不会自动开启。开启后模型可查看手机屏幕内容并模拟操作，屏幕内容会发给当前云端模型 Provider；关闭立即停用全部 phone_* 工具并停止操控。</span></span><input class="toggle" type="checkbox" id="cfgPhoneControl" role="switch" aria-label="允许模型操控手机"></label>
+        <div class="phone-status-grid">
+          <div class="phone-status-row"><span>无障碍服务</span><b id="phoneAccessibilityStatus">未检测</b></div>
+          <div class="phone-status-row"><span>MediaProjection 截屏</span><b id="phoneProjectionStatus">未授权</b></div>
+          <div class="phone-status-row"><span>Shizuku（可选）</span><b id="phoneShizukuStatus">暂未接入</b></div>
+          <div class="phone-status-row"><span>手机端桥接</span><b id="phoneBridgeStatus">未连接（仅 Android）</b></div>
+        </div>
+        <div class="phone-btn-row">
+          <button class="btn" id="btnPhoneAccessibility" type="button">去开启无障碍</button>
+          <button class="btn" id="btnPhoneAppDetails" type="button">应用详情（受限设置）</button>
+        </div>
+        <div class="hintline">Android 13+ 侧载安装若看不到无障碍开关：到「应用详情 → 右上角 ⋮ → 允许受限设置」后再开启；系统无障碍里启用「轻舟手机操控」。无障碍服务可读取界面结构并模拟点击/滑动/输入。</div>
+        <div class="phone-btn-row">
+          <button class="btn" id="btnPhoneScreenStart" type="button">开始截屏授权</button>
+          <button class="btn" id="btnPhoneScreenStop" type="button">停止截屏</button>
+        </div>
+        <div class="hintline">MediaProjection 仅按需单次截图（不持续录屏）；Android 14+ 每次 MediaProjection 截图都会重新弹出系统授权确认；Android 11+ 优先使用无障碍截图。密码/敏感字段永不返回值。</div>
+        <label class="switch-row danger-row"><span class="switch-text"><span class="switch-title">允许自动操作屏幕（高风险）</span><span class="switch-sub">默认关闭，仅在「完全权限」模式下生效。开启后手机点击/输入/滑动等动作不再逐次确认并写入 audit.jsonl；高风险系统弹窗（安装/权限授予/支付/删除等）仍不会自动点击。建议先看审批卡再逐次允许。</span></span><input class="toggle danger" type="checkbox" id="cfgPhoneAuto" role="switch" aria-label="允许自动操作屏幕（高风险）" disabled></label>
+        <div class="hintline" id="phoneHint">手机动作在谨慎/工作区自动模式逐次确认；完全权限默认仍需确认，只有打开高风险子开关才自动允许并审计。无人值守定时任务禁止所有 phone_* 工具。</div>
+      </div>
+
       <div class="group">
         <div class="group-head"><span class="group-title">外观</span><span class="group-note">即时生效</span></div>
         <div class="field"><label>主题</label>
@@ -1846,6 +1885,18 @@ function toolResultFailed(content){
   const s = String(content || "");
   return s.indexOf("失败") === 0 || s.indexOf("工具执行失败") === 0 || s.indexOf("用户拒绝") === 0;
 }
+function redactHistoryArgs(name, raw){
+  if (name !== "phone_input") return raw;
+  try {
+    const o = JSON.parse(raw || "{}");
+    if (o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, "text")) {
+      const t = o.text === null || o.text === undefined ? "" : String(o.text);
+      o.text = "[已隐藏；" + t.length + " 字]";
+      return JSON.stringify(o);
+    }
+  } catch(e){}
+  return "[参数已隐藏]";
+}
 function renderHistory(msgs){
   let turn = null;
   const ensureTurn = function(){ if (!turn) turn = createAssistantTurn(""); return turn; };
@@ -1862,7 +1913,7 @@ function renderHistory(msgs){
         if (m.reasoning) addStep(tr, {kind: "think", label: "思考", peek: m.reasoning, detail: m.reasoning});
         calls.forEach(function(c){
           const fn = c.function || {};
-          const raw = fn.arguments || "";
+          const raw = redactHistoryArgs(fn.name || "", fn.arguments || "");
           addStep(tr, {kind: "call", label: "调用 " + (fn.name || ""), peek: raw, detail: prettyArgs(raw), mono: true});
         });
       }
@@ -2920,6 +2971,7 @@ function showSettingsTab(name){
   });
   const sc = $("settingsScroll");
   if (sc) sc.scrollTop = 0;
+  if (name === "talk") refreshPhoneState();
   stopUpdatePolling();
   if (name === "extensions") {
     loadExtensions().catch(function(){});
@@ -3152,8 +3204,8 @@ const PERM_BLURB = {
 };
 const PERM_LISTS = {
   cautious: ["所有需审批工具逐次弹窗确认（默认）", "只读工具照常使用", "处理重要文件或不确定时推荐"],
-  auto: ["自动允许：写工作区文件、创建/编辑 Word/Excel/PPT、保存或更新记忆、待办增删改、定时任务增删改、创建/更新技能", "仍逐次确认：删除记忆、插件创建/更新/回滚/删除、插件 HTTP 写请求", "自动允许步骤在 trace 标「自动允许」，并记入 audit.jsonl"],
-  full: ["自动允许：模型可调用的全部工具，包括删除记忆、插件创建/更新/回滚/删除、插件 HTTP 写请求", "仍需你操作：Android 系统权限、安装 APK、清除 API Key、备份覆盖导入；无人值守定时任务仍只读", "每次自动允许写入 audit.jsonl；只在你信任当前模型与工作区时开启"]
+  auto: ["自动允许：写工作区文件、创建/编辑 Word/Excel/PPT、保存或更新记忆、待办增删改、定时任务增删改、创建/更新技能", "仍逐次确认：删除记忆、插件创建/更新/回滚/删除、插件 HTTP 写请求、phone_* 手机操控动作", "自动允许步骤在 trace 标「自动允许」，并记入 audit.jsonl"],
+  full: ["自动允许：模型可调用的全部工具，包括删除记忆、插件创建/更新/回滚/删除、插件 HTTP 写请求；手机操控动作除外（需独立总开关 + 高风险子开关）", "仍需你操作：Android 系统权限、安装 APK、清除 API Key、备份覆盖导入；无人值守定时任务仍只读", "每次自动允许写入 audit.jsonl；只在你信任当前模型与工作区时开启"]
 };
 function renderPermMode(){
   const mode = PERM_LABELS[approvalMode] ? approvalMode : "cautious";
@@ -3170,6 +3222,70 @@ function renderPermMode(){
   if (popNow) popNow.textContent = mode === "cautious" ? "谨慎" : mode === "auto" ? "工作区自动" : "完全权限";
   const popHint = $("composerPermHint");
   if (popHint) popHint.textContent = PERM_BLURB[mode] || "";
+}
+let phoneEnabled = false;
+let phoneAuto = false;
+let phoneStateData = null;
+function renderPhoneUi(cfg){
+  if (cfg) { phoneEnabled = !!cfg.phone_control_enabled; phoneAuto = !!cfg.phone_auto_operate; }
+  else if (phoneStateData && typeof phoneStateData.phone_control_enabled === "boolean") {
+    phoneEnabled = !!phoneStateData.phone_control_enabled; phoneAuto = !!phoneStateData.phone_auto_operate;
+  }
+  const sw = $("cfgPhoneControl"); if (sw) sw.checked = phoneEnabled;
+  const au = $("cfgPhoneAuto");
+  if (au) { au.checked = phoneAuto && approvalMode === "full"; au.disabled = !phoneEnabled || approvalMode !== "full"; }
+  if ($("phoneBadge")) $("phoneBadge").textContent = phoneEnabled ? "已开启" : "默认关闭";
+  if ($("phoneBanner")) $("phoneBanner").hidden = !phoneEnabled;
+  const s = phoneStateData || {};
+  if ($("phoneAccessibilityStatus")) $("phoneAccessibilityStatus").textContent = s.accessibility_connected ? "已连接" : (s.accessibility_enabled ? "系统已开启（未连接）" : (s.available ? "未开启" : "未检测到（仅 Android）"));
+  if ($("phoneProjectionStatus")) $("phoneProjectionStatus").textContent = s.media_projection_active ? "正在截屏（单次授权中）" : "按需授权（每次 MediaProjection 截图前系统确认）";
+  if ($("phoneShizukuStatus")) $("phoneShizukuStatus").textContent = "暂未接入（可选）";
+  if ($("phoneBridgeStatus")) $("phoneBridgeStatus").textContent = s.available ? "已连接" : (s.error ? "未连接：" + s.error : "未连接（仅 Android）");
+}
+async function refreshPhoneState(){
+  try { phoneStateData = await api("/api/phone/state"); } catch(e) { return; }
+  renderPhoneUi(null);
+}
+async function savePhoneControl(on){
+  try {
+    if (!on) {
+      const c = await api("/api/phone/stop", {method:"POST", headers:J, body:"{}"});
+      phoneStateData = c || {};
+      if (c && typeof c.phone_control_enabled === "boolean") { phoneEnabled = !!c.phone_control_enabled; phoneAuto = !!c.phone_auto_operate; }
+      else { phoneEnabled = false; phoneAuto = false; }
+      renderPhoneUi({phone_control_enabled: phoneEnabled, phone_auto_operate: phoneAuto});
+      showToast("手机操控已停止", "ok");
+      return;
+    }
+    const c = await api("/api/config", {method:"POST", headers:J, body: JSON.stringify({phone_control_enabled:true, confirm_phone_control:true})});
+    renderPhoneUi({phone_control_enabled: !!c.phone_control_enabled, phone_auto_operate: !!c.phone_auto_operate});
+    await refreshPhoneState();
+    showToast("手机操控已开启；请确认无障碍与截屏授权", "ok");
+  } catch(e) {
+    showToast("切换手机操控失败：" + e.message, "bad");
+    try { await refreshPhoneState(); } catch(e2) {}
+    renderPhoneUi(null);
+  }
+}
+async function togglePhoneAuto(want){
+  if (want) {
+    if (!phoneEnabled || approvalMode !== "full") {
+      renderPhoneUi(null);
+      showToast("仅在已开启手机操控且权限模式为「完全权限」时可打开高风险子开关", "bad");
+      return;
+    }
+    const r = await uiDialog({title:"允许自动操作屏幕（高风险）？", message:"开启后，在「完全权限」模式下，手机点击/长按/滑动/输入/按键等动作将不再逐次询问你，并自动写入本机 audit.jsonl。\n\n模型仍不能自动点击安装/权限授予/支付/删除等高风险系统弹窗，也不能在定时任务中使用手机操控。屏幕内容会发给当前云端模型 Provider。请只在你完全信任当前模型时开启。", confirmText:"仍要开启高风险自动操作", cancelText:"取消", danger:true});
+    if (!(r && r.ok)) { renderPhoneUi(null); return; }
+  }
+  try {
+    const body = want ? {phone_auto_operate:true, confirm_phone_auto:true} : {phone_auto_operate:false};
+    const c = await api("/api/config", {method:"POST", headers:J, body: JSON.stringify(body)});
+    renderPhoneUi({phone_control_enabled: !!c.phone_control_enabled, phone_auto_operate: !!c.phone_auto_operate});
+    showToast(want ? "已开启高风险自动操作（仅完全权限模式生效）" : "已关闭高风险自动操作", want ? "warn" : "ok");
+  } catch(e) {
+    renderPhoneUi(null);
+    showToast("切换高风险子开关失败：" + e.message, "bad");
+  }
 }
 const EFFORT_LABELS = {"":"默认", none:"关闭", low:"低", medium:"中", high:"高"};
 function effortLabel(v){ return EFFORT_LABELS[v] || "默认"; }
@@ -3237,6 +3353,11 @@ async function applyApprovalMode(mode){
     const body = {approval_mode: mode}; if (mode === "full") body.confirm_full = true;
     const c = await api("/api/config", {method:"POST", headers:J, body:JSON.stringify(body)});
     approvalMode = c.approval_mode || mode; renderPermMode();
+    if (approvalMode !== "full" && phoneAuto) {
+      phoneAuto = false;
+      try { await api("/api/config", {method:"POST", headers:J, body:JSON.stringify({phone_auto_operate:false})}); } catch(e){}
+    }
+    renderPhoneUi({phone_control_enabled: phoneEnabled, phone_auto_operate: phoneAuto});
     showToast("权限模式已切换为「" + (PERM_LABELS[approvalMode] || approvalMode) + "」", "ok");
     return true;
   } catch(e){ renderPermMode(); showToast("切换权限模式失败：" + e.message, "bad"); return false; }
@@ -3254,6 +3375,8 @@ async function loadConfig(){
   $("cfgApproveNet").checked = !!c.approve_network;
   $("cfgTools").checked = !!c.tools_enabled;
   approvalMode = c.approval_mode || "cautious"; renderPermMode();
+  renderPhoneUi(c);
+  refreshPhoneState();
   if ($("cfgAutoMemory")) $("cfgAutoMemory").checked = !!c.auto_memory;
   if ($("cfgMemoryExpand")) $("cfgMemoryExpand").checked = c.memory_semantic_expand !== false;
   if ($("cfgAutoCompact")) $("cfgAutoCompact").checked = c.auto_compact !== false;
@@ -3335,6 +3458,7 @@ async function saveTalkConfig(){
   $("cfgApproveNet").checked = !!c.approve_network;
   $("cfgTools").checked = !!c.tools_enabled;
   approvalMode = c.approval_mode || approvalMode; renderPermMode();
+  renderPhoneUi(c);
   effortValue = c.reasoning_effort || "";
   if (paintEffort) paintEffort(effortValue);
   return c;
@@ -5201,6 +5325,33 @@ syncSettingsDirty();
   };
 });
 ["cfgApproveNet","cfgTools","cfgAutoMemory","cfgMemoryExpand","cfgAutoCompact"].forEach(function(id){ const el = $(id); if (el) el.onchange = function(){ markSettingsDirty("talk"); }; });
+if ($("cfgPhoneControl")) $("cfgPhoneControl").onchange = async function(){
+  const want = $("cfgPhoneControl").checked;
+  if (!want) { await savePhoneControl(false); return; }
+  $("cfgPhoneControl").checked = false;
+  const r = await uiDialog({title:"开启手机操控？", message:"模型将能看到手机屏幕内容并模拟操作；屏幕内容会发给当前云端模型 Provider。\n\n开启后所有 phone_* 工具才可用。点击/输入等动作在谨慎/工作区自动模式逐次确认；完全权限模式也需另开默认关闭的「允许自动操作屏幕（高风险）」才会自动允许。无人值守定时任务始终禁止手机操控。", confirmText:"我已知晓，开启", cancelText:"取消", danger:true});
+  if (r && r.ok) await savePhoneControl(true);
+  else renderPhoneUi(null);
+};
+if ($("cfgPhoneAuto")) $("cfgPhoneAuto").onchange = function(){ togglePhoneAuto($("cfgPhoneAuto").checked).catch(function(e){ showToast("切换高风险子开关失败：" + e.message, "bad"); }); };
+if ($("btnPhoneAccessibility")) $("btnPhoneAccessibility").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.openAccessibilitySettings === "function") { window.QzFiles.openAccessibilitySettings(); setTimeout(function(){ refreshPhoneState(); }, 900); }
+  else showToast("请在 Android 手机上的轻舟中打开系统无障碍设置", "bad");
+};
+if ($("btnPhoneAppDetails")) $("btnPhoneAppDetails").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.openAppDetailsSettings === "function") { window.QzFiles.openAppDetailsSettings(); }
+  else showToast("请在 Android 手机的「应用详情 → 允许受限设置」中开启", "bad");
+};
+if ($("btnPhoneScreenStart")) $("btnPhoneScreenStart").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.requestScreenCapture === "function") { window.QzFiles.requestScreenCapture(); setTimeout(function(){ refreshPhoneState(); }, 1500); }
+  else showToast("请在 Android 手机上发起截屏授权", "bad");
+};
+if ($("btnPhoneScreenStop")) $("btnPhoneScreenStop").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.stopScreenCapture === "function") { window.QzFiles.stopScreenCapture(); setTimeout(function(){ refreshPhoneState(); }, 600); }
+  else showToast("请在 Android 手机上停止截屏", "bad");
+};
+if ($("btnPhoneStopBanner")) $("btnPhoneStopBanner").onclick = function(){ savePhoneControl(false).catch(function(e){ showToast("停止操控失败：" + e.message, "bad"); }); };
+
 
 Array.prototype.forEach.call(document.querySelectorAll("#permModeSeg .pbtn"), function(b){
   b.onclick = function(){ applyApprovalMode(b.getAttribute("data-mode")).catch(function(e){ showToast("切换权限模式失败：" + e.message, "bad"); }); };
@@ -5261,6 +5412,11 @@ window.addEventListener("resize", onViewportChange);
     }
   }
   try { await loadNativeStatus(); await loadScheduler(); } catch(e){}
+  try { await refreshPhoneState(); } catch(e){}
+  try {
+    window.addEventListener("focus", function(){ refreshPhoneState(); });
+    document.addEventListener("visibilitychange", function(){ if (!document.hidden) refreshPhoneState(); });
+  } catch(e){}
 })();
 </script>
 </body>

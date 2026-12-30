@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 29,
-  "versionName": "0.29.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v29/qingzhou-v29.apk",
+  "versionCode": 30,
+  "versionName": "0.30.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v30/qingzhou-v30.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v29/qingzhou-v29.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v29/qingzhou-v29.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v30/qingzhou-v30.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v30/qingzhou-v30.apk"
   ],
-  "sha256": "0978f6bde585031243094b0ff9a53371322a2585bf3e5abb7d9cada60b64d370",
-  "size": 3254400,
-  "notes": "轻舟 v29 已签名更新\n- 新增「夜航」（深色）与「纸光」（浅色）两套介绍片纸片风主题：夜海星点/纸面点阵、奶油纸色与墨青、橙色强调、纸片描边与硬阴影、青绿波浪空态。设置 → 对话 → 外观可在青墨/雾蓝/夜航/纸光间即时切换。\n- 输入框上方不再单占一行的权限胶囊；左侧「+」按钮点开输入选项小气泡，可上传文件、切换思考强度、选择权限能力（谨慎/工作区自动/完全权限；后两者仍弹确认，完全权限仍需勾选危险确认）。\n- 主题与状态栏 theme-color 同步（夜航 #0b1420、纸光 #f4ead7）；只保存在本机，刷新/重启后保持。原青墨/雾蓝配色与默认值不变。\n- 仅改单文件 UI 与版本号，不改 Rust 逻辑/API/权限/JS 桥；同包名同签名（52c35c6f…936761）覆盖升级，versionCode 29 / versionName 0.29.0。\n- 验证：Rust 215 单测 / acceptance 546 项 / UI 回归 / Edge 390×844 四主题与小气泡真实渲染全通过；本机无真机，安装后请确认主题观感、气泡操作与升级保留数据。",
-  "published_at": "2026-12-30",
+  "sha256": "db24cd5b4d2cb03485185a3c5c8cc10aecab6daadd61b7b91e5736c5c8c35628",
+  "size": 3365078,
+  "notes": "轻舟 v30 已签名更新\n- code_run 增强：受限 QuickJS 沙箱新增显式 opt-in 的 qz.fs 工作区读写（严格路径/大小限制，写需 allow_write 并遵守审批/审计，定时任务禁止）与 qz.fetch（http/https + SSRF 校验/响应上限，需 allow_network 并遵守 approve_network）；超时默认 5s/最大 30s、堆 64MB、输出 48KB。\n- 新增 Android 手机操控（默认关闭）：设置→对话「手机操控」独立总开关+明确确认；无障碍 UI 快照/点击/长按/滑动/输入/按键/等待/打开应用、MediaProjection 按需截图（Android 14+ 每次重新授权）；手机动作默认逐次确认，完全权限仍需另开高风险子开关，无人值守禁用；Shizuku 暂未接入，无 Root。\n- 复核修复：full 退出服务端自动清高风险子开关；phone_input 不明文落盘/历史脱敏；高风险系统弹窗默认拒绝；备份导入强制关闭手机操控；ref 新鲜度校验；全部手机工具审批/审计/定时任务边界；SSRF 加固与摘要上限。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 30 / versionName 0.30.0；无新增危险运行时权限（新增 FOREGROUND_SERVICE_MEDIA_PROJECTION）。\n- 验证：Rust 236 单测 / acceptance 590 项 / v27 UI harness 47 PASS + UI DOM harness / Edge 390×844 9 项通过；本机无真机，无障碍开启、跨 App 操作、MediaProjection 授权、通知停止等请真机确认。",
+  "published_at": "2026-12-31",
   "min_version": "0.20.0"
 }

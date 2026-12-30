@@ -3,4 +3,6 @@
     <string name="app_name">轻舟</string>
     <string name="starting">正在启动本地核心…</string>
     <string name="failed">启动失败</string>
+    <string name="accessibility_service_label">轻舟手机操控</string>
+    <string name="accessibility_service_description">轻舟手机操控需要读取屏幕界面结构并模拟点击/滑动/输入，以执行你在聊天里明确批准的手机操作。仅在设置→对话→手机操控开启总开关后生效；密码/敏感字段不返回，屏幕内容会发给当前模型 Provider。</string>
 </resources>

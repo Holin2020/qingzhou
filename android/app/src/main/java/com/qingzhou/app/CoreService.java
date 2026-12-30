@@ -10,7 +10,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -35,8 +37,14 @@ public class CoreService extends Service {
     static final String CHANNEL_BACKGROUND = "qz_background";
     static final String CHANNEL_REMINDERS = "qz_reminders";
     static final int FG_ID = 1001;
+    static final String ACTION_STOP_PHONE = "com.qingzhou.app.STOP_PHONE";
+    static final String ACTION_REFRESH_PHONE = "com.qingzhou.app.REFRESH_PHONE";
     private static final String TAG = "QingzhouSvc";
     private static volatile boolean running = false;
+    private static volatile CoreService instance = null;
+    private static volatile boolean phoneActive = false;
+    private volatile boolean projectionForeground = false;
+    private static final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private volatile boolean alive = true;
     private final Object coreLock = new Object();
@@ -45,21 +53,44 @@ public class CoreService extends Service {
     private volatile String token = null;
 
     static boolean isRunning() { return running; }
+    static boolean isPhoneActive() { return phoneActive; }
 
     @Override
     public void onCreate() {
         super.onCreate();
         running = true;
+        instance = this;
         createChannels();
         startForegroundCompat();
+        try { QzPhoneBridge.start(this); } catch (Throwable ignored) {}
         NativeStatus.write(this);
         Thread t = new Thread(new Runnable() { public void run() { loop(); } }, "qz-scheduler");
         t.setDaemon(true);
         t.start();
+        Thread pw = new Thread(new Runnable() { public void run() { phoneWatch(); } }, "qz-phone-watch");
+        pw.setDaemon(true);
+        pw.start();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            String action = intent.getAction();
+            if (ACTION_STOP_PHONE.equals(action)) {
+                Thread t = new Thread(new Runnable() {
+                    @Override public void run() {
+                        try { http("POST", "/api/phone/stop", "{}", 10000); } catch (Throwable ignored) {}
+                        phoneActive = false;
+                        updateForegroundNow();
+                    }
+                }, "qz-phone-stop");
+                t.setDaemon(true);
+                t.start();
+            } else if (ACTION_REFRESH_PHONE.equals(action)) {
+                phoneActive = true;
+                updateForegroundNow();
+            }
+        }
         return START_STICKY;
     }
 
@@ -70,6 +101,10 @@ public class CoreService extends Service {
     public void onDestroy() {
         alive = false;
         running = false;
+        projectionForeground = false;
+        try { QzScreenCapture.stop(this); } catch (Throwable ignored) {}
+        if (instance == this) instance = null;
+        try { QzPhoneBridge.stop(this); } catch (Throwable ignored) {}
         synchronized (coreLock) {
             if (core != null) { try { core.destroy(); } catch (Exception ignored) {} core = null; }
         }
@@ -100,25 +135,102 @@ public class CoreService extends Service {
         Intent open = new Intent(this, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 1000, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL_BACKGROUND)
+        Notification.Builder b = new Notification.Builder(this, CHANNEL_BACKGROUND)
                 .setSmallIcon(notificationSmallIcon())
-                .setContentTitle("轻舟后台任务运行中")
-                .setContentText("保持待办提醒/定时 Agent 任务按时触发")
                 .setContentIntent(pi)
                 .setOngoing(true)
-                .setCategory(Notification.CATEGORY_SERVICE)
-                .build();
+                .setCategory(Notification.CATEGORY_SERVICE);
+        if (phoneActive) {
+            b.setContentTitle("轻舟正在操控手机")
+                    .setContentText("模型可查看屏幕/模拟操作；点「停止操控」立即停用")
+                    .setStyle(new Notification.BigTextStyle().bigText("轻舟正在操控手机：模型可查看当前屏幕并模拟点击/输入等操作。点「停止操控」立即关闭手机操控总开关并停止截屏/操控。"));
+            Intent stop = new Intent(this, CoreService.class);
+            stop.setAction(ACTION_STOP_PHONE);
+            PendingIntent stopPi = PendingIntent.getService(this, 1002, stop, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止操控", stopPi);
+        } else {
+            b.setContentTitle("轻舟后台任务运行中")
+                    .setContentText("保持待办提醒/定时 Agent 任务按时触发");
+        }
+        return b.build();
     }
 
-    private void startForegroundCompat() {
+    private boolean startForegroundCompat() {
         Notification n = foregroundNotification();
         if (Build.VERSION.SDK_INT >= 34) {
+            int types = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+            if (projectionForeground) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
             try {
-                startForeground(FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-                return;
+                startForeground(FG_ID, n, types);
+                return true;
+            } catch (Throwable ignored) {
+                if (projectionForeground) {
+                    projectionForeground = false;
+                    try { startForeground(FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); }
+                    catch (Throwable ignored2) { try { startForeground(FG_ID, n); } catch (Throwable ignored3) {} }
+                    return false;
+                }
+            }
+        }
+        try { startForeground(FG_ID, n); } catch (Throwable ignored) {}
+        return true;
+    }
+
+    /** v30: called synchronously from the MediaProjection consent callback BEFORE getMediaProjection(). */
+    static boolean ensureProjectionForeground(Context ctx) {
+        CoreService svc = instance;
+        if (svc == null) return false;
+        svc.projectionForeground = true;
+        boolean ok = svc.startForegroundCompat();
+        if (!ok) svc.projectionForeground = false;
+        return ok;
+    }
+
+    /** v30: restore normal foreground notification/types after a single-shot capture or on stop. */
+    static void restoreNormalForeground(Context ctx) {
+        CoreService svc = instance;
+        if (svc == null) return;
+        svc.projectionForeground = false;
+        try { svc.startForegroundCompat(); } catch (Throwable ignored) {}
+    }
+
+    private void updateForegroundNow() {
+        if (!running || !alive) return;
+        try { startForegroundCompat(); } catch (Throwable ignored) {}
+    }
+
+    static void updateForegroundNotification(final Context ctx) {
+        final CoreService svc = instance;
+        if (svc != null) {
+            mainHandler.post(new Runnable() { @Override public void run() { svc.updateForegroundNow(); } });
+        } else if (ctx != null) {
+            try {
+                Intent i = new Intent(ctx, CoreService.class);
+                i.setAction(ACTION_REFRESH_PHONE);
+                ctx.startService(i);
             } catch (Throwable ignored) {}
         }
-        startForeground(FG_ID, n);
+    }
+
+    private void phoneWatch() {
+        while (alive) {
+            try {
+                if (port > 0 && token != null) {
+                    String st = http("GET", "/api/phone/state", null, 4000);
+                    if (st != null) {
+                        try {
+                            JSONObject o = new JSONObject(st);
+                            boolean on = o.optBoolean("phone_control_enabled", false);
+                            if (on != phoneActive) {
+                                phoneActive = on;
+                                updateForegroundNow();
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                }
+            } catch (Throwable ignored) {}
+            try { Thread.sleep(1500); } catch (InterruptedException e) { if (!alive) break; }
+        }
     }
 
     private void loop() {
