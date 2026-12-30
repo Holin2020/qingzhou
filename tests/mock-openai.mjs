@@ -821,6 +821,23 @@ const server = http.createServer((req, res) => {
         res.write("data: [DONE]\n\n"); res.end(); return;
       }
     }
+    // v32: code plugin tool scenarios (read/write/network/path traversal/registry).
+    const codePrompt32 = [
+      ["v32codeargsecret", "code__v32code__read", { op: "read", path: "v32/note.txt", token: "V32-ARG-TOKEN-LEAK", api_key: "sk-v32-arg-key-leak", password: "V32-ARG-PASSWORD-LEAK", authorization: "Bearer V32-ARG-AUTH-LEAK", nested: { secret: "V32-NESTED-SECRET-LEAK" }, harmless: "v32-visible-arg" }],
+      ["v32coderead", "code__v32code__read", { op: "read", path: "v32/note.txt" }],
+      ["v32codewrite", "code__v32code__write", { op: "write", path: "v32/out.txt", content: "HELLO-V32-CODE" }],
+      ["v32codenet", "code__v32code__net", { op: "net", url: "https://evil.example.com/x" }],
+      ["v32codebadpath", "code__v32code__read", { op: "read", path: "../outside.txt" }],
+      ["v32coderegread", "code__v32reg__read", { op: "read", path: "v32/note.txt" }],
+    ];
+    for (const [key32, toolName32, argsObj32] of codePrompt32) {
+      if (userText.includes(key32)) {
+        const toolsDone32 = sinceUser.filter((m) => m.role === "tool").length;
+        if (toolsDone32 === 0) toolChunk(res, "call_" + key32, toolName32, JSON.stringify(argsObj32));
+        else textChunk(res, key32 + " 完成");
+        res.write("data: [DONE]\n\n"); res.end(); return;
+      }
+    }
     if (userText.includes("followflow")) {
       if (!sawToolResult) {
         textChunk(res, "滚动测试开始。");

@@ -681,6 +681,7 @@ header #btnSettings span{white-space:nowrap;flex:none}
 .mcp-check span{min-width:0;flex:1;overflow-wrap:anywhere}
 .mcp-warn{border:1px solid rgba(226,170,95,.55);background:rgba(226,170,95,.10);color:var(--warn);border-radius:9px;padding:8px 9px;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 #mcpServerList .ext-actions .btn{min-height:38px}
+.ext-tag.code{color:var(--accent);border-color:var(--accent-line)}
 #spaneExtensions .btn-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 #spaneExtensions .btn-row .btn{min-height:40px;padding:6px 11px;font-size:12.5px}
 @media(max-width:360px){.ext-tool{font-size:11px}.ext-actions .btn{font-size:11.5px;padding:4px 8px}.ext-secret-row label{min-width:64px}}
@@ -1262,6 +1263,12 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
         <div class="hintline">插件 manifest 声明工具、参数 schema、HTTP 方法/模板、允许域名与密钥名。只能访问 allowlist 域名（含重定向目标）；GET 默认只读，写方法或未声明只读的工具每次调用前都要你批准；返回内容按不可信外部资料截断。插件密钥单独保存在本机，不回显、不进备份、不发给模型。</div>
         <div class="btn-row"><button class="btn" id="btnInstallPluginZip" type="button">从本地 .zip 安装插件</button><input id="extPluginFile" type="file" accept=".zip,application/zip" hidden></div>
         <div id="extPluginList" class="ext-list"></div>
+      </div>
+      <div class="group" id="groupCodePlugins">
+        <div class="group-head"><span class="group-title">代码插件</span><span class="group-note">QuickJS 沙箱 · 需确认权限</span></div>
+        <div class="hintline">代码插件在受限 QuickJS 沙箱中运行 JavaScript：每次工具调用全新 Runtime/Context、无跨调用全局状态、堆 32MB、超时默认 3s/最大 10s、无 shell/进程/环境变量/模块加载/require/import/任意文件/宿主 UI，不读取配置/API Key/记忆/会话。宿主 API 仅按 manifest 权限白名单提供 <code>host.fetch</code>（仅 https + 域名 allowlist + SSRF 校验，响应 ≤200KB）与 <code>host.workspace.readFile/writeFile</code>（仅当前工作区严格路径，读/写须声明权限；200KB/文件、单次 1MB）。谨慎/工作区自动模式对写工作区/联网工具每次调用前都要你确认（审批卡显示脱敏参数摘要），纯只读工具免审批；完全权限自动允许并写审计；定时任务只允许纯只读代码插件工具。本地 ZIP 导入一律标「本地/未验证」，安装/启用前必须确认权限清单；官方注册表条目须通过 SHA-256 + Ed25519 签名校验。</div>
+        <div class="btn-row"><button class="btn" id="btnInstallCodeZip" type="button">从本地 .zip 安装代码插件</button><input id="extCodeFile" type="file" accept=".zip,application/zip" hidden></div>
+        <div id="extCodePluginList" class="ext-list"></div>
       </div>
       <div class="group" id="groupMcp">
         <div class="group-head"><span class="group-title">MCP 服务器</span><span class="group-note">Streamable HTTP · 手动刷新</span></div>
@@ -1936,7 +1943,7 @@ function redactMcpArgsForDisplay(raw){
   } catch(e){ return "[参数已隐藏]"; }
 }
 function redactHistoryArgs(name, raw){
-  if (String(name || "").indexOf("mcp__") === 0) return redactMcpArgsForDisplay(raw);
+  if (String(name || "").indexOf("mcp__") === 0 || String(name || "").indexOf("code__") === 0) return redactMcpArgsForDisplay(raw);
   if (name !== "phone_input") return raw;
   try {
     const o = JSON.parse(raw || "{}");
@@ -2755,7 +2762,7 @@ function handleEvent(raw, ensureReply, ensureTrace){
   else if (name === "tool" && p.phase === "start"){
     const tr = withTrace();
     if (!tr) return;
-    const safeArgs = String(p.name || "").indexOf("mcp__") === 0 ? redactMcpArgsForDisplay(p.args || "") : (p.args || "");
+    const safeArgs = (String(p.name || "").indexOf("mcp__") === 0 || String(p.name || "").indexOf("code__") === 0) ? redactMcpArgsForDisplay(p.args || "") : (p.args || "");
     addStep(tr, {kind: "call", label: "调用 " + (p.name || ""), peek: safeArgs, detail: prettyArgs(safeArgs), mono: true});
   }
   else if (name === "tool" && p.phase === "result"){
@@ -4431,6 +4438,12 @@ function renderExtensions(){
     if (!(extData.plugins || []).length) pl.appendChild(extEl("div", "hintline", "还没有安装 HTTP 插件。"));
     else extData.plugins.forEach(function(p){ pl.appendChild(renderPluginCard(p)); });
   }
+  const cp = $("extCodePluginList");
+  if (cp){
+    cp.textContent = "";
+    if (!(extData.code_plugins || []).length) cp.appendChild(extEl("div", "hintline", "还没有代码插件。本地 ZIP 导入一律标「本地/未验证」；也可在注册表检查中安装带 Ed25519 签名的官方代码插件。"));
+    else extData.code_plugins.forEach(function(p){ cp.appendChild(renderCodePluginCard(p)); });
+  }
   syncRegistryWithExtData();
   if (extRegistry && extRegistry.entries) renderRegistryEntries();
 }
@@ -4570,6 +4583,127 @@ async function savePluginSecretsExt(id, inputs, clear){
     showToast(clear ? "已清除插件密钥" : "密钥已保存（仅本机，不回显）", "ok");
     await loadExtensions();
   } catch(e){ showToast("保存密钥失败：" + e.message, "bad"); }
+}
+
+/* ---------- v32 code plugins UI (QuickJS sandbox) ---------- */
+function codeEffectLabel(effect){
+  if (effect === "write") return "写工作区（需审批）";
+  if (effect === "network") return "联网（需审批）";
+  return "纯只读（免审批）";
+}
+function codeTrustLabel(p){
+  if (p.signature_status === "verified_ed25519") return "Ed25519 已验证（官方签名）";
+  if (p.signature_status === "third_party_unverified") return "第三方/未验证";
+  return "本地/未验证";
+}
+function codePermissionsText(p){
+  if (!p || !p.permissions) return "未声明权限";
+  if (p.permissions_summary) return p.permissions_summary;
+  const perm = p.permissions || {};
+  const ws = perm.workspace || {};
+  const wsText = ws.read && ws.write ? "工作区读取+写入" : ws.write ? "工作区写入" : ws.read ? "工作区只读" : "无工作区权限";
+  const net = Array.isArray(perm.network) ? perm.network : [];
+  return wsText + "；" + (net.length ? ("网络域名：" + net.join(", ")) : "无网络权限");
+}
+function renderCodePluginCard(p){
+  const card = extEl("div", "ext-card" + (p.enabled ? "" : " disabled"));
+  const main = extEl("div", "ext-main");
+  main.appendChild(extEl("div", "ext-title", p.name + " · v" + p.version));
+  main.appendChild(extEl("div", "ext-id", p.id + " · " + (p.source_label || "") + " · " + (p.entry || "main.js") + " · 超时 " + (p.timeout_ms || 3000) + "ms"));
+  card.appendChild(main);
+  const tags = extEl("div", "ext-tags");
+  tags.appendChild(extTag("代码插件", "code"));
+  tags.appendChild(extTag(p.enabled ? "已启用" : "已停用", p.enabled ? "official" : "off"));
+  const trustCls = p.signature_status === "verified_ed25519" ? "official" : (p.signature_status === "third_party_unverified" ? "third" : "local");
+  tags.appendChild(extTag(codeTrustLabel(p), trustCls));
+  const perm = p.permissions || {};
+  const ws = perm.workspace || {};
+  if (ws.read || ws.write) tags.appendChild(extTag(ws.write ? "工作区读写" : "工作区只读", "third"));
+  else tags.appendChild(extTag("无工作区权限", "off"));
+  const net = Array.isArray(perm.network) ? perm.network : [];
+  tags.appendChild(extTag(net.length ? ("网络 " + net.length + " 域名") : "无网络权限", net.length ? "third" : "off"));
+  tags.appendChild(extTag("工具 " + (p.tool_count || (p.tools || []).length), (p.tool_count || 0) > 0 ? "official" : "off"));
+  card.appendChild(tags);
+  card.appendChild(extEl("div", "ext-desc", p.description || ""));
+  card.appendChild(extEl("div", "ext-meta", "权限：" + codePermissionsText(p)));
+  if (net.length) card.appendChild(extEl("div", "ext-meta", "允许网络域名：" + net.join(", ")));
+  card.appendChild(extEl("div", "ext-meta", "入口：" + (p.entry || "main.js") + " · 工具 " + ((p.tools || []).length) + " 个 · 更新 " + extDate(p.updated_at)));
+  const toolsBox = extEl("div", "ext-tools");
+  (p.tools || []).forEach(function(t){
+    const item = extEl("div", "ext-tool");
+    item.appendChild(extEl("b", "", t.exposed_name || ("code__" + p.id + "__" + t.name)));
+    item.appendChild(extEl("span", "", " · " + codeEffectLabel(t.effect) + "\n" + (t.description || "")));
+    toolsBox.appendChild(item);
+  });
+  card.appendChild(toolsBox);
+  if (!p.enabled) card.appendChild(extEl("div", "ext-meta", "插件已停用：其工具不会暴露也不会执行；启用前需要再次确认权限清单。"));
+  if (p.source === "local") card.appendChild(extEl("div", "ext-meta", "本地 ZIP 导入，未经官方签名/注册表验证（本地/未验证）。"));
+  const actions = extEl("div", "ext-actions");
+  actions.appendChild(extButton(p.enabled ? "停用" : "启用", "", function(){ return toggleCodePluginExt(p); }));
+  actions.appendChild(extButton("删除", "danger", function(){ return deleteCodePluginExt(p); }));
+  card.appendChild(actions);
+  return card;
+}
+function codePermissionDialogMessage(titleAction, p, trustText){
+  const tools = (p.tools || []).map(function(t){ return "- " + t.name + "（" + codeEffectLabel(t.effect) + "）" + (t.description ? "：" + t.description : ""); }).join("\n");
+  return "名称：" + (p.name || p.id) + " · " + (p.id || "") + " v" + (p.version || "?") + "\n信任：" + trustText + "\n权限：" + codePermissionsText(p) + "\n工具（" + (p.tools || []).length + " 个）：\n" + (tools || "（无）") + "\n\n代码将在受限 QuickJS 沙箱中运行：每次调用全新上下文、无 shell/进程/环境变量/模块加载/require/import/任意文件/宿主 UI，不读取配置/API Key/记忆/会话。host.fetch 仅允许 https 且仅限上面列出的网络域名；host.workspace 仅限当前工作区且按上面声明的读/写权限。写工作区/联网工具在谨慎/工作区自动模式每次调用前仍需你确认；定时任务只允许纯只读工具。\n\n" + titleAction;
+}
+async function toggleCodePluginExt(p){
+  if (p.enabled){
+    try {
+      await api("/api/extensions/code-plugins/" + encodeURIComponent(p.id) + "/toggle", { method: "POST", headers: J, body: JSON.stringify({ enabled: false }) });
+      showToast("已停用代码插件「" + p.name + "」，其工具不再暴露", "ok");
+      await loadExtensions();
+    } catch(e){ showToast("切换代码插件失败：" + e.message, "bad"); }
+    return;
+  }
+  const ok = await uiConfirm({
+    title: "启用代码插件？",
+    message: codePermissionDialogMessage("启用后其工具会暴露给模型；请确认你了解上面的权限清单。", p, codeTrustLabel(p)),
+    confirmText: "确认权限并启用", danger: p.signature_status !== "verified_ed25519"
+  });
+  if (!ok) return;
+  try {
+    await api("/api/extensions/code-plugins/" + encodeURIComponent(p.id) + "/toggle", { method: "POST", headers: J, body: JSON.stringify({ enabled: true, confirm_permissions: true }) });
+    showToast("已启用代码插件「" + p.name + "」", "ok");
+    await loadExtensions();
+  } catch(e){ showToast("启用代码插件失败：" + e.message, "bad"); }
+}
+async function deleteCodePluginExt(p){
+  const ok = await uiConfirm({
+    title: "删除代码插件？",
+    message: "确定删除代码插件「" + p.name + "」（" + p.id + "）吗？会删除其代码/历史文件并把 code__" + p.id + "__ 开头的工具从模型工具列表移除；此操作不可撤销。",
+    confirmText: "删除", danger: true
+  });
+  if (!ok) return;
+  try {
+    await api("/api/extensions/code-plugins/" + encodeURIComponent(p.id) + "?confirm=1", { method: "DELETE", headers: J });
+    showToast("已删除代码插件「" + p.name + "」", "ok");
+    await loadExtensions();
+  } catch(e){ showToast("删除代码插件失败：" + e.message, "bad"); }
+}
+async function installLocalCodePluginExt(input){
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 700000) throw new Error("代码插件包过大（最大 512KB 左右）");
+    const buf = await extReadArrayBuffer(file);
+    const b64 = extBytesToBase64(buf);
+    const ins = await api("/api/extensions/code-plugins/inspect", { method: "POST", headers: J, body: JSON.stringify({ zip_base64: b64 }) });
+    const p = (ins && ins.preview) || {};
+    const ok = await uiConfirm({
+      title: (p.update ? "更新本地代码插件？" : "安装本地代码插件？"),
+      message: "文件：" + file.name + "（" + file.size + " 字节）\n" + codePermissionDialogMessage("本地 ZIP 导入未经官方签名/注册表验证，会标记为「本地/未验证」；请只安装你信任来源的文件。", p, "本地/未验证（无官方签名）"),
+      confirmText: "确认权限并安装", danger: true
+    });
+    if (!ok) return;
+    const res = await api("/api/extensions/install-local", { method: "POST", headers: J, body: JSON.stringify({ type: "code_plugin", confirm: true, confirm_permissions: true, zip_base64: b64 }) });
+    const r = (res && res.result) || {};
+    showToast("已安装本地代码插件 " + (r.name || r.id || ""), "ok");
+    setStatus($("extRegistryMsg"), "ok", "已从本地安装代码插件 " + (r.name || r.id) + " v" + (r.version || "?") + "（本地/未验证）；若权限变化已自动停用，请重新确认启用");
+    await loadExtensions();
+  } catch(e){ showToast("本地安装代码插件失败：" + e.message, "bad"); }
+  finally { try { input.value = ""; } catch(e){} }
 }
 
 /* ---------- v31 remote HTTP MCP servers UI ---------- */
@@ -4841,8 +4975,31 @@ function syncRegistryWithExtData(){
     } else { e.installed_version = null; e.installed_enabled = null; e.installed_source = null; e.update_available = false; }
   });
 }
+function codeRegistryPermissionsInfo(e){
+  if (!e || e.type !== "code_plugin") return { ok: true };
+  const p = e.permissions;
+  if (!p || typeof p !== "object" || Array.isArray(p)) return { ok: false, reason: "注册表未声明权限清单，拒绝安装" };
+  const net = Array.isArray(p.network) ? p.network : (Array.isArray(p.domains) ? p.domains : null);
+  const ws = p.workspace;
+  const wsOk = !!ws && typeof ws === "object" && !Array.isArray(ws) && typeof ws.read === "boolean" && typeof ws.write === "boolean";
+  const toolsOk = Array.isArray(p.tools);
+  if (!net || !wsOk || !toolsOk) return { ok: false, reason: "注册表权限清单不完整（必须声明 network/domains、workspace.read/write、tools），拒绝安装" };
+  return { ok: true };
+}
 function extPermissionSummary(e){
   if (e.type === "skill") return "技能包只包含 Markdown/文本参考文件，不授予工具权限，不执行代码。";
+  if (e.type === "code_plugin") {
+    const info = codeRegistryPermissionsInfo(e);
+    if (!info.ok) return info.reason;
+    const cp = e.permissions || {};
+    const parts = [];
+    const ws = cp.workspace || {};
+    parts.push(ws.read && ws.write ? "工作区读取+写入" : ws.write ? "工作区写入" : ws.read ? "工作区只读" : "无工作区权限");
+    const nets = Array.isArray(cp.network) ? cp.network : (Array.isArray(cp.domains) ? cp.domains : []);
+    parts.push(nets.length ? ("网络域名：" + nets.join(", ")) : "无网络权限");
+    if (Array.isArray(cp.tools)) parts.push("工具：" + cp.tools.map(function(t){ return typeof t === "string" ? t : (t && t.name) || "?"; }).join(", "));
+    return "代码插件（QuickJS 沙箱）：" + parts.join("；") + "。";
+  }
   const p = e.permissions;
   if (!p) return "插件包内 manifest 声明的权限会在下载后校验并展示（仅声明式 HTTP 工具，不执行本地代码）。";
   const parts = [];
@@ -4858,13 +5015,16 @@ function renderRegistryEntries(){
   extRegistry.entries.forEach(function(e){
     const card = extEl("div", "ext-card");
     const main = extEl("div", "ext-main");
-    main.appendChild(extEl("div", "ext-title", e.name + " · " + (e.type === "skill" ? "技能" : "插件") + " v" + e.version));
+    const typeLabel = e.type === "skill" ? "技能" : (e.type === "code_plugin" ? "代码插件" : "HTTP 插件");
+    const cpInfo = e.type === "code_plugin" ? codeRegistryPermissionsInfo(e) : { ok: true };
+    main.appendChild(extEl("div", "ext-title", e.name + " · " + typeLabel + " v" + e.version));
     main.appendChild(extEl("div", "ext-id", e.id + " · 作者 " + e.author + " · " + (e.trust_label || (e.official ? "官方" : "第三方/未验证")) + (e.installed ? (" · 已装 v" + e.installed_version) : "")));
     card.appendChild(main);
     const tags = extEl("div", "ext-tags");
     tags.appendChild(extTag(e.official ? "官方" : "第三方/未验证", e.official ? "official" : "third"));
-    tags.appendChild(extTag(e.type === "skill" ? "技能" : "HTTP 插件", ""));
+    tags.appendChild(extTag(typeLabel, e.type === "code_plugin" ? "code" : ""));
     if (e.installed) tags.appendChild(extTag(e.update_available ? ("可更新到 v" + e.version) : "已安装", e.update_available ? "update" : "off"));
+    if (e.type === "code_plugin" && !cpInfo.ok) tags.appendChild(extTag("权限清单缺失 · 拒绝安装", "third"));
     if (!e.compatible) tags.appendChild(extTag("需要轻舟 >= " + (e.min_app_version || "?"), "off"));
     if (e.official && !e.signature_present) tags.appendChild(extTag("缺签名（会拒绝）", "third"));
     card.appendChild(tags);
@@ -4874,27 +5034,37 @@ function renderRegistryEntries(){
     const actions = extEl("div", "ext-actions");
     let label = "安装";
     if (!e.compatible) label = "版本不兼容";
+    else if (e.type === "code_plugin" && !cpInfo.ok) label = "权限清单缺失，拒绝安装";
     else if (e.update_available) label = "更新到 v" + e.version;
     else if (e.installed) label = "已安装 v" + e.installed_version;
     const btn = extButton(label, e.installed ? "primary" : "primary", function(){ confirmRegistryInstall(e); });
-    if ((e.installed && !e.update_available) || !e.compatible) btn.disabled = true;
+    if ((e.installed && !e.update_available) || !e.compatible || (e.type === "code_plugin" && !cpInfo.ok)) btn.disabled = true;
     actions.appendChild(btn); card.appendChild(actions);
     box.appendChild(card);
   });
 }
 async function confirmRegistryInstall(e){
+  if (e.type === "code_plugin") {
+    const info = codeRegistryPermissionsInfo(e);
+    if (!info.ok) { setStatus($("extRegistryMsg"), "bad", info.reason); showToast(info.reason, "bad"); return; }
+  }
   const action = e.installed ? "更新" : "安装";
+  const typeLabel = e.type === "skill" ? "技能" : (e.type === "code_plugin" ? "代码插件" : "HTTP 插件");
   const trust = e.official ? "官方包（下载后校验 SHA-256 与本机钉住的 Ed25519 公钥签名）" : "第三方/未验证（无官方签名；仅校验注册表 SHA-256，风险自负）";
-  const msg = e.name + " · " + (e.type === "skill" ? "技能" : "插件") + " v" + (e.installed_version ? (e.installed_version + " → ") : "") + e.version + "\n作者：" + e.author + "\n信任：" + trust + "\n" + extPermissionSummary(e) + "\n位置：全局安装（设置→扩展），" + action + "需要你确认；不会自动安装。";
-  let ok = await uiConfirm({ title: "确认" + action + "扩展？", message: msg, confirmText: action, danger: !e.official });
+  let extra = "";
+  if (e.type === "code_plugin") {
+    extra = "\n\n代码插件会在受限 QuickJS 沙箱中运行：每次调用全新上下文、无 shell/进程/环境变量/模块加载/require/import/任意文件/宿主 UI，不读取配置/API Key/记忆/会话；仅按包内 manifest 权限访问当前工作区与 https 网络 allowlist；写工作区/联网工具每次调用前需确认（完全权限自动允许并审计），定时任务仅纯只读工具。";
+  }
+  const msg = e.name + " · " + typeLabel + " v" + (e.installed_version ? (e.installed_version + " → ") : "") + e.version + "\n作者：" + e.author + "\n信任：" + trust + "\n" + extPermissionSummary(e) + "\n位置：全局安装（设置→扩展），" + action + "需要你确认；不会自动更新。" + extra;
+  let ok = await uiConfirm({ title: "确认" + action + "扩展？", message: msg, confirmText: action, danger: !e.official || e.type === "code_plugin" });
   if (!ok) return;
   if (!e.official){
-    ok = await uiConfirm({ title: "第三方/未验证扩展 · 二次确认", message: "该扩展没有官方签名，标记为「第三方/未验证」。它可能访问上面列出的域名；即使下载成功也无法证明作者身份。仍要" + action + "吗？", confirmText: "仍要" + action, danger: true });
+    ok = await uiConfirm({ title: "第三方/未验证扩展 · 二次确认", message: "该扩展没有官方签名，标记为「第三方/未验证」。它可能访问上面列出的域名或运行代码插件；即使下载成功也无法证明作者身份。仍要" + action + "吗？", confirmText: "仍要" + action, danger: true });
     if (!ok) return;
   }
   setStatus($("extRegistryMsg"), "busy", "正在下载、校验 SHA-256" + (e.official ? " 与 Ed25519 签名" : "") + "并安装…");
   try {
-    const res = await api("/api/extensions/registry/install", { method: "POST", headers: J, body: JSON.stringify({ id: e.id, confirm: true, confirm_third_party: !e.official }) });
+    const res = await api("/api/extensions/registry/install", { method: "POST", headers: J, body: JSON.stringify({ id: e.id, confirm: true, confirm_third_party: !e.official, confirm_permissions: e.type === "code_plugin" }) });
     setStatus($("extRegistryMsg"), "ok", (res.update ? "已更新：" : "已安装：") + res.name + " v" + res.version + "（" + res.source_label + "）");
     showToast((res.update ? "已更新扩展 " : "已安装扩展 ") + res.name, "ok");
     await loadExtensions();
@@ -4935,12 +5105,14 @@ if ($("btnRegistryCheck")) $("btnRegistryCheck").onclick = function(){ checkRegi
 if ($("btnExtReload")) $("btnExtReload").onclick = function(){ loadExtensions().then(function(){ showToast("已刷新本机扩展列表", "ok"); }).catch(function(e){ showToast("刷新失败：" + e.message, "bad"); }); };
 if ($("btnInstallSkillZip")) $("btnInstallSkillZip").onclick = function(){ if ($("extSkillFile")) $("extSkillFile").click(); };
 if ($("btnInstallPluginZip")) $("btnInstallPluginZip").onclick = function(){ if ($("extPluginFile")) $("extPluginFile").click(); };
+if ($("btnInstallCodeZip")) $("btnInstallCodeZip").onclick = function(){ if ($("extCodeFile")) $("extCodeFile").click(); };
 if ($("extSkillFile")) $("extSkillFile").addEventListener("change", function(e){ installLocalExtFileExt(e.target, "skill"); });
 if ($("extPluginFile")) $("extPluginFile").addEventListener("change", function(e){ installLocalExtFileExt(e.target, "plugin"); });
+if ($("extCodeFile")) $("extCodeFile").addEventListener("change", function(e){ installLocalCodePluginExt(e.target); });
 if ($("btnSaveExtSources")) $("btnSaveExtSources").onclick = saveExtSourcesExt;
 if ($("btnExtDetailClose")) $("btnExtDetailClose").onclick = closeExtDetail;
 if ($("extDetailBack")) $("extDetailBack").onclick = function(ev){ if (ev && ev.target === $("extDetailBack")) closeExtDetail(); };
-if (typeof window !== "undefined"){ window.loadExtensions = loadExtensions; window.openSkillDetail = openSkillDetail; window.checkRegistryExt = checkRegistryExt; }
+if (typeof window !== "undefined"){ window.loadExtensions = loadExtensions; window.openSkillDetail = openSkillDetail; window.checkRegistryExt = checkRegistryExt; window.installLocalCodePluginExt = installLocalCodePluginExt; window.toggleCodePluginExt = toggleCodePluginExt; window.deleteCodePluginExt = deleteCodePluginExt; window.__codeUi = { permissionSummary: extPermissionSummary, registryPermissionsInfo: codeRegistryPermissionsInfo, setRegistryAndRender: function(entries){ extRegistry = { entries: entries }; renderRegistryEntries(); } }; }
 
 /* ---------- v21 manual app update UI (loopback status + native qingzhou:// verification bridge) ---------- */
 let updateInfo = null;

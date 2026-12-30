@@ -594,6 +594,9 @@ pub fn needs_approval_in(store: &Store, name: &str, approve_network: bool) -> bo
     // v31: remote MCP tools are external actions and always require approval
     // under cautious/auto; full mode may AutoAllow them in approval::decide.
     if name.starts_with("mcp__") { return true; }
+    // v32: code plugins. Read tools are pure read-only (no approval); write/network tools
+    // require approval every call in cautious/auto; full AutoAllow is decided in approval.rs.
+    if name.starts_with("code__") { return crate::codeplugin::code_needs_approval(store, name, approve_network).unwrap_or(true); }
     if let Some(v) = crate::extensions::plugin_needs_approval(store, name, approve_network) { return v; }
     needs_approval(name, approve_network)
 }
@@ -601,6 +604,8 @@ pub fn needs_approval_in(store: &Store, name: &str, approve_network: bool) -> bo
 pub fn is_read_only_tool_in(store: &Store, name: &str) -> bool {
     // MCP tools can perform arbitrary remote actions: never read-only for unattended runs.
     if name.starts_with("mcp__") { return false; }
+    // v32: only code-plugin tools with effect=read are read-only for unattended runs.
+    if name.starts_with("code__") { return crate::codeplugin::code_is_read_only(store, name).unwrap_or(false); }
     if all_tools().iter().any(|t| t.name == name) { return is_read_only_tool(name); }
     crate::extensions::plugin_is_read_only(store, name).unwrap_or(false)
 }
@@ -609,6 +614,7 @@ pub fn tools_json_for(store: &Store) -> Value {
     let mut arr: Vec<Value> = tools_json().as_array().cloned().unwrap_or_default();
     arr.extend(crate::extensions::plugin_tools_json(store));
     arr.extend(crate::mcp::mcp_tools_json(store));
+    arr.extend(crate::codeplugin::code_tools_json(store));
     Value::Array(arr)
 }
 
@@ -1220,6 +1226,10 @@ pub struct HostFetchRequest {
     pub abort: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Test-only loopback allowance for local fixture servers; production callers always pass false.
     pub allow_loopback_for_tests: bool,
+    /// v32: optional host allowlist (exact or *.wildcard) enforced on the initial URL and every redirect.
+    pub allowed_hosts: Option<Vec<String>>,
+    /// v32: code plugins only allow https.
+    pub https_only: bool,
 }
 
 pub struct HostFetchResponse {
@@ -1269,6 +1279,19 @@ pub async fn host_fetch(req: HostFetchRequest) -> Result<HostFetchResponse, Stri
     }
 }
 
+fn check_host_fetch_policy(req: &HostFetchRequest, url: &Url) -> Result<(), String> {
+    if req.https_only && url.scheme() != "https" {
+        return Err("代码插件 host.fetch 只允许 https".into());
+    }
+    if let Some(hosts) = &req.allowed_hosts {
+        let host = url.host_str().unwrap_or("");
+        if !crate::codeplugin::host_allowed(host, hosts) {
+            return Err(format!("域名不在代码插件网络 allowlist 中：{}", host));
+        }
+    }
+    Ok(())
+}
+
 async fn host_fetch_inner(req: HostFetchRequest) -> Result<HostFetchResponse, String> {
     let method_name = req.method.trim().to_ascii_uppercase();
     if !matches!(method_name.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD") {
@@ -1277,6 +1300,7 @@ async fn host_fetch_inner(req: HostFetchRequest) -> Result<HostFetchResponse, St
     let timeout_ms = req.timeout_ms.clamp(1, 60_000);
     let mut url = validate_host_fetch_url(&req.url, req.allow_loopback_for_tests)
         .map_err(|e| format!("URL 校验失败：{}", e))?;
+    check_host_fetch_policy(&req, &url)?;
     let mut method = reqwest::Method::from_bytes(method_name.as_bytes())
         .map_err(|e| format!("不支持的 HTTP 方法：{}", e))?;
     let mut body = req.body.clone();
@@ -1320,6 +1344,7 @@ async fn host_fetch_inner(req: HostFetchRequest) -> Result<HostFetchResponse, St
             let next = url.join(&loc).map_err(|e| format!("重定向地址无效：{}", e))?;
             let next = validate_host_fetch_url(next.as_str(), req.allow_loopback_for_tests)
                 .map_err(|e| format!("重定向地址校验失败：{}", e))?;
+            check_host_fetch_policy(&req, &next).map_err(|e| format!("重定向地址校验失败：{}", e))?;
             if status == 303 || ((status == 301 || status == 302) && method == reqwest::Method::POST) {
                 method = reqwest::Method::GET;
                 body = None;
@@ -2418,6 +2443,12 @@ pub async fn run_tool_in_agent(
             }
         }
         other if other.starts_with("plugin__") => crate::extensions::execute_plugin_tool(store, other, args).await,
+        other if other.starts_with("code__") => {
+            if unattended && !crate::codeplugin::code_is_read_only(store, other).unwrap_or(false) {
+                return Err(format!("定时任务无人值守，无法使用需要写入/联网的代码插件工具 {}；只允许纯只读代码插件工具。", other));
+            }
+            crate::codeplugin::execute_code_tool(store, workspace_id, other, args, unattended, cancel).await
+        }
         other if other.starts_with("mcp__") => {
             if unattended {
                 return Err(format!("定时任务无人值守，无法使用 MCP 工具 {}；所有 mcp__* 工具在定时任务中禁用。", other));

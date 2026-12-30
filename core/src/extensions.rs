@@ -235,11 +235,13 @@ pub struct ExtensionState {
     pub skills: Vec<SkillRecord>,
     #[serde(default)]
     pub plugins: Vec<PluginRecord>,
+    #[serde(default)]
+    pub code_plugins: Vec<crate::codeplugin::CodePluginRecord>,
 }
 
 impl Default for ExtensionState {
     fn default() -> Self {
-        Self { format: EXT_STATE_FORMAT.into(), version: EXT_STATE_VERSION, seeded_examples: false, skills: Vec::new(), plugins: Vec::new() }
+        Self { format: EXT_STATE_FORMAT.into(), version: EXT_STATE_VERSION, seeded_examples: false, skills: Vec::new(), plugins: Vec::new(), code_plugins: Vec::new() }
     }
 }
 
@@ -331,7 +333,7 @@ fn optional_field(v: Option<&Value>, label: &str, max: usize) -> Result<String, 
     Ok(s.to_string())
 }
 
-fn safe_package_path(s: &str) -> Result<String, String> {
+pub(crate) fn safe_package_path(s: &str) -> Result<String, String> {
     if s.is_empty() || s.len() > 240 { return Err("包内路径为空或过长".into()); }
     if s.contains('\0') || s.contains('\\') || s.starts_with('/') { return Err(format!("包内路径不安全：{}", s)); }
     if s.as_bytes().get(1) == Some(&b':') { return Err(format!("包内路径不能含盘符：{}", s)); }
@@ -634,7 +636,7 @@ fn strip_single_root(files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     files
 }
 
-fn extract_package_zip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+pub(crate) fn extract_package_zip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     if data.is_empty() { return Err("压缩包为空".into()); }
     if data.len() > MAX_ARCHIVE_BYTES { return Err(format!("扩展包过大（最大 {} KB）", MAX_ARCHIVE_BYTES / 1024)); }
     let files = extract_zip(data, MAX_EXTRACTED_BYTES, MAX_PACKAGE_FILES)?;
@@ -787,7 +789,7 @@ fn write_package_files(base: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result
     Ok(())
 }
 
-fn replace_dir_at(dest: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+pub(crate) fn replace_dir_at(dest: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
     let parent = dest.parent().ok_or_else(|| "目标目录缺少父目录".to_string())?;
     fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{}", e))?;
     let tmp = parent.join(format!(".tmp-{}", crate::store::new_id("ext")));
@@ -1194,7 +1196,7 @@ pub fn extensions_public(store: &Store) -> Value {
     let cfg = store.config();
     json!({
         "ok": true, "format": EXT_STATE_FORMAT, "version": EXT_STATE_VERSION,
-        "skills": skills, "plugins": plugins,
+        "skills": skills, "plugins": plugins, "code_plugins": crate::codeplugin::code_plugins_public(store),
         "sources": {
             "registry_url": cfg.registry_url, "registry_mirror_urls": cfg.registry_mirror_urls,
             "download_mirror_prefixes": cfg.download_mirror_prefixes,
@@ -2174,8 +2176,9 @@ fn parse_registry_entry(v: &Value, idx: usize) -> Result<RegistryEntry, String> 
     let id = nonempty_field(o.get("id"), &format!("entries[{}].id", idx), 40)?;
     if !is_valid_id(&id) { return Err(format!("entries[{}].id 无效：{}", idx, id)); }
     let name = nonempty_field(o.get("name"), &format!("entries[{}].name", idx), 80)?;
-    let kind = o.get("type").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-    if kind != "skill" && kind != "plugin" { return Err(format!("entries[{}].type 只能是 skill 或 plugin", idx)); }
+    let kind_raw = o.get("type").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+    let kind = match kind_raw.as_str() { "code" | "code-plugin" => "code_plugin".to_string(), _ => kind_raw };
+    if kind != "skill" && kind != "plugin" && kind != "code_plugin" { return Err(format!("entries[{}].type 只能是 skill、plugin 或 code_plugin", idx)); }
     let version = nonempty_field(o.get("version"), &format!("entries[{}].version", idx), 32)?;
     if version.chars().any(|c| c.is_whitespace()) { return Err(format!("entries[{}].version 含空白", idx)); }
     let description = optional_field(o.get("description"), &format!("entries[{}].description", idx), 1000)?;
@@ -2240,6 +2243,11 @@ fn entry_view(store: &Store, e: &RegistryEntry) -> Value {
     let (installed_version, installed_sha, installed_enabled, installed_source) = if e.kind == "skill" {
         match state.skills.iter().find(|s| s.id == e.id) {
             Some(s) => (Some(s.version.clone()), Some(s.sha256.clone()), Some(s.enabled), Some(s.source.clone())),
+            None => (None, None, None, None),
+        }
+    } else if e.kind == "code_plugin" {
+        match state.code_plugins.iter().find(|p| p.id == e.id) {
+            Some(p) => (Some(p.version.clone()), Some(p.sha256.clone()), Some(p.enabled), Some(p.source.clone())),
             None => (None, None, None, None),
         }
     } else {
@@ -2313,6 +2321,10 @@ async fn download_verified_archive(store: &Store, entry: &RegistryEntry) -> Resu
 }
 
 pub async fn registry_install(store: &Store, id: &str, confirm: bool, confirm_third_party: bool) -> Result<Value, String> {
+    registry_install_with_permissions(store, id, confirm, confirm_third_party, false).await
+}
+
+pub async fn registry_install_with_permissions(store: &Store, id: &str, confirm: bool, confirm_third_party: bool, confirm_permissions: bool) -> Result<Value, String> {
     if !confirm { return Err("安装/更新扩展需要用户确认（confirm=true）".into()); }
     if !is_valid_id(id) { return Err("扩展 id 无效".into()); }
     let (entries, source_used) = fetch_registry_entries(store).await?;
@@ -2320,8 +2332,9 @@ pub async fn registry_install(store: &Store, id: &str, confirm: bool, confirm_th
     if !app_version_satisfies(&entry.min_app_version) { return Err(format!("扩展 {} v{} 需要轻舟 >= {}（当前 {}）", entry.id, entry.version, entry.min_app_version, crate::VERSION)); }
     if !entry.official && !confirm_third_party { return Err("第三方/未验证扩展需要额外二次确认（confirm_third_party=true）".into()); }
     if entry.official && entry.signature.as_deref().unwrap_or("").trim().is_empty() { return Err("官方扩展条目缺少 Ed25519 签名，已拒绝".into()); }
+    if entry.kind == "code_plugin" && !confirm_permissions { return Err("代码插件安装/更新需要确认权限清单（confirm_permissions=true）".into()); }
     let bytes = download_verified_archive(store, &entry).await?;
-    let existed = { let st = read_state(store); if entry.kind == "skill" { st.skills.iter().any(|s| s.id == entry.id) } else { st.plugins.iter().any(|p| p.id == entry.id) } };
+    let existed = { let st = read_state(store); match entry.kind.as_str() { "skill" => st.skills.iter().any(|s| s.id == entry.id), "code_plugin" => st.code_plugins.iter().any(|p| p.id == entry.id), _ => st.plugins.iter().any(|p| p.id == entry.id) } };
     let source = if entry.official { "official" } else { "third_party" };
     let sig_status = if entry.official { "verified_ed25519" } else { "third_party_unverified" };
     let note = if existed { format!("registry 更新：{} -> {}", entry.version, source_label(source)) } else { format!("registry 安装：{}", source_label(source)) };
@@ -2336,6 +2349,18 @@ pub async fn registry_install(store: &Store, id: &str, confirm: bool, confirm_th
         persist_ext_state(store, &state)?;
         let updated = existed;
         return Ok(json!({"ok": true, "type": "skill", "id": rec.id, "name": rec.name, "version": rec.version, "source": rec.source, "source_label": source_label(&rec.source), "official": rec.official, "signature_status": sig_status, "update": updated, "source_used": source_used, "sha256": rec.sha256}));
+    } else if entry.kind == "code_plugin" {
+        let entries = extract_package_zip(&bytes)?;
+        let (manifest, files) = crate::codeplugin::parse_code_package_entries(entries)?;
+        if manifest.id != entry.id { return Err(format!("代码插件包 id 与注册表不一致（注册表 {}，包内 {}）", entry.id, manifest.id)); }
+        if manifest.version != entry.version { return Err(format!("代码插件包版本与注册表不一致（注册表 {}，包内 {}）", entry.version, manifest.version)); }
+        crate::codeplugin::check_registry_code_permissions(entry.permissions.as_ref(), &manifest)?;
+        let mut state = read_state(store);
+        let author_override = if entry.author.trim().is_empty() { "未署名" } else { entry.author.as_str() };
+        let rec = crate::codeplugin::append_code_plugin_to_state(store.root(), &mut state, &manifest, &files, source, entry.official, author_override, &entry.sha256, sig_status, &note)?;
+        persist_ext_state(store, &state)?;
+        let updated = existed;
+        return Ok(json!({"ok": true, "type": "code_plugin", "id": rec.id, "name": rec.name, "version": rec.version, "source": rec.source, "source_label": source_label(&rec.source), "official": rec.official, "signature_status": sig_status, "update": updated, "source_used": source_used, "sha256": rec.sha256, "enabled": rec.enabled, "permissions": rec.manifest.permissions, "permissions_summary": crate::codeplugin::permissions_summary(&rec.manifest.permissions)}));
     } else {
         let entries = extract_package_zip(&bytes)?;
         let (manifest, files) = parse_plugin_package_entries(entries)?;
@@ -2352,17 +2377,44 @@ pub async fn registry_install(store: &Store, id: &str, confirm: bool, confirm_th
     }
 }
 
+pub fn inspect_code_plugin_zip(store: &Store, zip_bytes: &[u8]) -> Result<Value, String> {
+    if zip_bytes.is_empty() { return Err("ZIP 文件为空".into()); }
+    if zip_bytes.len() > MAX_ARCHIVE_BYTES { return Err(format!("代码插件包过大（最大 {} KB）", MAX_ARCHIVE_BYTES / 1024)); }
+    let entries = extract_package_zip(zip_bytes)?;
+    let (manifest, _files) = crate::codeplugin::parse_code_package_entries(entries)?;
+    let state = read_state(store);
+    let existing = state.code_plugins.iter().find(|p| p.id == manifest.id);
+    Ok(json!({
+        "ok": true, "type": "code_plugin", "id": manifest.id, "name": manifest.name, "version": manifest.version,
+        "description": manifest.description, "author": manifest.author, "entry": manifest.entry, "timeout_ms": manifest.timeout_ms,
+        "permissions": manifest.permissions, "permissions_summary": crate::codeplugin::permissions_summary(&manifest.permissions),
+        "tools": manifest.tools, "tool_count": manifest.tools.len(),
+        "source": "local", "source_label": source_label("local"), "signature_status": "local_unverified",
+        "sha256": sha256_hex(zip_bytes), "size": zip_bytes.len(),
+        "installed": existing.is_some(), "installed_version": existing.map(|p| p.version.clone()),
+        "installed_enabled": existing.map(|p| p.enabled), "update": existing.is_some()
+    }))
+}
+
 pub fn install_local_zip(store: &Store, zip_bytes: &[u8], type_hint: Option<&str>, confirm: bool) -> Result<Value, String> {
+    install_local_zip_with_permissions(store, zip_bytes, type_hint, confirm, false)
+}
+
+pub fn install_local_zip_with_permissions(store: &Store, zip_bytes: &[u8], type_hint: Option<&str>, confirm: bool, confirm_permissions: bool) -> Result<Value, String> {
     if !confirm { return Err("本地安装扩展需要用户确认（confirm=true）".into()); }
     if zip_bytes.is_empty() { return Err("ZIP 文件为空".into()); }
     let entries = extract_package_zip(zip_bytes)?;
     let names: HashSet<String> = entries.iter().map(|(n, _)| n.clone()).collect();
     let has_skill = names.contains("SKILL.md");
-    let has_plugin = names.contains("plugin.json") || names.contains("manifest.json");
-    if has_skill && has_plugin { return Err("包内同时含 SKILL.md 与 plugin.json，无法判断类型".into()); }
-    let detected = if has_skill { "skill" } else if has_plugin { "plugin" } else { return Err("不是可识别的扩展包（需要 SKILL.md 或 plugin.json）".into()); };
-    let hint = type_hint.unwrap_or("auto").trim().to_ascii_lowercase();
-    if !["auto", "skill", "plugin"].contains(&hint.as_str()) { return Err("type 只能是 auto/skill/plugin".into()); }
+    let manifest_name = if names.contains("plugin.json") { Some("plugin.json") } else if names.contains("manifest.json") { Some("manifest.json") } else if names.contains("code-plugin.json") { Some("code-plugin.json") } else { None };
+    let has_plugin = manifest_name.is_some();
+    if has_skill && has_plugin { return Err("包内同时含 SKILL.md 与插件 manifest，无法判断类型".into()); }
+    let manifest_val: Option<Value> = manifest_name.and_then(|mn| entries.iter().find(|(n, _)| n == mn)).and_then(|(_, b)| serde_json::from_slice::<Value>(b).ok());
+    let is_code = manifest_val.as_ref().and_then(|v| v.get("format")).and_then(|x| x.as_str()) == Some(crate::codeplugin::CODE_PLUGIN_FORMAT);
+    let detected = if has_skill { "skill" } else if has_plugin { if is_code { "code_plugin" } else { "plugin" } } else { return Err("不是可识别的扩展包（需要 SKILL.md 或 plugin.json）".into()); };
+    let hint_raw = type_hint.unwrap_or("auto").trim().to_ascii_lowercase();
+    let hint = match hint_raw.as_str() { "code" | "code-plugin" => "code_plugin", _ => hint_raw.as_str() };
+    if !["auto", "skill", "plugin", "code_plugin"].contains(&hint) { return Err("type 只能是 auto/skill/plugin/code_plugin".into()); }
     if hint != "auto" && hint != detected { return Err(format!("你选择了 {}，但包内容是 {}（已拒绝）", hint, detected)); }
     if detected == "skill" {
         let (meta, _refs, files) = parse_skill_package_entries(entries)?;
@@ -2372,6 +2424,15 @@ pub fn install_local_zip(store: &Store, zip_bytes: &[u8], type_hint: Option<&str
         let rec = append_skill_to_state(store.root(), &mut state, &meta, &files, "local", false, "本地导入（未验证）", &sha, "本地 zip 安装/更新（未验证，经用户确认）", true)?;
         persist_ext_state(store, &state)?;
         Ok(json!({"ok": true, "type": "skill", "id": rec.id, "name": rec.name, "version": rec.version, "source": rec.source, "source_label": source_label(&rec.source), "official": false, "signature_status": "local_unverified", "update": existed, "sha256": rec.sha256}))
+    } else if detected == "code_plugin" {
+        if !confirm_permissions { return Err("本地代码插件安装/更新需要确认权限清单（confirm_permissions=true）".into()); }
+        let (manifest, files) = crate::codeplugin::parse_code_package_entries(entries)?;
+        let sha = sha256_hex(zip_bytes);
+        let mut state = read_state(store);
+        let existed = state.code_plugins.iter().any(|p| p.id == manifest.id);
+        let rec = crate::codeplugin::append_code_plugin_to_state(store.root(), &mut state, &manifest, &files, "local", false, "本地导入（未验证）", &sha, "local_unverified", "本地 zip 安装/更新（未验证，经用户确认）")?;
+        persist_ext_state(store, &state)?;
+        Ok(json!({"ok": true, "type": "code_plugin", "id": rec.id, "name": rec.name, "version": rec.version, "source": rec.source, "source_label": source_label(&rec.source), "official": false, "signature_status": "local_unverified", "update": existed, "sha256": rec.sha256, "enabled": rec.enabled, "permissions": rec.manifest.permissions, "permissions_summary": crate::codeplugin::permissions_summary(&rec.manifest.permissions)}))
     } else {
         let (manifest, files) = parse_plugin_package_entries(entries)?;
         let sha = sha256_hex(zip_bytes);

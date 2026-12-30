@@ -150,6 +150,9 @@ pub fn router(state: Shared) -> Router {
         .route("/api/extensions/registry/check", post(api_extension_registry_check))
         .route("/api/extensions/registry/install", post(api_extension_registry_install))
         .route("/api/extensions/install-local", post(api_extension_install_local).layer(DefaultBodyLimit::max(2_000_000)))
+        .route("/api/extensions/code-plugins/inspect", post(api_extension_code_inspect).layer(DefaultBodyLimit::max(2_000_000)))
+        .route("/api/extensions/code-plugins/{id}/toggle", post(api_extension_code_toggle))
+        .route("/api/extensions/code-plugins/{id}", axum::routing::delete(api_extension_code_delete))
         .route("/api/todos", get(api_todo_list).post(api_todo_add))
         .route("/api/todos/{id}", post(api_todo_update).delete(api_todo_del))
         .route("/api/workspace", get(api_ws_list))
@@ -912,7 +915,8 @@ async fn api_extension_registry_install(
     let Some(id) = body.get("id").and_then(|v| v.as_str()) else { return err(StatusCode::BAD_REQUEST, "缺少扩展 id"); };
     let confirm = query_confirm(&q) || body.get("confirm").and_then(|v| v.as_bool()) == Some(true);
     let third = body.get("confirm_third_party").and_then(|v| v.as_bool()) == Some(true);
-    match crate::extensions::registry_install(&state.store, id, confirm, third).await {
+    let confirm_permissions = body.get("confirm_permissions").and_then(|v| v.as_bool()) == Some(true);
+    match crate::extensions::registry_install_with_permissions(&state.store, id, confirm, third, confirm_permissions).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }
@@ -932,8 +936,59 @@ async fn api_extension_install_local(
     if b64.len() > 1_400_000 { return err(StatusCode::BAD_REQUEST, "扩展包过大"); }
     let bytes = match base64::engine::general_purpose::STANDARD.decode(b64.trim()) { Ok(b) => b, Err(_) => return err(StatusCode::BAD_REQUEST, "zip_base64 不是有效 base64") };
     let hint = body.get("type").and_then(|v| v.as_str());
-    match crate::extensions::install_local_zip(&state.store, &bytes, hint, true) {
+    let confirm_permissions = body.get("confirm_permissions").and_then(|v| v.as_bool()) == Some(true);
+    match crate::extensions::install_local_zip_with_permissions(&state.store, &bytes, hint, true, confirm_permissions) {
         Ok(v) => Json(json!({"ok": true, "result": v})).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_extension_code_inspect(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    payload: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    auth!(state, headers, q);
+    use base64::Engine as _;
+    let body = match payload { Ok(Json(v)) => v, Err(e) => return err(e.status(), format!("请求 JSON 无效：{}", e.body_text())) };
+    let Some(b64) = body.get("zip_base64").and_then(|v| v.as_str()) else { return err(StatusCode::BAD_REQUEST, "缺少 zip_base64"); };
+    if b64.len() > 1_400_000 { return err(StatusCode::BAD_REQUEST, "代码插件包过大（最大 512KB）"); }
+    let bytes = match base64::engine::general_purpose::STANDARD.decode(b64.trim()) { Ok(b) => b, Err(_) => return err(StatusCode::BAD_REQUEST, "zip_base64 不是有效 base64") };
+    match crate::extensions::inspect_code_plugin_zip(&state.store, &bytes) {
+        Ok(v) => Json(json!({"ok": true, "preview": v})).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_extension_code_toggle(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+    payload: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    auth!(state, headers, q);
+    let body = match payload { Ok(Json(v)) => v, Err(e) => return err(e.status(), format!("请求 JSON 无效：{}", e.body_text())) };
+    let Some(enabled) = body.get("enabled").and_then(|v| v.as_bool()) else { return err(StatusCode::BAD_REQUEST, "enabled 必须是布尔值"); };
+    let confirm_permissions = body.get("confirm_permissions").and_then(|v| v.as_bool()) == Some(true);
+    match crate::codeplugin::toggle_code_plugin(&state.store, &id, enabled, confirm_permissions) {
+        Ok(rec) => Json(json!({"ok": true, "id": rec.id, "enabled": rec.enabled, "permissions": rec.manifest.permissions, "permissions_summary": crate::codeplugin::permissions_summary(&rec.manifest.permissions)})).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_extension_code_delete(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+) -> Response {
+    auth!(state, headers, q);
+    if !query_confirm(&q) { return err(StatusCode::BAD_REQUEST, "删除代码插件需要确认（?confirm=1）"); }
+    match crate::codeplugin::delete_code_plugin(&state.store, &id) {
+        Ok(true) => Json(json!({"ok": true, "deleted": id})).into_response(),
+        Ok(false) => err(StatusCode::NOT_FOUND, format!("代码插件 {} 不存在", id)),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }
 }

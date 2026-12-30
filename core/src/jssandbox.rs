@@ -687,6 +687,8 @@ impl HostState {
             max_bytes: MAX_FETCH_RESPONSE_BYTES,
             abort: Some(self.hard_abort.clone()),
             allow_loopback_for_tests: self.allow_loopback_for_tests,
+            allowed_hosts: None,
+            https_only: false,
         };
         let out = rt.block_on(async {
             match tokio::time::timeout(Duration::from_millis(remaining_ms), crate::tools::host_fetch(req)).await {

@@ -748,16 +748,18 @@ impl Message {
     }
 }
 
-/// v30: scrub plaintext phone_input text from stored tool_calls (old sessions and
-/// any caller that hasn't redacted yet). Keeps ref/clear; replaces text with
-/// "[已隐藏；N 字]".
+/// v30/v32: scrub sensitive tool arguments from stored tool_calls (old sessions and
+/// any caller that hasn't redacted yet). phone_input keeps ref/clear and hides text;
+/// code__/mcp__ args become bounded, parseable redacted JSON (sensitive keys hidden;
+/// malformed args get a safe JSON fallback). Idempotent.
 pub fn redact_sensitive_tool_calls(messages: &mut Vec<Message>) -> bool {
     let mut changed = false;
     for m in messages.iter_mut() {
         if let Some(calls) = m.tool_calls.as_mut() {
             for c in calls.iter_mut() {
-                if c.function.name == "phone_input" {
-                    let next = crate::approval::redact_args_for_display("phone_input", &c.function.arguments);
+                let name = c.function.name.clone();
+                if name == "phone_input" || name.starts_with("code__") || name.starts_with("mcp__") {
+                    let next = crate::approval::redact_args_for_display(&name, &c.function.arguments);
                     if next != c.function.arguments {
                         c.function.arguments = next;
                         changed = true;
@@ -3099,6 +3101,17 @@ impl Store {
         // v30: clear any old phone snapshots and ask the Android bridge to stop.
         crate::phone::clear_all_snaps(self);
         crate::phone::bridge_stop_sync(self);
+        // v32: backups do not include extension state. Never leave code plugins auto-enabled
+        // after a backup import; disable them so the user explicitly re-enables (with the
+        // permission confirmation) and no code plugin can act/connect as a side effect.
+        {
+            let mut ext = self.extensions.lock().unwrap();
+            let mut changed = false;
+            for p in ext.code_plugins.iter_mut() {
+                if p.enabled { p.enabled = false; p.updated_at = now_ts(); changed = true; }
+            }
+            if changed { let _ = crate::extensions::write_extensions_file(&self.root, &ext); }
+        }
         Ok(summary)
     }
 }

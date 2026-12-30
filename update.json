@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 31,
-  "versionName": "0.31.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v31/qingzhou-v31.apk",
+  "versionCode": 32,
+  "versionName": "0.32.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v32/qingzhou-v32.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v31/qingzhou-v31.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v31/qingzhou-v31.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v32/qingzhou-v32.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v32/qingzhou-v32.apk"
   ],
-  "sha256": "c4ad646c615b790b9d29a420c6835262dac3a7eb7b4e9c358337ffa29f4b3b3e",
-  "size": 3430614,
-  "notes": "轻舟 v31 已签名更新\n- 远程 HTTP MCP 客户端（Streamable HTTP / JSON-RPC 2.0，协议 MCP 2025-06-18）：initialize → initialized → tools/list（cursor 分页≤20 页）→ tools/call；支持 application/json 与 text/event-stream（SSE）；Mcp-Session-Id 后续携带、非 initialize 404 时重新 initialize 仅重试一次；超时默认 15s（1000–30000ms 可配）、响应≤1MB、取消沿 chat stop、禁用重定向/代理/URL 凭据；默认仅 https，http 必须逐服务器显式 insecure_http 并持续明文警告；认证 none/Bearer/自定义 header，令牌不回显/不进 API/备份/审计/工具结果。\n- 设置→扩展「MCP 服务器」：新增/编辑/启停/测试连接/刷新工具/删除；只有点测试/刷新/调用才联网；最多 20 服务器、每服务器 50 工具、全局 100 工具；工具名 mcp__<server>__<tool>，清洗/冲突与超长加稳定 hash 后缀。\n- 审批与安全：mcp__* 始终需审批（谨慎/auto 逐次确认；full 已知且启用的工具自动允许并写审计；无人值守定时任务全部拒绝）；结果加不可信数据前缀并脱敏截断；服务器返回的元数据回显 secret 全链路脱敏（缓存/API/备份/模型工具定义/结果/审计）；备份导出不含 secret，导入重新校验，只有 id/url/auth_type/header_name 四项完全一致才沿用旧 secret，且导入后服务器一律禁用、清缓存，需重新启用并刷新。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 31 / versionName 0.31.0；不新增权限。\n- 验证：Rust 242 单测 / acceptance 627 项 / v27 UI 47 PASS + v31 MCP UI 47 PASS + UI DOM harness / Edge 390×844 8 项通过；真实远端 MCP 服务器与真机未实测。",
+  "sha256": "862b3d95a540aeb9e3bede8def78b16165693d7e640bdb3574adf00909c3e890",
+  "size": 3496150,
+  "notes": "轻舟 v32 已签名更新\n- 扩展系统新增 JS 代码插件（QuickJS 沙箱）：ZIP + qingzhou-code-plugin manifest（id/name/version/tools/effect/permissions/entry），每工具调用全新 Runtime/Context 无跨调用状态；堆 32MB、超时默认 3s/最大 10s、入口/输入/输出/日志上限、死循环与取消中断；宿主仅在 Rust 回调层按 manifest 与工具 effect 开放 host.fetch（仅 https、域名 allowlist、逐跳校验、SSRF/DNS pin、200KB/16 次）与 host.workspace.readFile/writeFile（当前工作区、严格路径、200KB/文件、单次 1MB、UTF-8），无 shell/进程/env/模块/require/import/宿主 UI。\n- 工具命名 code__<plugin>__<tool>；最多 16 插件/每插件 20 工具/全局 100；effect=read 纯只读免审批、定时任务允许；write/network 谨慎/工作区自动逐次确认、full 自动允许并写审计、无人值守全拒；参数/结果不写审计，trace/审批脱敏；code__/mcp__ 敏感参数落盘、旧会话迁移、API 与历史展示均隐藏。\n- 设置→扩展「代码插件」：本地 ZIP 先预览权限清单并确认安装（始终标本地/未验证）；注册表 code_plugin 官方条目必须 SHA-256+Ed25519 钉住公钥验证，第三方标未验证并额外确认；注册表 permissions 缺省/不完整且 manifest 有权限则拒绝安装。安装/启用需 confirm_permissions；升级权限集合/来源变化强制停用待确认；删除清理代码/历史/工具；备份不含插件包，导入后全部代码插件禁用。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 32 / versionName 0.32.0；不新增权限。\n- 验证：Rust 247 单测 / acceptance 665 项 / UI DOM harness / v27 UI 47 / v31 MCP UI 47 / v32 代码插件 UI 27 / Edge 390×844 6 项通过；真实远端/真机未实测。",
   "published_at": "2026-12-31",
   "min_version": "0.20.0"
 }

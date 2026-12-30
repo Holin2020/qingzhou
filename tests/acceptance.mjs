@@ -1879,7 +1879,7 @@ function check(name, cond, detail) {
       const cfgB = await req("POST", "/api/config", { search_url: "https://v18-search.example/q={query}", reader_proxy: "https://v18-reader.example/", max_tool_rounds: 7, context_budget: 12345, auto_compact: false, memory_semantic_expand: false, approve_network: true, tools_enabled: true, reasoning_effort: "high", timezone: "UTC", system_prompt: "V18系统提示词" });
       const bk18 = await req("GET", "/api/backup");
       const bkDump = JSON.stringify(bk18);
-      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.31.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
+      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.32.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
       // Mutate current world: delete backup workspace, add dirty data, rotate keys/add unmatched provider.
       await req("DELETE", "/api/workspaces/" + widB + "?confirm=1");
       await req("POST", "/api/memory", { text: "V18导入前脏数据" });
@@ -2587,7 +2587,7 @@ function check(name, cond, detail) {
       const ui21 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
       const storeSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
       const serverSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
-      check("v31 version bumped to 0.31.0 / versionCode 31 across core+android", manifestSrc21.includes('android:versionCode="31"') && manifestSrc21.includes('android:versionName="0.31.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.31.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.lock"), "utf8").includes('version = "0.31.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 31"));
+      check("v32 version bumped to 0.32.0 / versionCode 32 across core+android", manifestSrc21.includes('android:versionCode="32"') && manifestSrc21.includes('android:versionName="0.32.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.32.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.lock"), "utf8").includes('version = "0.32.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 32"));
       const extSrc22 = fs.readFileSync(path.join(ROOT, "core", "src", "extensions.rs"), "utf8");
       check("v22 default update/registry sources point to Holin2020/qingzhou with jsDelivr mirrors and ghproxy prefixes", extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json") && extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && extSrc22.includes("https://gh-proxy.com/") && extSrc22.includes("LEGACY_REGISTRY_URL") && extSrc22.includes("LEGACY_UPDATE_URL"));
       check("v22 store migrates only legacy placeholder sources and preserves customized URLs", storeSrc21.includes("sources_migrated_v22") && storeSrc21.includes("LEGACY_REGISTRY_URL") && storeSrc21.includes("LEGACY_UPDATE_URL") && storeSrc21.includes("config.registry_mirror_urls.is_empty()") && storeSrc21.includes("config.update_mirror_urls.is_empty()"));
@@ -2614,8 +2614,8 @@ function check(name, cond, detail) {
       let apkMode21 = "good";
       const makeManifest21 = (over = {}) => Object.assign({
         format: "qingzhou-update",
-        versionCode: 32,
-        versionName: "0.32.0-test",
+        versionCode: 33,
+        versionName: "0.33.0-test",
         apk_url: "",
         mirror_urls: [],
         sha256: goodSha21,
@@ -2675,7 +2675,7 @@ function check(name, cond, detail) {
 
         const cfgStart21 = await req("GET", "/api/config");
         const defaultPrefixes21 = Array.isArray(cfgStart21.update_mirror_prefixes) ? cfgStart21.update_mirror_prefixes.slice() : [];
-        check("v31 config exposes version 31 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 31 && cfgStart21.app_version_name === "0.31.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
+        check("v32 config exposes version 32 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 32 && cfgStart21.app_version_name === "0.32.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
         const stStart21 = await req("GET", "/api/update/status");
         check("v22 fresh startup is idle with new default source configured and does NOT auto-fetch update.json", stStart21.state === "idle" && stStart21.configured === true && stStart21.busy === false && String(stStart21.manifest_url).includes("Holin2020/qingzhou/main/update.json") && fixReqs21.length === 0, JSON.stringify({ state: stStart21.state, configured: stStart21.configured, url: stStart21.manifest_url, reqs: fixReqs21.slice() }));
         // Explicitly switch to the old placeholder to verify the unconfigured/retryable error path without network.
@@ -2698,14 +2698,14 @@ function check(name, cond, detail) {
         check("v21 status configured but still no fetch until explicit check", stCfg21.configured === true && stCfg21.state === "idle" && !JSON.stringify(stCfg21).includes(secTok21) && fixReqs21.length === 0, JSON.stringify({ state: stCfg21.state, configured: stCfg21.configured, reqs: fixReqs21.slice() }));
 
         const checked21 = await tryReq21("POST", "/api/update/check", {});
-        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 32 && checked21.data.manifest.versionName === "0.32.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
+        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 33 && checked21.data.manifest.versionName === "0.33.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
         check("v21 update status never echoes source token or raw APK query", !JSON.stringify(checked21.data).includes(secTok21) && !JSON.stringify(await req("GET", "/api/update/status")).includes(secTok21));
 
         const dlStart21 = await req("POST", "/api/update/download", {});
         check("v21 start download returns downloading state rather than blocking", dlStart21.state === "downloading" || dlStart21.state === "verifying" || dlStart21.state === "installable", "state=" + dlStart21.state);
         const dlDone21 = await waitUpdate21(["installable", "error", "verify_failed"], 10000);
-        const updFile21 = path.join(DATA, "updates", "update-32.apk");
-        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-32.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
+        const updFile21 = path.join(DATA, "updates", "update-33.apk");
+        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-33.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
         check("v21 downloaded file lives under app-owned updates directory and no part residue", fs.existsSync(updFile21) && fs.readdirSync(path.join(DATA, "updates")).filter((f) => f.endsWith(".part")).length === 0, JSON.stringify(fs.existsSync(path.join(DATA, "updates")) ? fs.readdirSync(path.join(DATA, "updates")) : []));
 
         const rejected21 = await req("POST", "/api/update/reject", { reason: "模拟签名证书不一致" });
@@ -2713,30 +2713,30 @@ function check(name, cond, detail) {
         const rejectAgain21 = await tryReq21("POST", "/api/update/reject", { reason: "x" });
         check("v21 reject endpoint refuses when nothing is awaiting verification", rejectAgain21.status === 400, String(rejectAgain21.status));
 
-        const badSha21 = makeManifest21({ versionCode: 32, versionName: "0.32.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
+        const badSha21 = makeManifest21({ versionCode: 33, versionName: "0.33.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
         const chkBad21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(badSha21) });
-        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 32, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
+        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 33, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
         const reqsBeforeBadDl21 = fixReqs21.length;
         await req("POST", "/api/update/download", {});
         const badDone21 = await waitUpdate21(["verify_failed", "error", "installable"], 10000);
-        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-32.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
+        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-33.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
 
-        const sizeBad21 = makeManifest21({ versionCode: 33, versionName: "0.33.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
+        const sizeBad21 = makeManifest21({ versionCode: 34, versionName: "0.34.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
         await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sizeBad21) });
         await req("POST", "/api/update/download", {});
         const sizeDone21 = await waitUpdate21(["error", "verify_failed", "installable"], 10000);
-        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-33.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
+        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-34.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
 
-        const sameVer21 = makeManifest21({ versionCode: 31, versionName: "0.31.0", apk_url: fixBase21 + "/good.apk" });
+        const sameVer21 = makeManifest21({ versionCode: 32, versionName: "0.32.0", apk_url: fixBase21 + "/good.apk" });
         const sameChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sameVer21) });
         const sameDl21 = await tryReq21("POST", "/api/update/download", {});
         check("v21 same/older version is latest and cannot download or show install", sameChk21.state === "latest" && sameDl21.status === 400, JSON.stringify({ state: sameChk21.state, dl: sameDl21.status }));
         const olderVer21 = makeManifest21({ versionCode: 26, versionName: "0.26.0", apk_url: fixBase21 + "/good.apk" });
         const olderChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(olderVer21) });
         check("v21 older manifest code is also reported latest", olderChk21.state === "latest", olderChk21.state);
-        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 33, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
+        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 34, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
         check("v21 invalid manifest schema rejected", badSchema21.status === 400 && /format/.test(badSchema21.text), badSchema21.status + " " + badSchema21.text.slice(0, 120));
-        const highMin21 = makeManifest21({ versionCode: 34, versionName: "0.34.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
+        const highMin21 = makeManifest21({ versionCode: 35, versionName: "0.35.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
         const highMinChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(highMin21) });
         check("v21 min_version above current app refuses update with clear error", highMinChk21.state === "error" && String(highMinChk21.error).includes("最低版本"), JSON.stringify({ state: highMinChk21.state, error: highMinChk21.error }));
         const cancelIdle21 = await tryReq21("POST", "/api/update/cancel", {});
@@ -3586,6 +3586,271 @@ function check(name, cond, detail) {
         await mcp2.close();
         await mcp3.close();
       }
+    }
+
+    // --- v32: code plugins (QuickJS sandbox) ---
+    {
+      const data32 = DATA;
+      const readMockReqs32 = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "logs", "mock-requests.json"), "utf8")); } catch (e) { return []; } };
+      const tryReq32 = async (method, p, body) => {
+        const r = await fetch(CORE_BASE + p + (p.includes("?") ? "&" : "?") + "token=" + CORE_TOKEN, { method, headers: { "content-type": "application/json", "x-qz-token": CORE_TOKEN }, body: body ? JSON.stringify(body) : undefined });
+        const text = await r.text(); let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
+        return { status: r.status, data, text };
+      };
+      const crypto32 = await import('node:crypto');
+      const crcTable32 = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c >>> 0; } return t; })();
+      const crc32_32 = (buf) => { let c = 0xffffffff; for (let i = 0; i < buf.length; i++) c = crcTable32[(c ^ buf[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+      const storedZip32 = (files) => {
+        const locals = []; const centrals = []; let offset = 0;
+        for (const [name, data] of files) {
+          const nb = Buffer.from(name, "utf8"); const db = Buffer.isBuffer(data) ? data : Buffer.from(data, "utf8");
+          const crc = crc32_32(db);
+          const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x800, 6); lh.writeUInt16LE(0, 8); lh.writeUInt16LE(0, 10); lh.writeUInt16LE(0, 12); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(db.length, 18); lh.writeUInt32LE(db.length, 22); lh.writeUInt16LE(nb.length, 26); lh.writeUInt16LE(0, 28);
+          locals.push(lh, nb, db);
+          const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x800, 8); ch.writeUInt16LE(0, 10); ch.writeUInt16LE(0, 12); ch.writeUInt16LE(0, 14); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(db.length, 20); ch.writeUInt32LE(db.length, 24); ch.writeUInt16LE(nb.length, 28); ch.writeUInt16LE(0, 30); ch.writeUInt16LE(0, 32); ch.writeUInt16LE(0, 34); ch.writeUInt16LE(0, 36); ch.writeUInt32LE(0, 38); ch.writeUInt32LE(offset, 42);
+          centrals.push(ch, nb);
+          offset += 30 + nb.length + db.length;
+        }
+        const centralBuf = Buffer.concat(centrals);
+        const eocd = Buffer.alloc(22); eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(0, 4); eocd.writeUInt16LE(0, 6); eocd.writeUInt16LE(files.length, 8); eocd.writeUInt16LE(files.length, 10); eocd.writeUInt32LE(centralBuf.length, 12); eocd.writeUInt32LE(offset, 16); eocd.writeUInt16LE(0, 20);
+        return Buffer.concat([...locals, centralBuf, eocd]);
+      };
+      const codeManifest32 = (id, version, perms, tools) => ({ format: "qingzhou-code-plugin", schema: 1, id: id, name: "验收代码插件 " + id, version: version, description: "v32 acceptance code plugin", author: "accept", min_app_version: "0.20.0", entry: "main.js", timeout_ms: 1000, permissions: perms, tools: tools });
+      const codeToolsFull32 = [
+        { name: "read", description: "read workspace file", input_schema: { type: "object" }, effect: "read" },
+        { name: "write", description: "write workspace file", input_schema: { type: "object" }, effect: "write" },
+        { name: "net", description: "fetch allowlisted https", input_schema: { type: "object" }, effect: "network" },
+      ];
+      const codeJS32 = "function handle(args, host) { args = args || {}; if (args.op === 'read') return host.workspace.readFile(args.path); if (args.op === 'write') return host.workspace.writeFile(args.path, args.content); if (args.op === 'net') return host.fetch({url: args.url}); return 'ok'; }";
+      const codeZip32 = (manifest, js) => storedZip32([["plugin.json", Buffer.from(JSON.stringify(manifest), "utf8")], ["main.js", Buffer.from(js || codeJS32, "utf8")]]);
+      const workspace32 = path.join(data32, "workspace");
+      fs.mkdirSync(path.join(workspace32, "v32"), { recursive: true });
+      fs.writeFileSync(path.join(workspace32, "v32", "note.txt"), "V32-NOTE-CONTENT");
+      const outFile32 = path.join(workspace32, "v32", "out.txt");
+      const tools32 = (r) => r.events.filter((e) => e.name === "tool" && e.payload.phase === "result").map((e) => e.payload);
+
+      await req("POST", "/api/config", { approval_mode: "cautious", approve_network: false });
+      const noAuthCode32 = await fetch(CORE_BASE + "/api/extensions/code-plugins/inspect", { method: "POST" });
+      check("v32 code plugin inspect API requires auth token", noAuthCode32.status === 401 || noAuthCode32.status === 403, "status=" + noAuthCode32.status);
+      const manifest1_32 = codeManifest32("v32code", "1.0.0", { network: ["api.example.com"], workspace: { read: true, write: true } }, codeToolsFull32);
+      const zip1_32 = codeZip32(manifest1_32);
+      const b64_1_32 = zip1_32.toString("base64");
+      const inspect32 = await req("POST", "/api/extensions/code-plugins/inspect", { zip_base64: b64_1_32 });
+      const preview32 = inspect32.preview || {};
+      check("v32 inspect local code plugin ZIP returns permissions/tools/source labels without installing", preview32.type === "code_plugin" && preview32.id === "v32code" && preview32.source === "local" && preview32.signature_status === "local_unverified" && preview32.permissions.workspace.read === true && preview32.permissions.workspace.write === true && preview32.permissions.network.includes("api.example.com") && preview32.tool_count === 3 && preview32.installed === false, JSON.stringify({ id: preview32.id, perms: preview32.permissions, tools: preview32.tool_count, installed: preview32.installed }));
+      const noPermInstall32 = await tryReq32("POST", "/api/extensions/install-local", { type: "code_plugin", confirm: true, zip_base64: b64_1_32 });
+      check("v32 local code plugin install without confirm_permissions is rejected", noPermInstall32.status === 400 && /confirm_permissions/.test(String(noPermInstall32.data && noPermInstall32.data.error)) && ((await req("GET", "/api/extensions")).code_plugins || []).length === 0, JSON.stringify({ status: noPermInstall32.status, error: noPermInstall32.data && noPermInstall32.data.error }));
+      const install32 = await req("POST", "/api/extensions/install-local", { type: "code_plugin", confirm: true, confirm_permissions: true, zip_base64: b64_1_32 });
+      const instR32 = install32.result || {};
+      check("v32 local code plugin installs with confirm_permissions and is marked local/unverified with permissions", instR32.type === "code_plugin" && instR32.source === "local" && instR32.signature_status === "local_unverified" && instR32.official === false && instR32.enabled === true && instR32.permissions_summary.includes("工作区读取+写入") && instR32.permissions_summary.includes("api.example.com"), JSON.stringify({ type: instR32.type, src: instR32.source, sig: instR32.signature_status, enabled: instR32.enabled }));
+      const extList32 = await req("GET", "/api/extensions");
+      const cpRec32 = (extList32.code_plugins || []).find((p) => p.id === "v32code");
+      check("v32 extensions API lists code plugin badge/permissions/tools and tools are exposed to model", !!cpRec32 && cpRec32.enabled === true && cpRec32.permissions_summary.includes("api.example.com") && cpRec32.tools.length === 3 && cpRec32.tools.some((t) => t.exposed_name === "code__v32code__read" && t.read_only === true) && cpRec32.tools.some((t) => t.exposed_name === "code__v32code__write" && t.requires_approval === true) && cpRec32.tools.some((t) => t.exposed_name === "code__v32code__net" && t.requires_approval === true), JSON.stringify({ id: cpRec32 && cpRec32.id, tools: cpRec32 && cpRec32.tools.map((t) => t.exposed_name) }));
+
+      // read-only tool: no approval, can read current workspace; model tool definitions expose code__v32code__*
+      let askedRead32 = 0;
+      const sRead32 = (await req("POST", "/api/sessions", { title: "v32 code read" })).id;
+      const rRead32 = await chat(sRead32, "v32coderead", { onApproval: () => { askedRead32 += 1; return true; } });
+      const tRead32 = tools32(rRead32);
+      const modelReqs32 = readMockReqs32();
+      const exposedCode32 = modelReqs32.filter((q) => Array.isArray(q.toolNames) && q.toolNames.includes("code__v32code__read") && q.toolNames.includes("code__v32code__write") && q.toolNames.includes("code__v32code__net"));
+      check("v32 read-only code plugin tool is auto-allowed, reads current workspace and returns untrusted-marked result", askedRead32 === 0 && tRead32.length === 1 && tRead32[0].ok === true && String(tRead32[0].output).includes("V32-NOTE-CONTENT") && String(tRead32[0].output).includes("不可信") && String(tRead32[0].output).includes("代码插件") && exposedCode32.length >= 1, JSON.stringify({ asked: askedRead32, out: tRead32[0] && String(tRead32[0].output).slice(0, 180), exposed: exposedCode32.length }));
+      const argLeaks32 = ["V32-ARG-TOKEN-LEAK", "sk-v32-arg-key-leak", "V32-ARG-PASSWORD-LEAK", "V32-ARG-AUTH-LEAK", "V32-NESTED-SECRET-LEAK"];
+      const sArg32 = (await req("POST", "/api/sessions", { title: "v32 code arg redaction" })).id;
+      const rArg32 = await chat(sArg32, "v32codeargsecret");
+      const tArg32 = tools32(rArg32);
+      const sessionsTxt32 = fs.readFileSync(path.join(data32, "sessions.json"), "utf8");
+      const sessArgApi32 = JSON.stringify(await req("GET", "/api/sessions/" + sArg32));
+      const backupArg32 = JSON.stringify(await req("GET", "/api/backup"));
+      check("v32 code plugin sensitive args (token/api_key/password/authorization/nested secret) are redacted in sessions.json, session API, backup and tool output", tArg32.length === 1 && tArg32[0].ok === true && String(tArg32[0].output).includes("V32-NOTE-CONTENT") && argLeaks32.every((x) => !String(tArg32[0].output).includes(x) && !sessionsTxt32.includes(x) && !sessArgApi32.includes(x) && !backupArg32.includes(x)) && sessionsTxt32.includes("[已隐藏]") && sessArgApi32.includes("[已隐藏]"), JSON.stringify({ ok: tArg32[0] && tArg32[0].ok, diskLeak: argLeaks32.filter((x) => sessionsTxt32.includes(x)), apiLeak: argLeaks32.filter((x) => sessArgApi32.includes(x)), backupLeak: argLeaks32.filter((x) => backupArg32.includes(x)) }));
+      const rBadPath32 = await chat((await req("POST", "/api/sessions", { title: "v32 code bad path" })).id, "v32codebadpath");
+      const tBadPath32 = tools32(rBadPath32);
+      check("v32 code plugin path traversal is rejected by Rust workspace path validation", tBadPath32.length === 1 && tBadPath32[0].ok === false && !String(tBadPath32[0].output).includes("V32-NOTE-CONTENT") && /路径|越界|非法|outside|strict/.test(String(tBadPath32[0].output)), JSON.stringify(tBadPath32[0] && String(tBadPath32[0].output).slice(0, 180)));
+
+      // write tool: cautious deny/allow, auto still asks, full auto-allows + audit
+      let askedW32 = 0;
+      const rWDeny32 = await chat((await req("POST", "/api/sessions", { title: "v32 code write deny" })).id, "v32codewrite", { onApproval: () => { askedW32 += 1; return false; } });
+      const tWDeny32 = tools32(rWDeny32);
+      check("v32 write code plugin tool in cautious mode asks before execution; rejection writes nothing", askedW32 === 1 && rWDeny32.events.some((e) => e.name === "approval_request" && e.payload.name === "code__v32code__write") && tWDeny32.length === 1 && tWDeny32[0].ok === false && /用户拒绝/.test(String(tWDeny32[0].output)) && !fs.existsSync(outFile32), JSON.stringify({ asked: askedW32, out: tWDeny32[0] && String(tWDeny32[0].output).slice(0, 100) }));
+      let askedW32b = 0;
+      const rWAllow32 = await chat((await req("POST", "/api/sessions", { title: "v32 code write allow" })).id, "v32codewrite", { onApproval: () => { askedW32b += 1; return true; } });
+      const tWAllow32 = tools32(rWAllow32);
+      check("v32 write code plugin tool approved in cautious mode writes current workspace and returns result", askedW32b === 1 && tWAllow32.length === 1 && tWAllow32[0].ok === true && fs.existsSync(outFile32) && fs.readFileSync(outFile32, "utf8") === "HELLO-V32-CODE" && String(tWAllow32[0].output).includes("不可信"), JSON.stringify({ asked: askedW32b, out: tWAllow32[0] && String(tWAllow32[0].output).slice(0, 160) }));
+      await req("POST", "/api/config", { approval_mode: "auto" });
+      let askedWAuto32 = 0;
+      const rWAuto32 = await chat((await req("POST", "/api/sessions", { title: "v32 code write auto" })).id, "v32codewrite", { onApproval: () => { askedWAuto32 += 1; return true; } });
+      const tWAuto32 = tools32(rWAuto32);
+      check("v32 auto mode still asks for write code plugin tool (no auto_approved)", askedWAuto32 === 1 && !rWAuto32.events.some((e) => e.name === "auto_approved") && tWAuto32.length === 1 && tWAuto32[0].ok === true, JSON.stringify({ asked: askedWAuto32 }));
+      await req("POST", "/api/config", { approval_mode: "full", confirm_full: true });
+      const auditBefore32 = (await req("GET", "/api/audit?limit=300")).entries.length;
+      let askedWFull32 = 0;
+      const rWFull32 = await chat((await req("POST", "/api/sessions", { title: "v32 code write full" })).id, "v32codewrite", { onApproval: () => { askedWFull32 += 1; return true; } });
+      const tWFull32 = tools32(rWFull32);
+      const auditAfterW32 = await req("GET", "/api/audit?limit=300");
+      const wAudit32 = auditAfterW32.entries.find((e) => e.tool === "code__v32code__write" && e.decision === "auto_allowed" && e.mode === "full");
+      const auditRaw32 = fs.existsSync(path.join(data32, "audit.jsonl")) ? fs.readFileSync(path.join(data32, "audit.jsonl"), "utf8") : "";
+      check("v32 full mode auto-allows write code plugin tool with trace + audit hashes and no args/result content", askedWFull32 === 0 && rWFull32.events.some((e) => e.name === "auto_approved" && e.payload.name === "code__v32code__write" && e.payload.mode === "full") && tWFull32.length === 1 && tWFull32[0].ok === true && !!wAudit32 && wAudit32.ok === true && wAudit32.args_sha256.length === 64 && wAudit32.output_sha256.length === 64 && String(wAudit32.args_summary).includes("不写入审计") && String(wAudit32.result_summary).includes("不写入审计") && !auditRaw32.includes("HELLO-V32-CODE"), JSON.stringify(wAudit32 ? { tool: wAudit32.tool, args: wAudit32.args_summary, result: wAudit32.result_summary } : null));
+
+      // network tool: cautious/auto asks; allowed execution is still blocked by https/allowlist/SSRF; full auto + audit
+      await req("POST", "/api/config", { approval_mode: "cautious" });
+      let askedN32 = 0;
+      const rNDeny32 = await chat((await req("POST", "/api/sessions", { title: "v32 code net deny" })).id, "v32codenet", { onApproval: () => { askedN32 += 1; return false; } });
+      const tNDeny32 = tools32(rNDeny32);
+      check("v32 network code plugin tool in cautious mode asks before execution; rejection does not run plugin", askedN32 === 1 && rNDeny32.events.some((e) => e.name === "approval_request" && e.payload.name === "code__v32code__net") && tNDeny32.length === 1 && tNDeny32[0].ok === false && /用户拒绝/.test(String(tNDeny32[0].output)), JSON.stringify({ asked: askedN32 }));
+      let askedN32b = 0;
+      const rNAllow32 = await chat((await req("POST", "/api/sessions", { title: "v32 code net allow" })).id, "v32codenet", { onApproval: () => { askedN32b += 1; return true; } });
+      const tNAllow32 = tools32(rNAllow32);
+      check("v32 approved network code plugin call is still rejected by Rust https/domain allowlist before any request", askedN32b === 1 && tNAllow32.length === 1 && tNAllow32[0].ok === false && /allowlist/.test(String(tNAllow32[0].output)), JSON.stringify({ asked: askedN32b, out: tNAllow32[0] && String(tNAllow32[0].output).slice(0, 180) }));
+      await req("POST", "/api/config", { approval_mode: "full", confirm_full: true });
+      let askedNFull32 = 0;
+      const rNFull32 = await chat((await req("POST", "/api/sessions", { title: "v32 code net full" })).id, "v32codenet", { onApproval: () => { askedNFull32 += 1; return true; } });
+      const tNFull32 = tools32(rNFull32);
+      const auditAfterN32 = await req("GET", "/api/audit?limit=300");
+      const nAudit32 = auditAfterN32.entries.find((e) => e.tool === "code__v32code__net" && e.decision === "auto_allowed" && e.mode === "full");
+      check("v32 full mode auto-allows network code plugin tool with trace + audit", askedNFull32 === 0 && rNFull32.events.some((e) => e.name === "auto_approved" && e.payload.name === "code__v32code__net" && e.payload.mode === "full") && tNFull32.length === 1 && tNFull32[0].ok === false && !!nAudit32 && nAudit32.ok === false, JSON.stringify({ asked: askedNFull32, audit: nAudit32 && { tool: nAudit32.tool, ok: nAudit32.ok } }));
+
+      // unattended scheduled tasks: pure read allowed; write/network denied
+      await req("POST", "/api/config", { approval_mode: "cautious" });
+      const mkTick32 = async (name, prompt) => {
+        const task = await req("POST", "/api/scheduled-tasks", { name, prompt, repeat: "once", run_at: Date.now() - 1000, enabled: true });
+        const tick = await req("POST", "/api/scheduler/tick", {});
+        const ran = tick.ran.find((r) => r.id === task.task.id);
+        const list = (await req("GET", "/api/sessions")).sessions;
+        const row = list.find((s) => s.id === (ran && ran.session_id));
+        const sess = row ? await req("GET", "/api/sessions/" + row.id) : null;
+        await req("DELETE", "/api/scheduled-tasks/" + task.task.id);
+        return sess ? sess.messages.filter((m) => m.role === "tool").map((m) => ({ name: m.name, content: String(m.content) })) : [];
+      };
+      const schedRead32 = await mkTick32("v32定时代码只读", "v32coderead");
+      const msgSchedRead32 = schedRead32.find((m) => m.name === "code__v32code__read");
+      check("v32 unattended scheduled task may call pure read-only code plugin tool", !!msgSchedRead32 && msgSchedRead32.content.includes("V32-NOTE-CONTENT") && !/无人值守/.test(msgSchedRead32.content), JSON.stringify(msgSchedRead32 && msgSchedRead32.content.slice(0, 160)));
+      fs.writeFileSync(outFile32, "BEFORE-SCHED");
+      const schedWrite32 = await mkTick32("v32定时代码写拒绝", "v32codewrite");
+      const msgSchedWrite32 = schedWrite32.find((m) => m.name === "code__v32code__write");
+      check("v32 unattended scheduled task rejects write code plugin tool without writing", !!msgSchedWrite32 && /无人值守/.test(msgSchedWrite32.content) && fs.readFileSync(outFile32, "utf8") === "BEFORE-SCHED", JSON.stringify(msgSchedWrite32 && msgSchedWrite32.content.slice(0, 180)));
+      const schedNet32 = await mkTick32("v32定时代码网拒绝", "v32codenet");
+      const msgSchedNet32 = schedNet32.find((m) => m.name === "code__v32code__net");
+      check("v32 unattended scheduled task rejects network code plugin tool", !!msgSchedNet32 && /无人值守/.test(msgSchedNet32.content), JSON.stringify(msgSchedNet32 && msgSchedNet32.content.slice(0, 160)));
+
+      // disable/enable permission confirmation and hidden tools
+      const disable32 = await req("POST", "/api/extensions/code-plugins/v32code/toggle", { enabled: false });
+      const reqsBeforeDisabled32 = readMockReqs32().length;
+      const rDisabled32 = await chat((await req("POST", "/api/sessions", { title: "v32 code disabled" })).id, "v32coderead", { onApproval: () => true });
+      const tDisabled32 = tools32(rDisabled32);
+      const disabledReqs32 = readMockReqs32().slice(reqsBeforeDisabled32);
+      const disabledExposed32 = disabledReqs32.filter((q) => Array.isArray(q.toolNames) && q.toolNames.includes("code__v32code__read"));
+      check("v32 disabling code plugin hides its tools from model and fails closed without executing", disable32.enabled === false && disabledExposed32.length === 0 && tDisabled32.length === 1 && tDisabled32[0].ok === false && /不存在|禁用/.test(String(tDisabled32[0].output)), JSON.stringify({ exposed: disabledExposed32.length, out: tDisabled32[0] && String(tDisabled32[0].output).slice(0, 140) }));
+      const enableNoConf32 = await tryReq32("POST", "/api/extensions/code-plugins/v32code/toggle", { enabled: true });
+      check("v32 enabling code plugin requires confirm_permissions", enableNoConf32.status === 400 && /confirm_permissions/.test(String(enableNoConf32.data && enableNoConf32.data.error)) && (await req("GET", "/api/extensions")).code_plugins.find((p) => p.id === "v32code").enabled === false, JSON.stringify({ status: enableNoConf32.status, error: enableNoConf32.data && enableNoConf32.data.error }));
+      const enableConf32 = await req("POST", "/api/extensions/code-plugins/v32code/toggle", { enabled: true, confirm_permissions: true });
+      check("v32 enabling code plugin with confirm_permissions succeeds", enableConf32.enabled === true && (await req("GET", "/api/extensions")).code_plugins.find((p) => p.id === "v32code").enabled === true, JSON.stringify({ enabled: enableConf32.enabled }));
+
+      // upgrade: same permissions preserve enabled; permission change disables; delete requires confirm and cleans files
+      const manifest2_32 = codeManifest32("v32code", "1.1.0", { network: ["api.example.com"], workspace: { read: true, write: true } }, codeToolsFull32);
+      const zip2_32 = codeZip32(manifest2_32);
+      const insp2_32 = await req("POST", "/api/extensions/code-plugins/inspect", { zip_base64: zip2_32.toString("base64") });
+      const up2_32 = await req("POST", "/api/extensions/install-local", { type: "code_plugin", confirm: true, confirm_permissions: true, zip_base64: zip2_32.toString("base64") });
+      check("v32 local code plugin upgrade with same permissions preserves enabled and marks update", insp2_32.preview.update === true && up2_32.result.update === true && up2_32.result.version === "1.1.0" && up2_32.result.enabled === true, JSON.stringify({ update: up2_32.result.update, enabled: up2_32.result.enabled }));
+      const manifest3_32 = codeManifest32("v32code", "1.2.0", { network: [], workspace: { read: true, write: false } }, [{ name: "read", description: "read only", input_schema: { type: "object" }, effect: "read" }]);
+      const zip3_32 = codeZip32(manifest3_32);
+      const up3_32 = await req("POST", "/api/extensions/install-local", { type: "code_plugin", confirm: true, confirm_permissions: true, zip_base64: zip3_32.toString("base64") });
+      const cpAfterUp3_32 = (await req("GET", "/api/extensions")).code_plugins.find((p) => p.id === "v32code");
+      check("v32 local code plugin upgrade with changed permissions disables plugin pending re-confirmation", up3_32.result.version === "1.2.0" && up3_32.result.enabled === false && cpAfterUp3_32.enabled === false && cpAfterUp3_32.permissions.workspace.write === false && cpAfterUp3_32.permissions.network.length === 0 && cpAfterUp3_32.tool_count === 1, JSON.stringify({ enabled: cpAfterUp3_32.enabled, perms: cpAfterUp3_32.permissions }));
+      const delNoConf32 = await tryReq32("DELETE", "/api/extensions/code-plugins/v32code");
+      check("v32 deleting code plugin requires confirm", delNoConf32.status === 400 && (await req("GET", "/api/extensions")).code_plugins.some((p) => p.id === "v32code"), "status=" + delNoConf32.status);
+      const del32 = await req("DELETE", "/api/extensions/code-plugins/v32code?confirm=1");
+      check("v32 deleting code plugin removes record, files and tools", del32.ok === true && !(await req("GET", "/api/extensions")).code_plugins.some((p) => p.id === "v32code") && !fs.existsSync(path.join(data32, "code_plugins", "v32code")) && !fs.existsSync(path.join(data32, "code_plugin_history", "v32code")), "deleted");
+
+      // registry: third-party code plugin install requires confirm_permissions; official bad signature rejected
+      const regManifest32 = codeManifest32("v32reg", "1.0.0", { network: ["api.example.com"], workspace: { read: true, write: false } }, [{ name: "read", description: "registry read", input_schema: { type: "object" }, effect: "read" }]);
+      const regZip32 = codeZip32(regManifest32);
+      const badZip32 = codeZip32(codeManifest32("v32bad", "1.0.0", { network: [], workspace: { read: true, write: false } }, [{ name: "read", description: "bad official", input_schema: { type: "object" }, effect: "read" }]));
+      const nopermZip32 = codeZip32(codeManifest32("v32noperm", "1.0.0", { network: ["api.example.com"], workspace: { read: true, write: true } }, codeToolsFull32));
+      const partialZip32 = codeZip32(codeManifest32("v32partial", "1.0.0", { network: ["api.example.com"], workspace: { read: true, write: false } }, [{ name: "read", description: "partial perms", input_schema: { type: "object" }, effect: "read" }]));
+      const zeroTools32 = [{ name: "ping", description: "zero perms ping", input_schema: { type: "object" }, effect: "read" }];
+      const zeroZip32 = codeZip32(codeManifest32("v32zero", "1.0.0", {}, zeroTools32), "function handle(){ return 'ZERO-OK'; }");
+      const zerononeZip32 = codeZip32(codeManifest32("v32zeronone", "1.0.0", {}, zeroTools32), "function handle(){ return 'ZERO-NONE-OK'; }");
+      const zeroSig32 = Buffer.alloc(64).toString("base64");
+      const regSrv32 = http.createServer((rq, rs) => {
+        const p = new URL(rq.url, "http://x").pathname;
+        if (p === "/registry.json") {
+          const reg = { format: "qingzhou-registry", version: 1, entries: [
+            { id: "v32reg", name: "注册表代码插件", type: "code_plugin", version: "1.0.0", description: "third party code plugin", author: "accept", official: false, min_app_version: "0.20.0", download_url: "http://127.0.0.1:" + regPort32 + "/v32reg.zip", mirrors: [], sha256: crypto32.createHash("sha256").update(regZip32).digest("hex"), size: regZip32.length, permissions: { domains: ["api.example.com"], workspace: { read: true, write: false }, tools: ["read"] } },
+            { id: "v32bad", name: "坏签名代码插件", type: "code_plugin", version: "1.0.0", description: "bad official signature", author: "accept", official: true, min_app_version: "0.20.0", download_url: "http://127.0.0.1:" + regPort32 + "/v32bad.zip", mirrors: [], sha256: crypto32.createHash("sha256").update(badZip32).digest("hex"), size: badZip32.length, signature: zeroSig32, permissions: { domains: [], workspace: { read: true, write: false }, tools: ["read"] } },
+            { id: "v32noperm", name: "缺权限清单代码插件", type: "code_plugin", version: "1.0.0", description: "omitted permissions with actual network/workspace perms", author: "accept", official: false, min_app_version: "0.20.0", download_url: "http://127.0.0.1:" + regPort32 + "/v32noperm.zip", mirrors: [], sha256: crypto32.createHash("sha256").update(nopermZip32).digest("hex"), size: nopermZip32.length },
+            { id: "v32noperm-official", name: "官方缺权限清单代码插件", type: "code_plugin", version: "1.0.0", description: "official omitted permissions", author: "accept", official: true, min_app_version: "0.20.0", download_url: "http://127.0.0.1:" + regPort32 + "/v32noperm.zip", mirrors: [], sha256: crypto32.createHash("sha256").update(nopermZip32).digest("hex"), size: nopermZip32.length, signature: zeroSig32 },
+            { id: "v32partial", name: "不完整权限清单代码插件", type: "code_plugin", version: "1.0.0", description: "partial permissions missing workspace/tools", author: "accept", official: false, min_app_version: "0.20.0", download_url: "http://127.0.0.1:" + regPort32 + "/v32partial.zip", mirrors: [], sha256: crypto32.createHash("sha256").update(partialZip32).digest("hex"), size: partialZip32.length, permissions: { domains: ["api.example.com"], tools: ["read"] } },
+            { id: "v32zero", name: "零权限代码插件", type: "code_plugin", version: "1.0.0", description: "zero permissions complete metadata", author: "accept", official: false, min_app_version: "0.20.0", download_url: "http://127.0.0.1:" + regPort32 + "/v32zero.zip", mirrors: [], sha256: crypto32.createHash("sha256").update(zeroZip32).digest("hex"), size: zeroZip32.length, permissions: { domains: [], workspace: { read: false, write: false }, tools: ["ping"] } },
+            { id: "v32zeronone", name: "零权限省略清单代码插件", type: "code_plugin", version: "1.0.0", description: "zero permissions omitted registry metadata", author: "accept", official: false, min_app_version: "0.20.0", download_url: "http://127.0.0.1:" + regPort32 + "/v32zeronone.zip", mirrors: [], sha256: crypto32.createHash("sha256").update(zerononeZip32).digest("hex"), size: zerononeZip32.length },
+          ] };
+          rs.writeHead(200, { "content-type": "application/json" }); rs.end(JSON.stringify(reg)); return;
+        }
+        if (p === "/v32reg.zip") { rs.writeHead(200, { "content-type": "application/zip" }); rs.end(regZip32); return; }
+        if (p === "/v32bad.zip") { rs.writeHead(200, { "content-type": "application/zip" }); rs.end(badZip32); return; }
+        if (p === "/v32noperm.zip") { rs.writeHead(200, { "content-type": "application/zip" }); rs.end(nopermZip32); return; }
+        if (p === "/v32partial.zip") { rs.writeHead(200, { "content-type": "application/zip" }); rs.end(partialZip32); return; }
+        if (p === "/v32zero.zip") { rs.writeHead(200, { "content-type": "application/zip" }); rs.end(zeroZip32); return; }
+        if (p === "/v32zeronone.zip") { rs.writeHead(200, { "content-type": "application/zip" }); rs.end(zerononeZip32); return; }
+        rs.writeHead(404, { "content-type": "text/plain" }); rs.end("not found");
+      });
+      await new Promise((resolve) => regSrv32.listen(0, "127.0.0.1", resolve));
+      const regPort32 = regSrv32.address().port;
+      try {
+        const oldCfg32 = await req("GET", "/api/config");
+        await req("POST", "/api/config", { registry_url: "http://127.0.0.1:" + regPort32 + "/registry.json", registry_mirror_urls: [], download_mirror_prefixes: [] });
+        const regCheck32 = await req("POST", "/api/extensions/registry/check", {});
+        const entReg32 = regCheck32.entries.find((e) => e.id === "v32reg");
+        const entBad32 = regCheck32.entries.find((e) => e.id === "v32bad");
+        check("v32 registry check accepts code_plugin entries with permissions and official signature presence", !!entReg32 && entReg32.type === "code_plugin" && entReg32.official === false && entReg32.permissions.domains.includes("api.example.com") && !!entBad32 && entBad32.official === true && entBad32.signature_present === true, JSON.stringify({ reg: entReg32 && entReg32.type, bad: entBad32 && entBad32.official }));
+        const regNoPerm32 = await tryReq32("POST", "/api/extensions/registry/install", { id: "v32reg", confirm: true, confirm_third_party: true });
+        check("v32 registry code plugin install requires confirm_permissions", regNoPerm32.status === 400 && /confirm_permissions/.test(String(regNoPerm32.data && regNoPerm32.data.error)) && !(await req("GET", "/api/extensions")).code_plugins.some((p) => p.id === "v32reg"), JSON.stringify({ status: regNoPerm32.status, error: regNoPerm32.data && regNoPerm32.data.error }));
+        const regInst32 = await req("POST", "/api/extensions/registry/install", { id: "v32reg", confirm: true, confirm_third_party: true, confirm_permissions: true });
+        check("v32 third-party registry code plugin installs with confirm_permissions and is marked third_party_unverified", regInst32.type === "code_plugin" && regInst32.source === "third_party" && regInst32.signature_status === "third_party_unverified" && regInst32.official === false && regInst32.enabled === true, JSON.stringify({ type: regInst32.type, src: regInst32.source, sig: regInst32.signature_status }));
+        const rRegRead32 = await chat((await req("POST", "/api/sessions", { title: "v32 code registry read" })).id, "v32coderegread");
+        const tRegRead32 = tools32(rRegRead32);
+        check("v32 installed registry code plugin tool executes read-only without approval", tRegRead32.length === 1 && tRegRead32[0].ok === true && String(tRegRead32[0].output).includes("V32-NOTE-CONTENT"), JSON.stringify(tRegRead32[0] && String(tRegRead32[0].output).slice(0, 140)));
+        const regBadInst32 = await tryReq32("POST", "/api/extensions/registry/install", { id: "v32bad", confirm: true, confirm_third_party: true, confirm_permissions: true });
+        check("v32 official registry code plugin with invalid Ed25519 signature is rejected and not installed", regBadInst32.status === 400 && /签名|校验未通过/.test(String(regBadInst32.data && regBadInst32.data.error)) && !(await req("GET", "/api/extensions")).code_plugins.some((p) => p.id === "v32bad"), JSON.stringify({ status: regBadInst32.status, error: regBadInst32.data && regBadInst32.data.error }));
+        // strict registry permissions: omitted/incomplete metadata rejected when manifest has any permission; zero-permission needs complete tools when metadata present.
+        const nopermInst32 = await tryReq32("POST", "/api/extensions/registry/install", { id: "v32noperm", confirm: true, confirm_third_party: true, confirm_permissions: true });
+        const nopermOfficialInst32 = await tryReq32("POST", "/api/extensions/registry/install", { id: "v32noperm-official", confirm: true, confirm_third_party: true, confirm_permissions: true });
+        const partialInst32 = await tryReq32("POST", "/api/extensions/registry/install", { id: "v32partial", confirm: true, confirm_third_party: true, confirm_permissions: true });
+        const extAfterRejectedReg32 = await req("GET", "/api/extensions");
+        check("v32 registry code plugin with omitted/incomplete permissions is rejected when manifest requests network/workspace and not written to state", nopermInst32.status === 400 && /注册表未声明权限清单|权限清单/.test(String(nopermInst32.data && nopermInst32.data.error)) && nopermOfficialInst32.status === 400 && partialInst32.status === 400 && /权限清单|workspace|tools/.test(String(partialInst32.data && partialInst32.data.error)) && !extAfterRejectedReg32.code_plugins.some((p) => ["v32noperm", "v32noperm-official", "v32partial"].includes(p.id)), JSON.stringify({ noperm: nopermInst32.data && nopermInst32.data.error, official: nopermOfficialInst32.data && nopermOfficialInst32.data.error, partial: partialInst32.data && partialInst32.data.error, ids: extAfterRejectedReg32.code_plugins.map((p) => p.id) }));
+        const zeroInst32 = await req("POST", "/api/extensions/registry/install", { id: "v32zero", confirm: true, confirm_third_party: true, confirm_permissions: true });
+        const zeroNoneInst32 = await req("POST", "/api/extensions/registry/install", { id: "v32zeronone", confirm: true, confirm_third_party: true, confirm_permissions: true });
+        const extAfterZero32 = await req("GET", "/api/extensions");
+        check("v32 registry code plugin with truly zero manifest permissions and complete tools installs (complete or omitted registry permissions)", zeroInst32.type === "code_plugin" && zeroNoneInst32.type === "code_plugin" && extAfterZero32.code_plugins.some((p) => p.id === "v32zero") && extAfterZero32.code_plugins.some((p) => p.id === "v32zeronone"), JSON.stringify({ zero: zeroInst32.id, zeroNone: zeroNoneInst32.id, ids: extAfterZero32.code_plugins.map((p) => p.id) }));
+        await req("DELETE", "/api/extensions/code-plugins/v32zero?confirm=1");
+        await req("DELETE", "/api/extensions/code-plugins/v32zeronone?confirm=1");
+        // invalid ZIP rejected
+        const badZipInst32 = await tryReq32("POST", "/api/extensions/install-local", { type: "code_plugin", confirm: true, confirm_permissions: true, zip_base64: Buffer.from("not a zip").toString("base64") });
+        check("v32 invalid code plugin ZIP is rejected", badZipInst32.status === 400, "status=" + badZipInst32.status);
+        // backup export has no code plugin package/code and import disables code plugins without auto-enabling
+        const bk32 = await req("GET", "/api/backup");
+        const bkText32 = JSON.stringify(bk32);
+        check("v32 backup export contains no code plugin package/code", !bkText32.includes("qingzhou-code-plugin") && !bkText32.includes("function handle"), JSON.stringify({ manifest: bkText32.includes("qingzhou-code-plugin"), entry: bkText32.includes("function handle") }));
+        await req("POST", "/api/backup/import", { backup: bk32, confirm: true });
+        const afterBkExt32 = await req("GET", "/api/extensions");
+        check("v32 backup import does not auto-enable code plugins (all disabled, still installed) and MCP API remains available", (afterBkExt32.code_plugins || []).some((p) => p.id === "v32reg") && (afterBkExt32.code_plugins || []).every((p) => p.enabled === false) && (await req("GET", "/api/mcp/servers")).ok === true, JSON.stringify({ code: (afterBkExt32.code_plugins || []).map((p) => ({ id: p.id, enabled: p.enabled })) }));
+        await req("DELETE", "/api/extensions/code-plugins/v32reg?confirm=1");
+        await req("POST", "/api/config", { registry_url: oldCfg32.registry_url, registry_mirror_urls: oldCfg32.registry_mirror_urls, download_mirror_prefixes: oldCfg32.download_mirror_prefixes });
+      } finally {
+        await new Promise((resolve) => { try { regSrv32.close(() => resolve()); } catch (e) { resolve(); } });
+      }
+
+      // static contracts
+      const cpSrc32 = fs.readFileSync(path.join(ROOT, "core", "src", "codeplugin.rs"), "utf8");
+      const extSrc32 = fs.readFileSync(path.join(ROOT, "core", "src", "extensions.rs"), "utf8");
+      const toolsSrc32 = fs.readFileSync(path.join(ROOT, "core", "src", "tools.rs"), "utf8");
+      const approvalSrc32 = fs.readFileSync(path.join(ROOT, "core", "src", "approval.rs"), "utf8");
+      const agentSrc32 = fs.readFileSync(path.join(ROOT, "core", "src", "agent.rs"), "utf8");
+      const serverSrc32 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
+      const storeSrc32 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
+      const uiSrc32 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
+      check("v32 Rust code plugin sandbox implements strict manifest/permissions/QuickJS limits/host fetch policy/redaction contracts", cpSrc32.includes('CODE_PLUGIN_FORMAT: &str = "qingzhou-code-plugin"') && cpSrc32.includes("MAX_CODE_PLUGINS: usize = 16") && cpSrc32.includes("MAX_CODE_PLUGIN_TOOLS: usize = 20") && cpSrc32.includes("MAX_CODE_TOTAL_TOOLS: usize = 100") && cpSrc32.includes("MEMORY_LIMIT_BYTES: usize = 32 * 1024 * 1024") && cpSrc32.includes("DEFAULT_CODE_TIMEOUT_MS: u64 = 3_000") && cpSrc32.includes("MAX_CODE_TIMEOUT_MS: u64 = 10_000") && cpSrc32.includes("MAX_CODE_OUTPUT_BYTES: usize = 64 * 1024") && cpSrc32.includes("function handle(args, host)") && cpSrc32.includes("host.workspace") && cpSrc32.includes("host.fetch") && cpSrc32.includes("allowed_hosts") && cpSrc32.includes("https_only") && cpSrc32.includes("confirm_permissions=true"), "static contract");
+      check("v32 install/registry/approval/backup wiring present (code_plugin type, confirm_permissions, code__ tools, unattended deny)", extSrc32.includes("code_plugin") && extSrc32.includes("inspect_code_plugin_zip") && extSrc32.includes("install_local_zip_with_permissions") && extSrc32.includes("registry_install_with_permissions") && toolsSrc32.includes("crate::codeplugin::execute_code_tool") && approvalSrc32.includes("code_known") && agentSrc32.includes("code__<plugin>__<tool>") && serverSrc32.includes("/api/extensions/code-plugins/inspect") && serverSrc32.includes("api_extension_code_toggle") && storeSrc32.includes("backup import must disable all code plugins") || storeSrc32.includes("code plugins auto-enabled"), "static contract");
+      check("v32 UI has code plugin section/badges/permission dialog/confirm_permissions", uiSrc32.includes('id="groupCodePlugins"') && uiSrc32.includes("renderCodePluginCard") && uiSrc32.includes("代码插件") && uiSrc32.includes("codePermissionDialogMessage") && uiSrc32.includes("confirm_permissions: true") && uiSrc32.includes("installLocalCodePluginExt") && uiSrc32.includes("code__"), "static contract");
     }
   } catch (e) {
     check("acceptance run completed", false, e.stack || e.message);

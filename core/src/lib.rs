@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod approval;
 pub mod auto_memory;
+pub mod codeplugin;
 pub mod context;
 pub mod compact;
 pub mod endpoint;
@@ -29,7 +30,7 @@ pub const UI_HTML: &str = include_str!("../ui/index.html");
 /// Version reported in the User-Agent header.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Android versionCode of this build (manual update manifest compares against this).
-pub const VERSION_CODE: u64 = 31;
+pub const VERSION_CODE: u64 = 32;
 
 /// Standard base64 with padding (for data: URLs).
 pub fn base64_encode(input: &[u8]) -> String {
