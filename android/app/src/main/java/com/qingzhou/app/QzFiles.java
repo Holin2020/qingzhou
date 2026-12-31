@@ -87,6 +87,30 @@ public final class QzFiles {
         } });
     }
 
+    /** v38: lazy Shizuku preference sync; false removes SDK listeners without loading SDK when never enabled. */
+    @JavascriptInterface
+    public void setShizukuEnabled(final boolean on) {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try { QzShizuku.setEnabled(act.getApplicationContext(), on); } catch (Throwable ignored) {}
+        } });
+    }
+
+    /** v38: narrow Shizuku authorization request (official SDK requestPermission, main thread). */
+    @JavascriptInterface
+    public void requestShizukuPermission() {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try { QzShizuku.requestPermissionFromUi(act, QzShizuku.isEnabled()); } catch (Throwable ignored) {}
+        } });
+    }
+
+    /** v38: open user-installed Shizuku app; never downloads/installs/bundles it. */
+    @JavascriptInterface
+    public void openShizukuApp() {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try { QzShizuku.openShizukuApp(act); } catch (Throwable ignored) {}
+        } });
+    }
+
     /** v33: open the visible in-app browser panel (no URL/token/JS bridge exposed). */
     @JavascriptInterface
     public void openBrowser() {

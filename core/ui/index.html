@@ -1111,6 +1111,19 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
           </div>
           <div class="hintline">开启后按 Home/最近任务或模型打开其他 App 时自动进入画中画（系统可能因 OEM 限制拒绝，进入前会 best-effort 尝试）；打开浏览器/设置/权限页等应用内界面不会误触发；旧悬浮球不再显示。读屏会排除轻舟自身界面/画中画节点，点击/输入/滑动若与画中画区域相交会被拒绝，手机截图会尽量遮住画中画区域或报错，避免误触/泄露。</div>
         </div>
+        <div class="phone-pip-box" id="phoneShizukuBox">
+          <label class="switch-row"><span class="switch-text"><span class="switch-title">Shizuku 可选增强（默认关闭，仅截图兜底）</span><span class="switch-sub">默认关闭、零开销：关闭时不调用 SDK/不注册监听。不捆绑、不下载、不安装 Shizuku 本体；只内置官方客户端 SDK。开启后，当无障碍/MediaProjection 截图不可用时，若你已自行安装并启动 Shizuku 且完成授权，会通过 Shizuku 执行唯一固定命令 /system/bin/screencap -p 作为截图兜底，保存仍走工作区 4MB/PNG 校验；不提供任意 shell、不接受模型传入命令或参数。需要另外安装官方 Shizuku，并通过无线调试配对或电脑 ADB 启动（每次重启手机需重新激活）。</span></span><input class="toggle" type="checkbox" id="cfgPhoneShizuku" role="switch" aria-label="Shizuku 可选增强"></label>
+          <div class="phone-status-grid">
+            <div class="phone-status-row"><span>Shizuku 状态</span><b id="phoneShizukuBoxStatus">未启用</b></div>
+            <div class="phone-status-row"><span>服务版本</span><b id="phoneShizukuVersion">-</b></div>
+          </div>
+          <div class="phone-btn-row">
+            <button class="btn" id="btnPhoneShizukuOpen" type="button">打开 Shizuku App</button>
+            <button class="btn" id="btnPhoneShizukuRequest" type="button">请求授权</button>
+          </div>
+          <div class="hintline" id="phoneShizukuMsg"></div>
+          <div class="hintline">引导：① 从官方渠道自行安装 Shizuku（本应用不下载/不捆绑/不安装）；② 通过无线调试配对启动，或连接电脑用 ADB 启动 Shizuku；③ 每次手机重启后需重新激活 Shizuku；④ 回到这里点「请求授权」并在系统弹窗中允许。拒绝/未运行/服务被杀/binder 断开时会显示明确中文原因并刷新状态，旧无障碍/MediaProjection 截图仍可用。仅新增 Shizuku 客户端自定义签名权限，不新增危险权限。</div>
+        </div>
       </div>
 
       <div class="group">
@@ -3404,6 +3417,7 @@ function renderPermMode(){
 let phoneEnabled = false;
 let phoneAuto = false;
 let phonePip = false;
+let phoneShizuku = false;
 let phoneStateData = null;
 const OVERLAY_MODE = (function(){ try { return new URLSearchParams(location.search || "").get("overlay") === "1"; } catch(e){ return false; } })();
 function initOverlayModeUi(){
@@ -3420,10 +3434,11 @@ window.qzSetPip = function(on){
   } catch(e) {}
 };
 function renderPhoneUi(cfg){
-  if (cfg) { phoneEnabled = !!cfg.phone_control_enabled; phoneAuto = !!cfg.phone_auto_operate; if (typeof cfg.phone_pip_enabled === "boolean") phonePip = !!cfg.phone_pip_enabled; if (typeof cfg.phone_overlay_enabled === "boolean" && cfg.phone_overlay_enabled === true) phonePip = true; }
+  if (cfg) { phoneEnabled = !!cfg.phone_control_enabled; phoneAuto = !!cfg.phone_auto_operate; if (typeof cfg.phone_pip_enabled === "boolean") phonePip = !!cfg.phone_pip_enabled; if (typeof cfg.phone_overlay_enabled === "boolean" && cfg.phone_overlay_enabled === true) phonePip = true; if (typeof cfg.phone_shizuku_enabled === "boolean") phoneShizuku = !!cfg.phone_shizuku_enabled; }
   else if (phoneStateData) {
     if (typeof phoneStateData.phone_control_enabled === "boolean") { phoneEnabled = !!phoneStateData.phone_control_enabled; phoneAuto = !!phoneStateData.phone_auto_operate; }
     if (typeof phoneStateData.phone_pip_enabled === "boolean") phonePip = !!phoneStateData.phone_pip_enabled;
+    if (typeof phoneStateData.phone_shizuku_enabled === "boolean") phoneShizuku = !!phoneStateData.phone_shizuku_enabled;
   }
   const sw = $("cfgPhoneControl"); if (sw) sw.checked = phoneEnabled;
   const au = $("cfgPhoneAuto");
@@ -3443,6 +3458,24 @@ function renderPhoneUi(cfg){
     }
     $("phonePipStatus").textContent = txt;
   }
+  const sSh = phoneStateData || {};
+  const shBridge = !!(window.QzFiles && typeof window.QzFiles.setShizukuEnabled === "function");
+  const shz = $("cfgPhoneShizuku");
+  if (shz) { shz.checked = phoneShizuku; shz.disabled = !shBridge; }
+  const shState = sSh.shizuku_state || "disabled";
+  const shLabelMap = { disabled: "未启用", not_installed: "未安装", not_running: "已安装未运行", not_authorized: "未授权", authorized: "已授权", unavailable: "不可用" };
+  let shLabel;
+  if (!shBridge) shLabel = "仅 Android 可检测";
+  else if (typeof sSh.shizuku === "string" && sSh.shizuku.length > 0) shLabel = sSh.shizuku;
+  else shLabel = shLabelMap[shState] || "未启用";
+  if ($("phoneShizukuStatus")) $("phoneShizukuStatus").textContent = shLabel;
+  if ($("phoneShizukuBoxStatus")) $("phoneShizukuBoxStatus").textContent = shLabel;
+  if ($("phoneShizukuVersion")) $("phoneShizukuVersion").textContent = (sSh.shizuku_version && sSh.shizuku_version > 0) ? ("v" + sSh.shizuku_version) : "-";
+  if ($("phoneShizukuMsg")) $("phoneShizukuMsg").textContent = (shBridge && phoneShizuku) ? String(sSh.shizuku_message || (sSh.shizuku_state === "authorized" ? "Shizuku 已授权；仅在旧截图不可用时作为兜底。" : "")) : (shBridge ? "" : "Shizuku 仅在 Android App 内可用；本机不提供截图兜底。");
+  const shReq = $("btnPhoneShizukuRequest");
+  if (shReq) shReq.disabled = !shBridge || !phoneShizuku || shState !== "not_authorized";
+  const shOpen = $("btnPhoneShizukuOpen");
+  if (shOpen) shOpen.disabled = !shBridge;
   if ($("overlayPhoneStatus")) $("overlayPhoneStatus").textContent = phoneEnabled ? "手机操控：已开启" : "手机操控：已关闭";
   if ($("overlayStopPhone")) $("overlayStopPhone").disabled = !phoneEnabled;
   if ($("phoneBadge")) $("phoneBadge").textContent = phoneEnabled ? "已开启" : "默认关闭";
@@ -3450,7 +3483,6 @@ function renderPhoneUi(cfg){
   const s = phoneStateData || {};
   if ($("phoneAccessibilityStatus")) $("phoneAccessibilityStatus").textContent = s.accessibility_connected ? "已连接" : (s.accessibility_enabled ? "系统已开启（未连接）" : (s.available ? "未开启" : "未检测到（仅 Android）"));
   if ($("phoneProjectionStatus")) $("phoneProjectionStatus").textContent = s.media_projection_active ? "正在截屏（单次授权中）" : "按需授权（每次 MediaProjection 截图前系统确认）";
-  if ($("phoneShizukuStatus")) $("phoneShizukuStatus").textContent = "暂未接入（v38 可选）";
   if ($("phoneBridgeStatus")) $("phoneBridgeStatus").textContent = s.available ? "已连接" : (s.error ? "未连接：" + s.error : "未连接（仅 Android）");
 }
 async function refreshPhoneState(){
@@ -3478,6 +3510,13 @@ async function savePhoneControl(on){
     renderPhoneUi(null);
   }
 }
+function syncShizukuNativeFromConfig(cfg){
+  try {
+    const on = !!(cfg && cfg.phone_shizuku_enabled);
+    phoneShizuku = on;
+    if (window.QzFiles && typeof window.QzFiles.setShizukuEnabled === "function") window.QzFiles.setShizukuEnabled(on);
+  } catch(e) {}
+}
 function syncPipNativeFromConfig(cfg){
   try {
     const on = !!(cfg && cfg.phone_pip_enabled);
@@ -3496,6 +3535,20 @@ async function savePhonePip(on){
     showToast(phonePip ? "画中画小窗已开启；离开轻舟时自动缩成系统画中画" : "画中画小窗已关闭", "ok");
   } catch(e) {
     showToast("切换画中画小窗失败：" + e.message, "bad");
+    renderPhoneUi(null);
+  }
+}
+async function savePhoneShizuku(on){
+  try {
+    const c = await api("/api/config", {method:"POST", headers:J, body: JSON.stringify({phone_shizuku_enabled: !!on})});
+    phoneShizuku = !!c.phone_shizuku_enabled;
+    if (window.QzFiles && typeof window.QzFiles.setShizukuEnabled === "function") window.QzFiles.setShizukuEnabled(phoneShizuku);
+    else if (on) showToast("Shizuku 增强仅在 Android App 内可用", "warn");
+    renderPhoneUi(null);
+    setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 700);
+    showToast(phoneShizuku ? "Shizuku 增强已开启；请确认已安装并启动 Shizuku 后请求授权" : "Shizuku 增强已关闭（已解除监听，不保留后台调用）", "ok");
+  } catch(e) {
+    showToast("切换 Shizuku 增强失败：" + e.message, "bad");
     renderPhoneUi(null);
   }
 }
@@ -3636,6 +3689,7 @@ async function loadConfig(){
   approvalMode = c.approval_mode || "cautious"; renderPermMode();
   renderPhoneUi(c);
   syncPipNativeFromConfig(c);
+  syncShizukuNativeFromConfig(c);
   refreshPhoneState();
   if ($("cfgAutoMemory")) $("cfgAutoMemory").checked = !!c.auto_memory;
   if ($("cfgMemoryExpand")) $("cfgMemoryExpand").checked = c.memory_semantic_expand !== false;
@@ -4102,7 +4156,7 @@ async function reloadAfterBackupImport(res){
   sessionId = null; clearChat(); renderSessionSummary("", 0, 0); showEmpty(true); $("title").textContent = "轻舟";
   await loadWorkspaces();
   await loadConfig();
-  try { const cfgAfterImp = await api("/api/config"); syncPipNativeFromConfig(cfgAfterImp); renderPhoneUi(cfgAfterImp); } catch(e) {}
+  try { const cfgAfterImp = await api("/api/config"); syncPipNativeFromConfig(cfgAfterImp); syncShizukuNativeFromConfig(cfgAfterImp); renderPhoneUi(cfgAfterImp); } catch(e) {}
   await loadTodos(); await loadMemory(); await loadWorkspace(); await loadScheduler(); await loadNativeStatus();
   const d = await api("/api/sessions");
   if (d.sessions.length) await openSession(d.sessions[0].id); else await newSession();
@@ -5986,6 +6040,19 @@ if ($("cfgPhoneControl")) $("cfgPhoneControl").onchange = async function(){
 };
 if ($("cfgPhoneAuto")) $("cfgPhoneAuto").onchange = function(){ togglePhoneAuto($("cfgPhoneAuto").checked).catch(function(e){ showToast("切换高风险子开关失败：" + e.message, "bad"); }); };
 if ($("cfgPhonePip")) $("cfgPhonePip").onchange = function(){ savePhonePip($("cfgPhonePip").checked).catch(function(e){ showToast("切换画中画小窗失败：" + e.message, "bad"); }); };
+if ($("cfgPhoneShizuku")) $("cfgPhoneShizuku").onchange = function(){ savePhoneShizuku($("cfgPhoneShizuku").checked).catch(function(e){ showToast("切换 Shizuku 增强失败：" + e.message, "bad"); }); };
+if ($("btnPhoneShizukuOpen")) $("btnPhoneShizukuOpen").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.openShizukuApp === "function") { window.QzFiles.openShizukuApp(); }
+  else showToast("Shizuku 仅在 Android App 内可用；请通过官方渠道自行安装官方 Shizuku", "warn");
+};
+if ($("btnPhoneShizukuRequest")) $("btnPhoneShizukuRequest").onclick = function(){
+  if (!phoneShizuku) { showToast("请先开启 Shizuku 增强开关", "warn"); return; }
+  if (window.QzFiles && typeof window.QzFiles.requestShizukuPermission === "function") {
+    window.QzFiles.requestShizukuPermission();
+    showToast("已发起 Shizuku 授权请求，请在系统弹窗中允许；拒绝或服务未运行会显示原因", "ok");
+    setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 1200);
+  } else showToast("Shizuku 仅在 Android App 内可用", "warn");
+};
 if ($("overlayStopPhone")) $("overlayStopPhone").onclick = function(){ savePhoneControl(false).catch(function(e){ showToast("停止操控失败：" + e.message, "bad"); }); };
 if ($("btnPhoneAccessibility")) $("btnPhoneAccessibility").onclick = function(){
   if (window.QzFiles && typeof window.QzFiles.openAccessibilitySettings === "function") { window.QzFiles.openAccessibilitySettings(); setTimeout(function(){ refreshPhoneState(); }, 900); }

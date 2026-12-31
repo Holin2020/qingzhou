@@ -23,7 +23,16 @@
 - v35 起包含 **手机操控高风险误判修复（P0）**、**审批允许/拒绝按钮固定可见（P0-2）** 与 **悬浮聊天小窗**：com.qingzhou.app 自身界面（主界面/悬浮小窗/BrowserActivity）绝不作为高风险拦截对象；普通 App 只拦明确危险确认场景（安装/支付/清除数据/权限授予的短语+确认按钮或对话框结构），不再因单个「权限/授权/授予/安装/删除/支付」字误报；phone_open_app 只校验目标包名/应用名，不检查当前屏幕。审批「允许/拒绝」操作区移出可滚动 .step-detail，作为审批 step 内同级固定区域，长参数不再把按钮顶到滚动区底部。新增悬浮小窗（默认关，系统「显示在其他应用上层」特殊权限；独立于手机操控总开关；复用现有核心会话/API，无 QzFiles/JS 接口；每次 phone_snapshot/screenshot/动作前自动隐藏并在 finally 恢复；快照排除轻舟自身小窗节点）。复核又加固：审批在长 trace 的 .steps 滚动容器中自动滚到底显示按钮；安装确认短语允许确定/确认/继续按钮；phone_open_app(app_name) 先经 Android resolve_app 解析包名再由 Rust 拒绝敏感系统包；悬浮小窗隐藏失败/超时对所有 phone 工具 fail-closed（仍 finally restore），agent 隐藏期间 sync/show 不会提前恢复。详见下文「v35」。
 - v36 起新增 **download_file 下载能力**与 **浏览器重做（地址栏/最近浏览历史/后台保活/受控手动下载）**：download_file 仅公网 https，SSRF+逐跳 DNS 固定，流式保存二进制到当前工作区 downloads/<安全文件名>（默认上限 20MB/硬上限 50MB，重名自动加后缀不覆盖，返回路径/字节/MIME/SHA-256，不自动打开/执行/安装，内容不写会话/审计）；谨慎每次确认、auto 按 approve_network 规则、full 自动允许写审计、定时任务禁用；提交改为原子 no-replace（Linux/Android hard_link、Windows MoveFileExW 不覆盖、CSPRNG 128 位 create_new 临时文件），修复检查后创建同名文件的 TOCTOU。浏览器顶栏新增可编辑地址栏（https/域名/自动补 https/搜索词）、前进后退/刷新停止/进度/标题/历史/清除/关闭；最近浏览历史 ≤20 条存 app 私有 SharedPreferences（过滤敏感 query，不写日志），输入选项气泡显示「继续上次浏览」；后台用 BrowserForegroundService 保活并显示「轻舟正在使用浏览器」通知（查看/停止），切后台/回聊天仍可 snapshot/click/type/scroll/历史操作，后台截图明确报错不保存空白；手动下载经 App 自有 Rust 核心 loopback `/api/browser-download`（token+127.0.0.1；与 download_file 同套 https/SSRF/逐跳重定向重校验/DNS 全地址校验+pin/无代理/流式硬上限 200MB/临时文件清理/原子不覆盖，目标严格限定 App 专属外部 Download 目录），不再使用 Android DownloadManager，无新增权限；详见下文「v36」。
 - v37 起以 **Android 系统画中画（PiP）为主方案** 重做跨 App 聊天小窗，并退役旧悬浮小窗：设置→对话→手机操控新增「画中画小窗（系统 PiP 跨 App 聊天）」（`phone_pip_enabled`，默认关；无 PiP 设备禁用并显示原因）；开启后按 Home/最近任务或 phone_open_app 打开其他 App 时自动进入 9:16 系统 PiP（Android 12+ `setAutoEnterEnabled`，旧版本 `onUserLeaveHint`），复用同一个 MainActivity/WebView/会话/SSE，不再有第二 WebView/会话不同步；PiP 内输入框可打字（软键盘在窗口外）并发送，展开回全屏恢复完整 UI；浏览器/设置/权限页等应用内 Activity 不误触发 PiP。旧 `phone_overlay_enabled=true` 升级自动迁移为 `phone_pip_enabled=true` 并强制关闭旧 overlay；旧悬浮窗 UI 入口移除、QzOverlay 不再 sync/自动显示（文件保留用于 fail-closed hide/restore 安全回归），备份导入强制两者 false。读屏排除所有轻舟自身包/PiP 节点并优先选非自身目标 App，只有自身窗口时明确报无目标；手势/点击/输入若与 PiP 区域相交拒绝并提示先收起/展开 PiP；截图对 PiP 区域画黑矩形遮罩并返回「已遮罩画中画区域」，无法取得区域时报错不返回带小窗截图。`phone_open_app` 应用名匹配增强（NFKC 全半角/trim/空白/大小写/精确优先，多候选返回候选包名列表且不启动），打开外部 App 前 best-effort 进入 PiP，保留解析后敏感包拦截。Manifest 仅加 PiP 属性/configChanges，无新增权限（仍 12 项）。详见下文「v37」。v37 复核修复：own_only 空包名与 root==null 未知窗口均 fail-closed 拒绝全部坐标/输入/按键/等待动作；PiP bounds 在每次 status/snapshot/截图前主线程同步重算并用真实屏幕尺寸换算遮罩；PiP 有效但 bounds 无效时动作 fail-closed；MainActivity onCreate 不再信任旧 SharedPreferences，核心确认后才启用 PiP，导入/配置重载立即同步原生。
+- v38 起新增 **Shizuku 轻量可选增强（默认关闭，仅截图兜底）**：只内置官方客户端 SDK 13.1.5（api/provider 及其 aidl/shared 类，android/libs 共 4 个 jar 59,562 字节；不包含也不下载/捆绑/安装 Shizuku 本体或服务）。配置 phone_shizuku_enabled 默认 false，备份导入强制 false；关闭时不调用 SDK/不注册监听、无 Service/轮询/常驻线程（仅必要 ContentProvider 声明由系统实例化）。设置→手机操控显示 Shizuku 状态（未启用/未安装/已安装未运行/未授权/已授权/不可用），提供打开 Shizuku App、官方 SDK 请求授权与无线调试/ADB/重启需重新激活引导；拒绝/服务死亡/binder 断开有中文提示并刷新。开启且已授权时，仅当无障碍/MediaProjection 截图不可用才走核心 /shizuku/screencap 兜底：Java 通过 Shizuku 服务新建进程执行唯一固定 argv /system/bin/screencap -p（无 shell、无用户参数、不暴露给模型），流式读取上限 4MB、写 app 私有 cache 临时文件后读回校验 PNG/4MB（finally 删除），PiP 活动时用刷新 bounds 与真实屏幕尺寸画黑块遮罩；失败保留原错误并明确 Shizuku 原因，主路径成功不调用 Shizuku；手机操控总开关关闭时不执行。Rust phone_status 与 /api/phone/state 返回 shizuku 状态扁平字段（无 token）。无新增危险权限（仅合并 provider 自定义签名权限 moe.shizuku.manager.permission.API_V23，uses-permission 12→13）；dex 增量实测 53,136 字节，低于 150KB 限额；Shizuku 官方包名 moe.shizuku.privileged.api（由 SDK 常量 ShizukuProvider.MANAGER_APPLICATION_ID 取得）。详见下文「v38」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
+
+## 任务收尾清理（长期规范）
+
+- 每次任务完成后停掉自己启动的测试与服务进程（测试 core、mock 服务、临时浏览器等）。
+- 清理本次产生的不可复用文件：debug incremental/build 等构建缓存、临时 profile/日志/截图、中间脚本、下载临时物。
+- 保留最终与旧版本 APK、模型权重、用户数据（会话/工作区/记忆/上传）、必要的源码备份/回滚点、发布用注册表与签名材料、可复用工具链。
+- 不删除被占用或不确定的文件，不动用户其它项目、进程、模型与下载。
+- 每次回报写明本次清理了什么、释放了多少空间、还剩什么占用。
 
 ## 目录
 
@@ -54,10 +63,11 @@
                            v35 新增 QzOverlay（悬浮球/紧凑聊天小窗、自动隐藏/恢复、无障碍自身排除）与 res/values/ids.xml
                            v36 新增 BrowserSession（进程级浏览器会话/后台保活/地址栏校验/截图限制）、BrowserForegroundService（通知 查看/停止）、BrowserHistory（最近 20 条安全历史）、QzDownload（经核心 loopback 受控下载，不使用系统 DownloadManager）
                            v37 MainActivity 支持系统 PiP（9:16、setAutoEnterEnabled/onUserLeaveHint、qzSetPip 紧凑模式、外部启动前 best-effort PiP、内部导航不误触发）；QzAccessibilityService 排除自身包/PiP 并报告 PiP bounds；QzPhoneBridge 增加 PiP 状态/截图黑块遮罩/NFKC 多候选匹配；旧 QzOverlay 不再启用
+                           v38 QzShizuku（懒加载 Shizuku 客户端/固定 screencap 兜底/状态监听与释放）；QzFiles 增加 setShizukuEnabled/requestShizukuPermission/openShizukuApp；android/libs Shizuku 13.1.5 四个 classes jar；Manifest 合并自定义 QzShizukuProvider（继承 SDK ShizukuProvider，attachInfo/onCreate 先禁用自动 Sui 初始化）、V3_SUPPORT、queries package moe.shizuku.privileged.api、custom API_V23 权限
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v37 更新清单（指向 GitHub Release 的 qingzhou-v37.apk；SHA-256/大小已随签名 APK 核对）
+    update.json            v38 更新清单（指向 GitHub Release 的 qingzhou-v38.apk；SHA-256/大小已随签名 APK 核对）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -71,8 +81,8 @@
 
 ## 测试
 
-    cd core && cargo test                      # 270 个单测（v37）
-    node tests/acceptance.mjs                  # 端到端验收 739 项（v37；用假模型 + 本地 mock 手机/浏览器/MCP/扩展注册表，不碰真 key）
+    cd core && cargo test                      # 272 个单测（v38）
+    node tests/acceptance.mjs                  # 端到端验收 755 项（v38；用假模型 + 本地 mock 手机/浏览器/MCP/扩展注册表，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
     node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27–v30 权限模式 / Office / 手机操控设置 UI 专项（47 PASS）
     node tests/v31-mcp-ui-harness.mjs core/ui/index.html <运行中的URL>  # v31 MCP 设置管理/授权/脱敏 UI 专项（47 PASS）
@@ -81,7 +91,9 @@
     node tests/v35-ui-harness.mjs core/ui/index.html <运行中的URL> # v37 更新后的 v35 审批按钮结构/高风险/旧悬浮退役与 PiP 静态契约 UI 专项（58 PASS）
     node tests/v36-browser-download-ui-harness.mjs core/ui/index.html <运行中的URL> # v37 回归：浏览器历史入口/下载脱敏/后台服务 + PiP 静态契约 UI 专项（70 PASS）
     node tests/v37-ui-harness.mjs core/ui/index.html <运行中的URL> # v37 PiP 开关/不可用状态/紧凑 class/静态契约 UI 专项（82 PASS）
-    node t/run-ui-harness-v37.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 + v35 + v36 + v37 UI harness（v37）
+    node tests/v38-ui-harness.mjs core/ui/index.html <运行中的URL> # v38 Shizuku 状态/开关/引导/请求授权/打开 App/静态契约 UI 专项（97 PASS）
+    node t/run-ui-harness-v38.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 + v35 + v36 + v37 + v38 UI harness（v38）
+    node t/v38-shizuku-edge.mjs               # Edge 390×844 Shizuku 四状态/按钮/开关/浅色夜航/无溢出/无 console error（13 PASS；截图 tests/artifacts/v38-shizuku/）
     node t/v37-pip-edge.mjs                   # Edge 390×844 PiP 设置 + 300×400 紧凑聊天/输入发送可见/主题/无溢出无裸 CSS/无 console error（8 PASS；截图 tests/artifacts/v37-pip/）
     node t/v36-browser-edge.mjs               # Edge 390×844 浏览器继续上次/历史入口视觉/溢出/无 console error（5 PASS；截图 tests/artifacts/v36-browser/）
     node t/v35-overlay-edge.mjs               # Edge 390×844 审批长参数/长 trace 自动滚动按钮可见/悬浮设置/overlay=1 紧凑聊天/主题/无溢出（11 PASS；截图 tests/artifacts/v35-overlay/）
@@ -249,6 +261,56 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+
+## v38 改动（2026-12-31）：Shizuku 轻量可选增强（默认关闭，仅固定 screencap 截图兜底）
+
+版本 0.38.0 / versionCode 38；根代理已构建并签名 `android/dist/qingzhou-v38.apk`（3,643,606 bytes，SHA-256 `019eb7066ef9ce0b14b5e5e04a7a8bb09bcebc191fdd6cc262e5e109c42c3635`，较 v37 APK 增量 32,768 bytes≤150KB），`update.json` 已更新到 v38 / 0.38.0；保留 android/dist v1–v37 APK；tests 版本夹具 38/39。
+
+### A. Shizuku 是什么、为何可选、轻量边界
+
+- Shizuku 是用户自行安装并启动的独立 App/服务（通常以 shell 权限运行，需无线调试配对或电脑 ADB 启动，每次重启手机需重新激活）；轻舟只内置官方客户端 SDK（dev.rikka.shizuku:api/provider 13.1.5 及其必需 aidl/shared 类），绝不把 Shizuku 本体、服务、守护进程、启动脚本打包进 APK，不自动下载/安装/捆绑。
+- 实际 SDK 文件（android/libs/，解包 AAR 的 classes.jar，来自 Maven Central 同版本 13.1.5）：
+  - shizuku-api-13.1.5.jar 25,678 字节 (sha256 4315fcd853f487321548be5a997749fe43105fa29aaaa6f6e7a8cdc958a38357)
+  - shizuku-aidl-13.1.5.jar 25,083 字节 (584945c98f21b0c4e3ccdb74b51528f89852174c30bb2a4786c43a8ca456e496)
+  - shizuku-shared-13.1.5.jar 2,130 字节 (8557b8c715d374f8da18e148ca5b971d1c7435e91447e6d4f7664403c7328760)
+  - shizuku-provider-13.1.5.jar 6,671 字节 (35aee86b938cb8d06b315c9d73c30f41ec7cfdc10009a5de83733bc5c4db5051)
+  - 合计 59,562 字节（POM 的 androidx.annotation 仅编译期注解，未引入运行时重依赖；javac -source 8 -target 8 无需 annotation jar 即通过）。用 Android build-tools d8 实测：不加 SDK jar 的 classes.dex 182,812 字节，加 4 个 SDK jar 后 235,948 字节，**增量 +53,136 字节（约 52.1KB）**，低于约 150KB 限额；无额外资源；不含任何 Shizuku 服务端/守护进程类。
+  - build-apk.ps1 已更新：javac -classpath 加 android/libs/*.jar；d8 输入为 classes.jar + 4 个 SDK jar 合并 dex；版本默认 38 / 0.38.0 / qingzhou-v38.apk。
+- Manifest 合并（按官方 SDK 文档与 provider AAR manifest）：application 内声明自定义子类 com.qingzhou.app.QzShizukuProvider（extends rikka.shizuku.ShizukuProvider），authorities=com.qingzhou.app.shizuku、multiprocess=false、enabled=true、exported=true、android:permission=android.permission.INTERACT_ACROSS_USERS_FULL；meta-data moe.shizuku.client.V3_SUPPORT=true；query package moe.shizuku.privileged.api（官方 Shizuku App 包名，与 SDK ShizukuProvider.MANAGER_APPLICATION_ID 一致）保持 Android 11+ 对 Shizuku App 可见；uses-permission 仅新增 provider 所需的 moe.shizuku.manager.permission.API_V23（自定义/签名级权限，非 Android 危险权限；uses-permission 12→13），未新增 CAMERA/存储/短信等危险权限；QzShizuku.PACKAGE 直接引用 ShizukuProvider.MANAGER_APPLICATION_ID（静态断言 == "moe.shizuku.privileged.api"），isInstalled/openShizukuApp/status/screencap 均使用正确包名；原有 <queries> MAIN/LAUNCHER、PiP、BrowserForegroundService、SYSTEM_ALERT_WINDOW 保留。provider 的 android:permission 属性是访问保护，不是 uses-permission；系统按必要 ContentProvider 声明实例化它（关闭开关时不调用任何 SDK 方法/监听/线程，仅该 Provider 声明存在）。
+- 默认关闭不初始化 Sui：QzShizukuProvider 在 attachInfo(Context,ProviderInfo) 与 onCreate() 中都先调用 ShizukuProvider.disableAutomaticSuiInitialization() 再调用 super（SDK 默认 enableSuiInitialization=true，onCreate 会走 Sui.isSui()/Sui.init()；禁用后 onCreate 直接返回 true，不初始化 Sui、不通过 Sui 触达特权 binder）。Provider 仍由系统按必要声明实例化，但只做最小初始化/配置校验；关闭开关时轻舟代码不调用任何 SDK 方法、不注册监听、无新增 Service/线程。
+- 延迟加载与零常驻：QzShizuku 把 SDK listener 对象放在 nested Holders 类；phone_shizuku_enabled=false 时 Rust 不调用任何 /shizuku/* 端点，Java setEnabled(false) 在从未启用时直接返回、不加载 Shizuku 类；没有新增 Service/前台服务/进程/轮询线程。开启后第一次状态/请求/截图时才 ensureListeners（BinderReceivedSticky / BinderDead / RequestPermissionResult 三个监听各注册一次），关闭开关或备份导入 false 时 remove 三个监听并清理事件状态，不保留后台调用。核心桥接仍复用既有 QzPhoneBridge loopback+token，不暴露 token/命令接口。
+
+### B. 配置、状态与 UI
+
+- 配置：Config/ConfigPublic 新增 phone_shizuku_enabled，默认 false；/api/config 支持布尔读写（非布尔报错）；备份导入强制 false（不自动启用 Shizuku）。/api/phone/state 返回 phone_shizuku_enabled、shizuku（中文状态标签）、shizuku_state（disabled/not_installed/not_running/not_authorized/authorized/unavailable）、shizuku_installed/running/authorized/version/message/event/shizuku_info（不暴露 token）。phone_status 文本同步显示 Shizuku 可选兜底开关与状态/说明。
+- 状态判定：未启用（disabled）→ 未安装（未找到 moe.shizuku.privileged.api）→ 已安装未运行（pingBinder=false）→ 未授权（checkSelfPermission != GRANTED）→ 已授权（running+granted）；异常/桥接不可用显示「不可用」+原因。binder death 事件保留「Shizuku 服务已断开（可能已停止或重启），请重新启动 Shizuku 并刷新状态」；授权结果监听区分允许/拒绝（拒绝提示重新请求授权）。
+- 官方 SDK 流程：Shizuku.pingBinder/checkSelfPermission；Shizuku.requestPermission(0) 在 UI 线程发起（QzPhoneBridge /shizuku/request 与 QzFiles.requestShizukuPermission 均可）；addBinderReceivedListenerSticky/addBinderDeadListener/addRequestPermissionResultListener 仅启用后注册，remove* 在关闭时解除。
+- 设置→手机操控新增「Shizuku 可选增强（默认关闭，仅截图兜底）」开关、状态/服务版本、打开 Shizuku App、请求授权按钮、中文引导（自行安装官方 Shizuku、无线调试配对或电脑 ADB 启动、每次重启需重新激活、回到这里请求授权并在系统弹窗允许）；拒绝/未运行/已安装未运行/已授权/服务被杀均有明确状态与说明。无 QzFiles（桌面/无 Android bridge）时开关和打开按钮禁用并显示「仅 Android 可检测/可用」，不崩溃不误调；请求授权仅在已开启且状态=未授权时可点。UI 样式在唯一 <style>，390 宽浅色/夜航无溢出。
+
+### C. screencap 兜底（唯一 Shizuku 能力）与安全边界
+
+- Rust phone_screenshot 原有路径（无障碍截图 API30+ / MediaProjection 按需授权）不变，仍遵守手机操控总开关、既有 read-only 审批规则、4MB/PNG/工作区保存/审计脱敏；只有原路径返回失败/不可用时，且 phone_shizuku_enabled=true，才调用桥 /shizuku/screencap（body {"enabled":true}，超时 20s）。原路径成功绝不调用 Shizuku；Shizuku 关闭时零 /shizuku 调用、保留原错误。Shizuku 不可用/未授权/服务死亡/超时/超限时返回「手机截图失败：原错误；Shizuku 兜底失败：原因」，不写文件。
+- Java QzShizuku.screencapJson：先 status 校验 enabled/authorized；通过 Shizuku.getBinder() + IShizukuService.Stub.asInterface + IRemoteProcess.newProcess 执行**唯一固定 argv** new String[]{"/system/bin/screencap","-p"}（无 shell、无 -c、无 Runtime.exec/ProcessBuilder、无模型可控命令或参数）；15s watchdog 超时 destroy；输出流累计 >4,194,304 字节立即终止并清理；非 0 exit 返回中文错误（含截断 stderr）；数据写入 app 私有 cache 临时 PNG，读回后再校验 PNG 魔数/宽高（≤20000）/4MB，finally 一定删除临时文件；返回 base64/width/height/source=shizuku，不返回临时路径、不写日志。手机操控总开关关闭时 Rust 在入口拒绝，绝不触发桥。
+- PiP 安全回归：Shizuku 截图若 MainActivity.isPipActive()，同步调用 refreshPipBounds 获取最新 bounds（不可用/无效则报「无法保证截图不含小窗」错误不返回图），用 BitmapFactory 解码后按真实屏幕尺寸（getMaximumWindowMetrics API30+ / Display.getRealMetrics）画黑色矩形遮罩，重新编码 PNG 且仍 ≤4MB，返回 masked/masked_note；Rust 输出附加「已遮罩画中画区域（黑色矩形）」与来源说明「来源：Shizuku（固定白名单命令 screencap -p 兜底）」。
+- 不做第二项（不加 uiautomator/pm list/任意 shell/root 支持）；不要求也不引导 root。系统级敏感界面/高风险规则、手机动作审批/audit 完全未改动；Shizuku 截图是 phone_screenshot 只读路径，无额外审批。
+
+### D. 已知限制 / 真机待确认
+
+- 需用户自行安装官方 Shizuku 并通过无线调试/ADB 启动，重启后需重新激活；不同 Shizuku 版本/厂商后台限制可能拒绝 newProcess 或 binder；Shizuku 服务被杀/重启时需重新连接并刷新状态；授权弹窗/拒绝/重新请求的 OEM 文本差异；Android 11+ 包可见性对 moe.shizuku.privileged.api 查询；Shizuku screencap 作为 shell uid 的输出/权限与 OEM screencap 行为、PNG 大小/超时、PiP 遮罩位置；Shizuku 安装/打开 intent 在无 Shizuku 设备的提示；关闭开关后 SDK Provider 仍由系统声明但不调用方法/不注册监听；真实 APK 体积增量需根代理构建后核对（d8 实测 +53,136 字节，APK 增量预计同量级；如超过约 150KB 应停并回滚）。
+
+### D1. v38 复核修复（发布前）
+
+- 阻断：Shizuku App 包名修正为官方 moe.shizuku.privileged.api（QzShizuku.PACKAGE = rikka.shizuku.ShizukuProvider.MANAGER_APPLICATION_ID，并在 static 块断言等于 moe.shizuku.privileged.api），修复 isInstalled 恒 false / openShizukuApp 失败 / 永远 not_installed；Manifest <queries><package> 同步为 moe.shizuku.privileged.api；uses-permission moe.shizuku.manager.permission.API_V23 保持不变（权限名属 manager.permission 前缀，不是包名）。
+- 高优：新增 android/app/src/main/java/com/qingzhou/app/QzShizukuProvider.java（extends rikka.shizuku.ShizukuProvider），在 attachInfo(Context,ProviderInfo) 与 onCreate() 的最开始调用 ShizukuProvider.disableAutomaticSuiInitialization()，之后才 super.attachInfo/super.onCreate；Manifest provider android:name 改为 .QzShizukuProvider，authority/exported/permission/meta-data 不变。SDK 默认 enableSuiInitialization=true，onCreate 的 Sui.isSui()/Sui.init() 分支在 flag=false 时直接跳过；默认关闭不初始化 Sui、不主动绑定特权 binder（Provider 仍由系统实例化但只做最小配置校验）。
+- 复测：aapt2 compile/link=0；javac 0 错误（含 4 个 SDK jar）本项目 classes 132；d8 重新实测 classes.dex 仅项目 182,812 B、加 SDK 后 235,948 B，增量 53,136 B；acceptance 新增包名/Provider/Sui 静态断言（755/755）；UI harness v38 静态断言同步更新（97 PASS）；README 同步。
+
+### E. 测试（实际）
+
+- cd core && cargo test --offline：272 passed / 0 failed（v37 270 项全保留/旧状态断言更新 + v38 2 项：Shizuku 配置默认/开关/状态四态且关闭零桥调用、未授权/主路径成功/总开关关闭不调用 Shizuku；启用+授权主路径失败时固定 /shizuku/screencap 兜底保存 PNG 与组合错误）。
+- node tests/acceptance.mjs：755/755 passed（v37 739 项全保留/版本权限夹具更新 + v38 16 项：默认未启用零 /shizuku 调用、非布尔拒绝、四状态映射、启用+授权主失败兜底成功保存 PNG、关闭零调用保留原错误、启用未授权组合错误、主开关关闭拒绝且零调用、Manifest provider/API_V23/权限 13 无危险权限/版本 38、QzShizuku 固定 argv 无 Runtime/ProcessBuilder/监听/超时/清理/PiP 遮罩、包名 ShizukuProvider.MANAGER_APPLICATION_ID 与 QzShizukuProvider 禁用自动 Sui 静态断言、Java/Rust 集成、UI 契约、4 个 jar 共 59,562 字节与 build 脚本/版本）。
+- UI：t/run-ui-harness-v38.mjs -> ui-dom HARNESS DONE；v27 47、v31 47、v32 27、v33 24、v35 58、v36 70、v37 82、新增 v38 专项 97 PASS（v37 82 回归 + Shizuku 元素/四状态/无桥降级/请求授权/打开 App/开关同步/静态契约 15 项）。
+- Edge：t/v38-shizuku-edge.mjs 13 passed / 0 failed（390×844 Shizuku 未安装/已安装未运行/未授权/已授权四态、请求授权按钮启用/禁用、打开 App、无 QzFiles 降级禁用提示、浅色/夜航设置截图无溢出无裸 CSS、开关持久化并同步原生、无 console error）；截图 tests/artifacts/v38-shizuku/shizuku-settings-{light,night}.png。回归：t/v37-pip-edge 8、t/v35-overlay-edge 11、t/v36-browser-edge 5、t/v34-css-hotfix-edge 10、t/v33-browser-dom 20、t/v33-browser-visual 6 全过。
+- Android：aapt2 compile=0 / link=0（versionCode 38/0.38.0）；javac 0 错误（含 android/libs 4 个 SDK jar）、本项目 classes 132；d8 合并 4 个 SDK jar 成功，dex 增量 53,136 字节；Manifest uses-permission 13（仅新增 moe.shizuku.manager.permission.API_V23 自定义权限，无危险权限）；内联 JS（UTF-8）node --check exit 0，唯一 style 无裸 CSS；update.json 保持 37/0.37.0 未改；tests/logs 已从 before-v38 恢复。
 
 ## v37 改动（2026-12-31）：系统画中画 PiP 主方案 + 旧悬浮窗退役 + 读屏/截图/动作排除 + phone_open_app 匹配打磨
 
@@ -1745,6 +1807,8 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - 发布：Release v36（tag `v36`）asset `qingzhou-v36.apk`；`update.json` 更新到 36 / 0.36.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 - 已签名 APK v37（系统画中画 PiP 主方案 + 旧悬浮窗退役 + 读屏/截图/动作排除 + phone_open_app 匹配）：`android/dist/qingzhou-v37.apk`，3,610,838 bytes，arm64-v8a，versionCode 37 / versionName 0.37.0；SHA-256 `999172f515df53a8a49e7abe5455b73f008645eaa5fa994847330ade0675182f`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,203,768 bytes，SHA-256 `ee7715dae0e50d1b9b5dcd5cdae5f18c5094d5566ef430a091ca1e8c5babb910`；权限仍 12 项、<queries> 保留；Rust 270 单测 / acceptance 739 项 / UI v27 47 / v31 47 / v32 27 / v33 24 / v35 58 / v36 70 / v37 82 PASS / Edge v37 8 / v35 11 / v36 5 / v34 10 / DOM 20 / 视觉 6 通过；复核修复 own_only 空包名/root_unknown fail-closed、PiP bounds 每次同步现算+真实屏幕尺寸、pip_active 无有效 bounds 动作拒绝、备份导入/重启后原生 PiP 同步关闭。
 - 发布：Release v37（tag `v37`）asset `qingzhou-v37.apk`；`update.json` 更新到 37 / 0.37.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
+- 已签名 APK v38（Shizuku 轻量可选增强：只客户端 SDK 13.1.5、默认关闭、固定 screencap 兜底）：`android/dist/qingzhou-v38.apk`，3,643,606 bytes（较 v37 3,610,838 增加 32,768 bytes，≤150KB），arm64-v8a，versionCode 38 / versionName 0.38.0；SHA-256 `019eb7066ef9ce0b14b5e5e04a7a8bb09bcebc191fdd6cc262e5e109c42c3635`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,224,904 bytes，SHA-256 `9ac17cb7c996d0e4adee5a36585601353068b3a8cd6f90ef31effb286cf43f55`；权限 13 项（新增 moe.shizuku.manager.permission.API_V23 自定义签名级权限，非危险运行时权限，其余 12 项不变）；Rust 272 单测 / acceptance 755 项 / UI v27 47 / v31 47 / v32 27 / v33 24 / v35 58 / v36 70 / v37 82 / v38 97 PASS / Edge v38 13 / v37 8 / v35 11 / v36 5 / v34 10 / DOM 20 / 视觉 6 通过。
+- 发布：Release v38（tag `v38`）asset `qingzhou-v38.apk`；`update.json` 更新到 38 / 0.38.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

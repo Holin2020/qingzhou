@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 37,
-  "versionName": "0.37.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v37/qingzhou-v37.apk",
+  "versionCode": 38,
+  "versionName": "0.38.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v38/qingzhou-v38.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v37/qingzhou-v37.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v37/qingzhou-v37.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v38/qingzhou-v38.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v38/qingzhou-v38.apk"
   ],
-  "sha256": "999172f515df53a8a49e7abe5455b73f008645eaa5fa994847330ade0675182f",
-  "size": 3610838,
-  "notes": "轻舟 v37 已签名更新（0.37.0 / versionCode 37）\n- 系统画中画（PiP）主方案：设置→对话→手机操控「画中画小窗（系统 PiP 跨 App 聊天）」默认关；无 PiP 设备禁用并说明；开启后离开轻舟（Home/最近任务/切 App）或 phone_open_app 打开其他 App 时自动进入 9:16 PiP（Android 12+ setAutoEnterEnabled，旧版 onUserLeaveHint；内部跳转抑制不误触发）；复用同一个 MainActivity/WebView/同一会话与流式回复；点 PiP 展开恢复全屏；PiP 紧凑模式隐藏 header/设置，保留聊天/输入/发送，软键盘在窗口外可输入；不新增权限。\n- 旧自制悬浮小窗退役：升级时旧 phone_overlay_enabled=true 迁移为 phone_pip_enabled=true 并关闭旧 overlay；旧悬浮窗入口移除、不再自动显示；旧 overlay=1 仅惰性兼容；备份导入强制关闭 PiP/旧 overlay；原生 onCreate 不信任旧 SharedPreferences，仅在核心确认后启用，配置/备份重载立即同步原生。\n- 读屏/截图/动作排除：无障碍快照排除所有 com.qingzhou.app 自身窗口（主界面/旧 overlay/PiP），仅自身/root 未知 fail-closed；每次 snapshot/screenshot/动作前同步现算 PiP bounds（拖动/旋转后刷新）；tap/long_press/swipe/输入/按键与 PiP 区域相交（点/线段）拒绝并提示；pip_active 无有效 bounds 动作全拒；截图按真实屏幕尺寸换算并涂黑 PiP 区域返回遮罩说明，取不到有效 bounds 则报错不返回带小窗截图；全黑检测在遮罩前。\n- phone_open_app 匹配：<queries> 保留；NFKC/去空白/大小写归一，精确优先、每包去重；多候选返回 candidates 列表/错误不启动；resolve_app 后 Rust 敏感包二次校验；外启前 best-effort 进入 PiP。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 37 / versionName 0.37.0；权限仍 12 项。\n- 验证：Rust 270 单测 / acceptance 739 项 / UI 47+47+27+24+58+70+82 PASS / Edge 8+11+5+10+20+6 通过；javac 121 classes、aapt2 通过；真机 PiP 自动进出/软键盘输入发送/拖动旋转后遮罩/读屏排除/OEM 差异需安装确认。\n- 已知：PiP 截图仅按 bounds 黑块遮罩（best-effort，不是系统级隐藏），位置/比例真机需验证；PiP 外启前 enterPictureInPictureMode 可能受系统/后台限制；进程被杀后仅恢复安全 URL/配置。",
+  "sha256": "019eb7066ef9ce0b14b5e5e04a7a8bb09bcebc191fdd6cc262e5e109c42c3635",
+  "size": 3643606,
+  "notes": "轻舟 v38 已签名更新（0.38.0 / versionCode 38）\n- Shizuku 轻量可选增强（默认关闭，仅截图兜底）：只内置官方客户端 SDK 13.1.5（api/provider/aidl/shared 4 个 jar 共 59,562 字节），不包含/不下载/不捆绑/不安装 Shizuku 本体或服务；不新增 Service/FGS/进程/轮询线程，关闭时不调用 SDK、不注册监听；仅必要 ShizukuProvider 声明与自定义签名级权限 moe.shizuku.manager.permission.API_V23（非危险权限）。\n- 设置→手机操控显示 Shizuku 状态（未启用/未安装/已安装未运行/未授权/已授权/不可用）及版本；按钮打开 Shizuku App（未安装仅提示官方渠道，不自动下载）、显示安装/无线调试或 ADB 启动及每次重启需重新激活的引导、请求授权；关闭开关移除监听并清状态；备份导入强制关闭；新增 phone_shizuku_enabled 默认 false。\n- 仅做固定白名单 screencap 兜底：phone_screenshot 原无障碍/MediaProjection 路径优先；仅原路径失败且 Shizuku 已启用并授权时，通过 Shizuku 新进程执行固定命令 /system/bin/screencap -p（无 shell/-c/用户可控命令/参数），超时 15s 中止，stdout 4MB 上限，临时 PNG 校验后读取并清理，仍走 4MB/PNG/工作区路径校验；PiP 活动时同步刷新 bounds 并黑块遮罩（真实屏幕尺寸）；失败/未授权给组合中文错误且不写文件；不暴露 shell/root，不改变审批/审计/高风险规则。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 38 / versionName 0.38.0；APK 3,643,606 bytes（较 v37 +32,768 bytes，≤150KB）；权限 13 项（仅新增 Shizuku 自定义签名级权限，无新危险权限）。\n- 验证：Rust 272 单测 / acceptance 755 项 / UI 47+47+27+24+58+70+82+97 / Edge 13+8+11+5+10+20+6 通过；真机 Shizuku 安装/无线调试或 ADB 激活/重启重激活/授权弹窗/binder 死亡/screencap 输出与 OEM 差异/PiP 遮罩需安装确认。\n- 已知限制：Shizuku 仅可选截图兜底，不提供任意 shell、Root 或更多能力；默认关闭；用户需自行安装并激活 Shizuku；无 Shizuku 时无障碍+MediaProjection 路径照常。",
   "published_at": "2026-12-31",
   "min_version": "0.20.0"
 }

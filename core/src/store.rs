@@ -488,6 +488,10 @@ pub struct Config {
     /// Migrated from legacy phone_overlay_enabled=true on upgrade; backup import forces off.
     #[serde(default)]
     pub phone_pip_enabled: bool,
+    /// v38: optional Shizuku client screencap fallback (default off; backup import forces off;
+    /// no SDK listeners/status calls while disabled).
+    #[serde(default)]
+    pub phone_shizuku_enabled: bool,
     /// v31: remote HTTP MCP servers (secret stored here, never in public/backup).
     #[serde(default)]
     pub mcp_servers: Vec<McpServerConfig>,
@@ -539,6 +543,7 @@ impl Default for Config {
             phone_auto_operate: false,
             phone_overlay_enabled: false,
             phone_pip_enabled: false,
+            phone_shizuku_enabled: false,
             mcp_servers: Vec::new(),
             sources_migrated_v22: false,
         };
@@ -634,6 +639,7 @@ pub struct ConfigPublic {
     pub phone_auto_operate: bool,
     pub phone_overlay_enabled: bool,
     pub phone_pip_enabled: bool,
+    pub phone_shizuku_enabled: bool,
     pub mcp_servers: Vec<McpServerPublic>,
     pub tools_enabled: bool,
     pub auto_memory: bool,
@@ -1320,6 +1326,7 @@ impl Store {
             phone_auto_operate: c.phone_auto_operate,
             phone_overlay_enabled: c.phone_overlay_enabled,
             phone_pip_enabled: c.phone_pip_enabled,
+            phone_shizuku_enabled: c.phone_shizuku_enabled,
             mcp_servers: c.mcp_servers.iter().map(mcp_server_public).collect(),
             tools_enabled: c.tools_enabled,
             auto_memory: c.auto_memory,
@@ -1520,6 +1527,10 @@ impl Store {
             if let Some(v) = patch.get("phone_pip_enabled") {
                 let b = v.as_bool().ok_or_else(|| "phone_pip_enabled 必须是布尔值".to_string())?;
                 next.phone_pip_enabled = b;
+            }
+            if let Some(v) = patch.get("phone_shizuku_enabled") {
+                let b = v.as_bool().ok_or_else(|| "phone_shizuku_enabled 必须是布尔值".to_string())?;
+                next.phone_shizuku_enabled = b;
             }
             if let Some(v) = patch.get("phone_overlay_enabled") {
                 let b = v.as_bool().ok_or_else(|| "phone_overlay_enabled 必须是布尔值".to_string())?;
@@ -2879,6 +2890,7 @@ impl Store {
         new_config.phone_auto_operate = false;
         new_config.phone_overlay_enabled = false;
         new_config.phone_pip_enabled = false;
+        new_config.phone_shizuku_enabled = false;
         // Imported full mode also requires explicit UI confirmation again (never silently re-armed).
         new_config.approval_mode = "cautious".to_string();
         // v31: backup never carries MCP secrets. Old backups without mcp_servers keep

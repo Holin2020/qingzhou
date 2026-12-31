@@ -376,7 +376,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
     cPhone30 = await ctx.__api.api("/api/config");
     assert(cPhone30.phone_control_enabled === true && byId.cfgPhoneControl.checked && !byId.phoneBanner.hidden && byId.phoneBadge.textContent.includes("已开启"), "v30 confirming enables phone control and shows active banner/badge");
     assert(html.includes("轻舟正在操控手机") && html.includes("停止操控") && !!byId.btnPhoneStopBanner && !byId.phoneBanner.hidden, "v30 active phone banner shows 轻舟正在操控手机 with stop button");
-    assert(byId.phoneAccessibilityStatus.textContent.length > 0 && byId.phoneShizukuStatus.textContent.includes("暂未接入"), "v30 phone status rows render accessibility/projection/Shizuku states");
+    assert(byId.phoneAccessibilityStatus.textContent.length > 0 && (byId.phoneShizukuStatus.textContent.includes("未启用") || byId.phoneShizukuStatus.textContent.includes("仅 Android")), "v30 phone status rows render accessibility/projection/Shizuku states");
     // danger sub-switch is enabled only in full mode and off by default
     assert(byId.cfgPhoneAuto.disabled && !byId.cfgPhoneAuto.checked, "v30 dangerous auto-operate sub-switch stays disabled outside full mode");
     await apiPost30("/api/config", { approval_mode: "full", confirm_full: true });

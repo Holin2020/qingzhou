@@ -250,6 +250,9 @@ public final class QzPhoneBridge {
         if ("POST".equals(method) && "/overlay/hide".equals(path)) return QzOverlay.bridgeHide(app);
         if ("POST".equals(method) && "/overlay/restore".equals(path)) return QzOverlay.bridgeRestore(app);
         if ("POST".equals(method) && "/overlay/status".equals(path)) return QzOverlay.status(app);
+        if (path != null && path.startsWith("/shizuku/")) {
+            return QzShizuku.route(app, path, body);
+        }
         if (path != null && path.startsWith("/browser/")) {
             return BrowserActivity.bridgeRoute(app, path, body);
         }
