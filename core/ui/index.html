@@ -811,9 +811,29 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
 .phone-banner[hidden]{display:none !important}
 .phone-banner-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .phone-banner .btn{flex:none;min-height:34px;padding:0 10px;border-radius:8px;background:#fff;color:var(--bad);border-color:transparent;font-weight:700}
+.step.approve > .actions{display:flex;gap:8px;margin:4px 0 8px 20px;padding-left:10px;flex-wrap:wrap;flex:none}
+.step.approve > .actions .btn{min-height:38px;padding:6px 12px;font-size:12px}
+#overlayBar{display:none}
+body.overlay-mode{display:flex;flex-direction:column;height:100vh;max-height:100vh;overflow:hidden}
+body.overlay-mode #overlayBar{display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+body.overlay-mode #overlayBar .overlay-session{flex:1;min-width:0;font-size:12px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.overlay-mode #overlayBar .overlay-phone{font-size:11px;color:var(--muted);white-space:nowrap}
+body.overlay-mode #overlayBar .btn{min-height:28px;padding:0 8px;font-size:11px;border-radius:7px;flex:none}
+body.overlay-mode header, body.overlay-mode #sessions, body.overlay-mode #settings, body.overlay-mode #overlay, body.overlay-mode #phoneBanner, body.overlay-mode #summaryBar, body.overlay-mode #composerPop, body.overlay-mode #btnAttach, body.overlay-mode #chips, body.overlay-mode #ctx, body.overlay-mode #fileInput, body.overlay-mode #empty {display:none!important}
+body.overlay-mode main#chat{flex:1;min-height:0;overflow-y:auto;padding:8px 9px 4px}
+body.overlay-mode footer{position:static;flex:none;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel)}
+body.overlay-mode .composer{gap:6px}
+body.overlay-mode #input{min-height:38px;font-size:13px}
+body.overlay-mode .send,body.overlay-mode .stop{min-height:38px;padding:0 12px;font-size:13px}
+.phone-overlay-box{border-top:1px dashed var(--line);margin-top:8px;padding-top:8px}
 </style>
 </head>
 <body>
+<div id="overlayBar" hidden>
+  <span class="overlay-session" id="overlaySessionTitle">当前会话</span>
+  <span class="overlay-phone" id="overlayPhoneStatus">手机操控：关闭</span>
+  <button type="button" class="btn" id="overlayStopPhone">停止操控</button>
+</div>
 <header>
   <button class="icon" id="btnSessions" aria-label="会话">
     <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 5.5h14M3 10h14M3 14.5h9"/></svg>
@@ -1068,6 +1088,19 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
         <div class="hintline">MediaProjection 仅按需单次截图（不持续录屏）；Android 14+ 每次 MediaProjection 截图都会重新弹出系统授权确认；Android 11+ 优先使用无障碍截图。密码/敏感字段永不返回值。</div>
         <label class="switch-row danger-row"><span class="switch-text"><span class="switch-title">允许自动操作屏幕（高风险）</span><span class="switch-sub">默认关闭，仅在「完全权限」模式下生效。开启后手机点击/输入/滑动等动作不再逐次确认并写入 audit.jsonl；高风险系统弹窗（安装/权限授予/支付/删除等）仍不会自动点击。建议先看审批卡再逐次允许。</span></span><input class="toggle danger" type="checkbox" id="cfgPhoneAuto" role="switch" aria-label="允许自动操作屏幕（高风险）" disabled></label>
         <div class="hintline" id="phoneHint">手机动作在谨慎/工作区自动模式逐次确认；完全权限默认仍需确认，只有打开高风险子开关才自动允许并审计。无人值守定时任务禁止所有 phone_* 工具。</div>
+        <div class="phone-overlay-box" id="phoneOverlayBox">
+          <label class="switch-row"><span class="switch-text"><span class="switch-title">悬浮小窗（跨 App 聊天）</span><span class="switch-sub">默认关闭。开启前需授予系统「显示在其他应用上层」权限；可用于在其他 App 上方继续当前会话聊天，不新起第二套会话、不暴露 QzFiles/API Key。小窗聊天独立于手机操控总开关；关闭手机操控仍可聊天，但读屏/动作仍要求总开关开启。</span></span><input class="toggle" type="checkbox" id="cfgPhoneOverlay" role="switch" aria-label="悬浮小窗（跨 App 聊天）"></label>
+          <div class="phone-status-grid">
+            <div class="phone-status-row"><span>悬浮窗权限</span><b id="phoneOverlayPermStatus">未检测</b></div>
+            <div class="phone-status-row"><span>小窗状态</span><b id="phoneOverlayStatus">未开启</b></div>
+          </div>
+          <div class="phone-btn-row">
+            <button class="btn" id="btnPhoneOverlayPerm" type="button">去授权悬浮权限</button>
+            <button class="btn" id="btnPhoneOverlayOpen" type="button">打开小窗</button>
+            <button class="btn" id="btnPhoneOverlayClose" type="button">关闭小窗</button>
+          </div>
+          <div class="hintline">模型每次 phone_snapshot / phone_screenshot / phone 动作前会自动临时隐藏小窗（读屏与截图都不包含小窗），结束后恢复原状态（超时/失败也会尝试恢复）。悬浮窗权限是系统特殊权限，不读取/暴露短信、通讯录、存储等其它权限。</div>
+        </div>
       </div>
 
       <div class="group">
@@ -1883,6 +1916,28 @@ function closeTrace(finalState){
   finishTrace(activeTrace, finalState);
   activeTrace = null;
 }
+function scrollTraceStepIntoView(traceInfo, step, focusEl){
+  const run = function(){
+    try { if (traceInfo && traceInfo.root) traceInfo.root.open = true; } catch(e){}
+    try {
+      const steps = traceInfo && traceInfo.steps;
+      if (steps){
+        steps.scrollTop = steps.scrollHeight;
+        if (step && step.root){
+          const top = step.root.offsetTop || 0;
+          const h = step.root.offsetHeight || 0;
+          const target = top + h - (steps.clientHeight || 0);
+          if (target > steps.scrollTop) steps.scrollTop = target;
+        }
+      }
+    } catch(e){}
+    try { if (focusEl && focusEl.scrollIntoView) focusEl.scrollIntoView({block: "nearest", inline: "nearest"}); } catch(e){}
+    try { scheduleChatFollow(); } catch(e){}
+  };
+  run();
+  try { requestAnimationFrame(run); } catch(e){}
+  try { setTimeout(run, 80); } catch(e){}
+}
 function addStep(traceInfo, opts){
   opts = opts || {};
   const kind = opts.kind || "call";
@@ -1911,9 +1966,15 @@ function addStep(traceInfo, opts){
   detail.appendChild(bodyEl);
   if (opts.open) d.open = true;
   d.append(sm, detail);
+  let nearBottom = true;
+  try {
+    const steps = traceInfo && traceInfo.steps;
+    if (steps && steps.clientHeight > 0) nearBottom = (steps.scrollHeight - steps.scrollTop - steps.clientHeight) < 48;
+  } catch(e){}
   traceInfo.steps.appendChild(d);
   bumpTrace(traceInfo);
   showEmpty(false);
+  if (nearBottom) { try { traceInfo.steps.scrollTop = traceInfo.steps.scrollHeight; } catch(e){} }
   scheduleChatFollow();
   return {root: d, row: sm, icon: icon, label: label, peek: peek, tag: tag, detail: detail, bodyEl: bodyEl, kind: kind};
 }
@@ -2285,6 +2346,7 @@ async function openSession(id){
   renderSessionSummary("", 0, 0);
   try {
     $("title").textContent = d.title || "轻舟";
+    const oTitle = $("overlaySessionTitle"); if (oTitle) oTitle.textContent = d.title || "当前会话";
     const msgs = d.messages || [];
     renderSessionSummary(d.summary || "", d.summary_upto || 0, msgs.length);
     if (!msgs.length){ showEmpty(true); }
@@ -2943,11 +3005,14 @@ function showApproval(p, ensureTrace){
   yes.onclick = function(){ decide(true); };
   no.onclick = function(){ decide(false); };
   acts.append(yes, no);
-  st.detail.appendChild(acts);
-  // make the pending approval impossible to miss without turning it into a big card or yanking a reader.
+  // v35 P0-2: approval buttons live outside the scrollable .step-detail as a sibling
+  // inside the approval step, so long args/details can scroll while Allow/Deny stay visible.
+  st.root.appendChild(acts);
+  // v35 review: force the approval step (including its Allow/Deny area) into the .steps viewport
+  // after layout, even when many earlier steps made .steps scrollable. Keep retrying after rAF/short timeout.
   tr.root.open = true;
   showEmpty(false);
-  scheduleChatFollow();
+  scrollTraceStepIntoView(tr, st, acts);
 }
 
 /* ---------- v18 early-conversation summary bar ---------- */
@@ -3314,15 +3379,38 @@ function renderPermMode(){
 }
 let phoneEnabled = false;
 let phoneAuto = false;
+let phoneOverlay = false;
 let phoneStateData = null;
+const OVERLAY_MODE = (function(){ try { return new URLSearchParams(location.search || "").get("overlay") === "1"; } catch(e){ return false; } })();
+function initOverlayModeUi(){
+  if (!OVERLAY_MODE) return;
+  try { if (document.body && document.body.classList) document.body.classList.add("overlay-mode"); } catch(e){}
+  const bar = $("overlayBar"); if (bar) bar.hidden = false;
+}
 function renderPhoneUi(cfg){
-  if (cfg) { phoneEnabled = !!cfg.phone_control_enabled; phoneAuto = !!cfg.phone_auto_operate; }
-  else if (phoneStateData && typeof phoneStateData.phone_control_enabled === "boolean") {
-    phoneEnabled = !!phoneStateData.phone_control_enabled; phoneAuto = !!phoneStateData.phone_auto_operate;
+  if (cfg) { phoneEnabled = !!cfg.phone_control_enabled; phoneAuto = !!cfg.phone_auto_operate; if (typeof cfg.phone_overlay_enabled === "boolean") phoneOverlay = !!cfg.phone_overlay_enabled; }
+  else if (phoneStateData) {
+    if (typeof phoneStateData.phone_control_enabled === "boolean") { phoneEnabled = !!phoneStateData.phone_control_enabled; phoneAuto = !!phoneStateData.phone_auto_operate; }
+    if (typeof phoneStateData.phone_overlay_enabled === "boolean") phoneOverlay = !!phoneStateData.phone_overlay_enabled;
   }
   const sw = $("cfgPhoneControl"); if (sw) sw.checked = phoneEnabled;
   const au = $("cfgPhoneAuto");
   if (au) { au.checked = phoneAuto && approvalMode === "full"; au.disabled = !phoneEnabled || approvalMode !== "full"; }
+  const ov = $("cfgPhoneOverlay"); if (ov) ov.checked = phoneOverlay;
+  const sOv = phoneStateData || {};
+  if ($("phoneOverlayPermStatus")) $("phoneOverlayPermStatus").textContent = (typeof sOv.overlay_permission === "boolean") ? (sOv.overlay_permission ? "已授权" : "未授权（需去授权）") : "仅 Android 可检测";
+  if ($("phoneOverlayStatus")) {
+    let txt = "未开启";
+    if (phoneOverlay) {
+      if (sOv.overlay_permission === false) txt = "等待悬浮窗权限授权";
+      else if (sOv.overlay_enabled && sOv.overlay_visible) txt = (sOv.overlay_panel_open ? "小窗已展开" : "悬浮球显示中") + (sOv.overlay_paused ? "（读屏/操作中暂时隐藏）" : "");
+      else if (sOv.overlay_enabled) txt = "已开启（未显示；可点打开小窗）";
+      else txt = "开关已开启（仅 Android 显示）";
+    }
+    $("phoneOverlayStatus").textContent = txt;
+  }
+  if ($("overlayPhoneStatus")) $("overlayPhoneStatus").textContent = phoneEnabled ? "手机操控：已开启" : "手机操控：已关闭";
+  if ($("overlayStopPhone")) $("overlayStopPhone").disabled = !phoneEnabled;
   if ($("phoneBadge")) $("phoneBadge").textContent = phoneEnabled ? "已开启" : "默认关闭";
   if ($("phoneBanner")) $("phoneBanner").hidden = !phoneEnabled;
   const s = phoneStateData || {};
@@ -3353,6 +3441,20 @@ async function savePhoneControl(on){
   } catch(e) {
     showToast("切换手机操控失败：" + e.message, "bad");
     try { await refreshPhoneState(); } catch(e2) {}
+    renderPhoneUi(null);
+  }
+}
+async function savePhoneOverlay(on){
+  try {
+    const c = await api("/api/config", {method:"POST", headers:J, body: JSON.stringify({phone_overlay_enabled: !!on})});
+    phoneOverlay = !!c.phone_overlay_enabled;
+    if (window.QzFiles && typeof window.QzFiles.setOverlayEnabled === "function") window.QzFiles.setOverlayEnabled(!!on);
+    else if (on) showToast("悬浮小窗仅在 Android App 内可用", "warn");
+    renderPhoneUi(null);
+    setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 700);
+    showToast(on ? "悬浮小窗已开启；如未授权请点「去授权悬浮权限」" : "悬浮小窗已关闭", "ok");
+  } catch(e) {
+    showToast("切换悬浮小窗失败：" + e.message, "bad");
     renderPhoneUi(null);
   }
 }
@@ -5808,6 +5910,20 @@ if ($("cfgPhoneControl")) $("cfgPhoneControl").onchange = async function(){
   else renderPhoneUi(null);
 };
 if ($("cfgPhoneAuto")) $("cfgPhoneAuto").onchange = function(){ togglePhoneAuto($("cfgPhoneAuto").checked).catch(function(e){ showToast("切换高风险子开关失败：" + e.message, "bad"); }); };
+if ($("cfgPhoneOverlay")) $("cfgPhoneOverlay").onchange = function(){ savePhoneOverlay($("cfgPhoneOverlay").checked).catch(function(e){ showToast("切换悬浮小窗失败：" + e.message, "bad"); }); };
+if ($("btnPhoneOverlayPerm")) $("btnPhoneOverlayPerm").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.requestOverlayPermission === "function") { window.QzFiles.requestOverlayPermission(); setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 1200); }
+  else showToast("请在 Android 手机的「设置 → 显示在其他应用上层」中授权轻舟", "bad");
+};
+if ($("btnPhoneOverlayOpen")) $("btnPhoneOverlayOpen").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.openOverlayPanel === "function") { window.QzFiles.openOverlayPanel(); setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 900); }
+  else showToast("悬浮小窗仅在 Android App 内可用", "bad");
+};
+if ($("btnPhoneOverlayClose")) $("btnPhoneOverlayClose").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.closeOverlayPanel === "function") window.QzFiles.closeOverlayPanel();
+  savePhoneOverlay(false).catch(function(e){ showToast("关闭悬浮小窗失败：" + e.message, "bad"); });
+};
+if ($("overlayStopPhone")) $("overlayStopPhone").onclick = function(){ savePhoneControl(false).catch(function(e){ showToast("停止操控失败：" + e.message, "bad"); }); };
 if ($("btnPhoneAccessibility")) $("btnPhoneAccessibility").onclick = function(){
   if (window.QzFiles && typeof window.QzFiles.openAccessibilitySettings === "function") { window.QzFiles.openAccessibilitySettings(); setTimeout(function(){ refreshPhoneState(); }, 900); }
   else showToast("请在 Android 手机上的轻舟中打开系统无障碍设置", "bad");
@@ -5859,6 +5975,7 @@ if (window.visualViewport){
 window.addEventListener("resize", onViewportChange);
 
 (async function boot(){
+  initOverlayModeUi();
   let d = null;
   try {
     await loadWorkspaces();

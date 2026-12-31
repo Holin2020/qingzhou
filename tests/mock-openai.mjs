@@ -743,6 +743,24 @@ const server = http.createServer((req, res) => {
       else textChunk(res, "v30phonesnapshot 完成");
       res.write("data: [DONE]\n\n"); res.end(); return;
     }
+    if (userText.includes("v35phoneopenname")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v35_phone_open_name", "phone_open_app", JSON.stringify({ app_name: "示例应用" }));
+      else textChunk(res, "v35phoneopenname 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v35phoneopensec")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v35_phone_open_sec", "phone_open_app", JSON.stringify({ app_name: "手机管家" }));
+      else textChunk(res, "v35phoneopensec 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v35phoneopen")) {
+      const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
+      if (toolsDone === 0) toolChunk(res, "call_v35_phone_open", "phone_open_app", JSON.stringify({ package: "com.example.demo" }));
+      else textChunk(res, "v35phoneopen 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
     if (userText.includes("v30phonetap")) {
       const toolsDone = sinceUser.filter((m) => m.role === "tool").length;
       if (toolsDone === 0) toolChunk(res, "call_v30_phone_tap", "phone_tap", JSON.stringify({ x: 120, y: 340 }));

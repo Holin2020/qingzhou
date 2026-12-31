@@ -20,6 +20,7 @@
 - v32 起扩展系统新增 **JS 代码插件**（受限 QuickJS 沙箱）：ZIP 包 + `qingzhou-code-plugin` manifest（id/name/version/tools/effect/permissions 网络 allowlist + 工作区读/写开关/入口 main.js），每个工具调用全新 Runtime/Context（无跨调用状态、堆 32MB、超时默认 3s/最大 10s、入口 64KB/参数 64KB/输出 64KB/日志 16KB），宿主仅在 Rust 回调层按 manifest 与工具 effect 白名单开放 `host.fetch`（仅 https+域名 allowlist+SSRF 校验+200KB 上限）与 `host.workspace.readFile/writeFile`（仅当前工作区严格路径，200KB/文件、单次 1MB）。设置→扩展新增「代码插件」区：本地 ZIP 导入一律标「本地/未验证」，官方注册表条目必须通过 SHA-256 + Ed25519 签名；安装/启用前必须确认权限清单（confirm_permissions）；只读工具免审批，写工作区/联网工具在谨慎/工作区自动模式每次调用前确认，完全权限自动允许并写审计，定时任务只允许纯只读工具。工具名 `code__<plugin>__<tool>`（≤64 字符，超长稳定 hash），最多 16 插件/每插件 20 工具/全局 100。详见下文「v32」。
 - v33 起新增 **内嵌浏览器自动化（类 ego-lite 的 App 内浏览面板）**：设置/输入选项里可打开「浏览面板」，由独立 BrowserActivity + WebView 显示网页；模型可通过 browser_open / browser_snapshot / browser_click / browser_type / browser_scroll / browser_back / browser_forward / browser_screenshot / browser_close / browser_status 驱动（快照返回可交互元素 ref、密码只显示 [已隐藏]、陈旧 ref 报错；截图存工作区 PNG 可用 view_image 查看）。WebView 无任何 JavaScript 接口、禁止 file/content/混合内容/弹窗/下载/权限请求；browser_open 等复用 SSRF 校验且统一仅允许公网 https（拒绝明文 http），Java 顶层导航再做一层 https-only + 私网字面 IP 检查；只在 App 前台且浏览面板可见时工作；click/type 在谨慎/工作区自动模式逐次确认，完全权限自动允许并写审计；无人值守定时任务禁用全部 browser_*；browser_type 输入明文不落 sessions.json/API/审计/结果。详见下文「v33」。
 - v34 起为 **热修复版本（0.34.0 / versionCode 34）**：修复 v30 起遗留的 index.html 头部结构 bug——v30 追加手机操控 CSS 时把 11 条规则写在了 </style> 之后、</head> 之前，浏览器把原始 CSS 当正文显示，升级 v30–v33 会整页显示 CSS、App 不可用。v34 把 #phoneGroup .phone-status-grid 到 .phone-banner .btn 全部移回 <style>…</style> 内（修复后 </style> 在 814 行、</head> 在 815 行）；不改变功能逻辑/权限/主题/JS。新增 HTML head 结构静态校验与 Edge 390×844 真实 core 页面回归。详见下文「v34」。
+- v35 起包含 **手机操控高风险误判修复（P0）**、**审批允许/拒绝按钮固定可见（P0-2）** 与 **悬浮聊天小窗**：com.qingzhou.app 自身界面（主界面/悬浮小窗/BrowserActivity）绝不作为高风险拦截对象；普通 App 只拦明确危险确认场景（安装/支付/清除数据/权限授予的短语+确认按钮或对话框结构），不再因单个「权限/授权/授予/安装/删除/支付」字误报；phone_open_app 只校验目标包名/应用名，不检查当前屏幕。审批「允许/拒绝」操作区移出可滚动 .step-detail，作为审批 step 内同级固定区域，长参数不再把按钮顶到滚动区底部。新增悬浮小窗（默认关，系统「显示在其他应用上层」特殊权限；独立于手机操控总开关；复用现有核心会话/API，无 QzFiles/JS 接口；每次 phone_snapshot/screenshot/动作前自动隐藏并在 finally 恢复；快照排除轻舟自身小窗节点）。复核又加固：审批在长 trace 的 .steps 滚动容器中自动滚到底显示按钮；安装确认短语允许确定/确认/继续按钮；phone_open_app(app_name) 先经 Android resolve_app 解析包名再由 Rust 拒绝敏感系统包；悬浮小窗隐藏失败/超时对所有 phone 工具 fail-closed（仍 finally restore），agent 隐藏期间 sync/show 不会提前恢复。详见下文「v35」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -47,10 +48,11 @@
       app/src/main/        Manifest、MainActivity、UpdateNative/FileProvider（v21）、网络安全配置
                            v33 新增 BrowserActivity（独立 WebView 浏览面板、安全设置、清除数据、/browser/* 桥接）
                            v30 新增 QzAccessibilityService / QzPhoneBridge / QzScreenCapture（无障碍+回环桥+MediaProjection）
+                           v35 新增 QzOverlay（悬浮球/紧凑聊天小窗、自动隐藏/恢复、无障碍自身排除）与 res/values/ids.xml
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v34 更新清单（指向 GitHub Release 的 qingzhou-v34.apk；SHA-256/大小已随签名 APK 核对）
+    update.json            v35 更新清单（指向 GitHub Release 的 qingzhou-v35.apk；SHA-256/大小已随签名 APK 核对）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -64,15 +66,17 @@
 
 ## 测试
 
-    cd core && cargo test                      # 251 个单测（v34）
-    node tests/acceptance.mjs                  # 端到端验收 687 项（v34；用假模型 + 本地 mock 浏览器/MCP/扩展注册表，不碰真 key）
+    cd core && cargo test                      # 254 个单测（v35）
+    node tests/acceptance.mjs                  # 端到端验收 708 项（v35；用假模型 + 本地 mock 手机/浏览器/MCP/扩展注册表，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
     node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27–v30 权限模式 / Office / 手机操控设置 UI 专项（47 PASS）
     node tests/v31-mcp-ui-harness.mjs core/ui/index.html <运行中的URL>  # v31 MCP 设置管理/授权/脱敏 UI 专项（47 PASS）
     node tests/v32-code-ui-harness.mjs core/ui/index.html <运行中的URL> # v32 代码插件区/权限确认/启停/删除/历史脱敏 UI 专项（27 PASS）
     node tests/v33-browser-ui-harness.mjs core/ui/index.html <运行中的URL> # v33 浏览面板入口/历史脱敏/Android 静态契约 UI 专项（24 PASS）
-    node t/run-ui-harness-v34.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 UI harness（v34）
-    node t/v34-css-hotfix-edge.mjs            # Edge headless 390×844 打开 core 实际页面校验无裸 CSS/样式生效/主题/手机设置（10 PASS；截图 tests/artifacts/v34-css-hotfix/）
+    node tests/v35-ui-harness.mjs core/ui/index.html <运行中的URL> # v35 悬浮小窗/审批按钮结构/高风险/Android 静态契约 UI 专项（58 PASS）
+    node t/run-ui-harness-v35.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 + v35 UI harness（v35）
+    node t/v35-overlay-edge.mjs               # Edge 390×844 审批长参数/长 trace 自动滚动按钮可见/悬浮设置/overlay=1 紧凑聊天/主题/无溢出（11 PASS；截图 tests/artifacts/v35-overlay/）
+    node t/v34-css-hotfix-edge.mjs            # v34 CSS 回归：Edge 390×844 打开 core 实际页面校验无裸 CSS/样式生效/主题/手机设置（10 PASS）
     node t/v33-browser-dom.mjs                # Edge headless 真实 DOM 执行 browser_scripts.js（快照/ref/点击/输入/滚动/敏感字段，20 PASS）
     node t/v33-browser-visual.mjs             # Edge headless 390×844 浏览面板入口视觉/溢出/无 console error 检查（6/6）
 
@@ -237,6 +241,53 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
 
+## v35 改动（2026-12-31）：手机高风险误判修复 + 审批按钮固定可见 + 悬浮聊天小窗
+
+版本 0.35.0 / versionCode 35；根代理已构建并签名 `android/dist/qingzhou-v35.apk`（3,561,686 bytes，SHA-256 `146952c52657d20ee9253cae25a0a610a25efe81e2b3aa1294045885a07554b9`），`update.json` 已更新到 v35 / 0.35.0；保留 android/dist v1–v34 APK；tests 版本夹具 35/36；v34 单一 style/无裸 CSS 检查继续通过。
+
+### A. P0：手机操控高风险误判修复
+
+- 自身界面绝不误判：com.qingzhou.app（MainActivity 主界面、QzOverlay 悬浮球/小窗、BrowserActivity/WebView 浏览面板）在 core/src/phone.rs 的 high_risk_reason 中直接返回 None；sensitive_system_package 也显式豁免 OWN_PACKAGE。用户看到「输入选项气泡里含权限」不再触发高风险。真正系统权限弹窗/安装器浮在前台时包名仍为 permissioncontroller/SystemUI/packageinstaller 等，继续硬拦。
+- 系统级敏感包硬拦保留：android、com.android.systemui/*.systemui、含 packageinstaller、含 permissioncontroller、含 setupwizard、含 installer、com.android.settings/*.settings/settings.intelligence、含 securitycenter/systemmanager/safecenter/securitypermission/permissionmanager/appmanager/appops/devicepolicy/packagemanager/providers.settings、exact_or_seg settings/securitycenter。
+- 非系统 App 新规则：不再因单个「安装/卸载/清除数据/恢复出厂/格式化/删除/支付/付款/授权/授予/权限」或英文 permission/install/delete/grant 等字词直接拦截；仅当出现明确危险确认场景才拦：
+  * 安装：明确短语（安装应用/确认安装/立即安装/继续安装/安装此应用/安装该应用/安装未知应用/安装未知来源/确认要安装/install app/confirm install/install now/install this app/install unknown apps）+ 通用确认按钮（安装/install/确定/确认/继续/允许/allow/confirm/next）；或标题含安装/install/installer + 正文同时含安装+应用/app/apk/安装包/未知来源 + 任意确认按钮。普通页面只有单个「安装」词 + 确定仍不误报；「安装应用/确认安装 + 安装包 APK + 确定/继续」仍必须拦。
+  * 支付：明确短语（确认支付/立即支付/支付确认/确认付款/立即付款/确认转账/提交订单并支付/pay now/confirm payment/confirm pay/payment confirmation/complete payment/confirm transfer）+ 支付确认按钮/确认对话框；或金额/订单/收款/商户/商品/转账/付款方式/应付/合计/order/amount/merchant/checkout/total/cart 等目标 + 支付/付款按钮 + 支付/付款/订单/转账/确认标题或短语。
+  * 清除数据/重置：明确短语（清除所有数据/清除全部数据/删除所有数据/恢复出厂设置/恢复出厂/格式化设备/格式化手机/抹掉所有内容/erase all data/clear all data/factory reset/format device/wipe data/erase data/delete all data）+ 清除/删除/恢复/格式化/重置/确定等确认按钮（仅标题也含清除/重置/格式化时才接受通用确定）；或清除/重置/格式化标题 + 目标上下文 + 清除/重置按钮。
+  * 权限授予：明确短语（授予权限/允许权限/权限授予/请求权限/允许以下权限/开启权限/申请权限/允许访问/请求访问/grant permission/allow permission/grant access/permission request/allow access）+ 允许/授予/同意/授权/allow/grant 按钮；或权限/允许/授权/permission/allow/grant 标题 + 位置/相机/麦克风/存储/通讯录/短信/通话/照片/文件/通知/后台/location/camera/microphone/storage/contacts/sms/phone/photos/files/notifications 等目标 + 允许/授予按钮。
+  * 普通介绍文字/普通设置页/聊天文字里的单字或「安装应用」介绍文字 + 通用「确定」按钮不再误报；系统包/真正确认对话框仍拦。
+- phone_open_app：只校验目标 package/app_name（目标为系统设置/权限控制器/安装器/安全中心等敏感应用仍拒绝，目标 com.qingzhou.app 允许），不再调用 guard_high_risk 检查当前屏幕；打开后的后续动作按新前台界面正常检查。当前停在轻舟自身 UI（含权限/允许/安装文字）时 tap/open_app 均允许，mock 桥确实收到动作。app_name 路径改为两步：先桥 resolve_app 解析出包名（不启动），Rust 对解析后的包名强制 sensitive_system_package 校验，通过后才以 package 调 open_app；OEM 别名（如「手机管家」解析到 com.miui.securitycenter）必须拒绝且 mock 不收到 open_app 启动，普通名称解析后正常打开。
+
+### B. P0-2：审批「允许/拒绝」按钮固定可见
+
+- 根因：core/ui/index.html showApproval() 原先把 acts 追加到 st.detail（.step-detail），而 .bubble .step-detail 有 max-height:240px; overflow-y:auto；browser_type 等长参数把 Allow/Deny 顶到内层滚动底部，手机上必须滚动才看见。
+- 修复：core/ui/index.html 约 2959 行 showApproval() 现在创建 acts 后执行 st.root.appendChild(acts)（约 2982 行），把「允许/拒绝」放在审批 details step 内、.step-detail 外的同级兄弟区域；长参数/详情仍完整留在 .step-detail 内可滚动查看。CSS 新增（均在唯一 style 内，约 814–815 行）：.step.approve > .actions{display:flex;gap:8px;margin:4px 0 8px 20px;padding-left:10px;flex-wrap:wrap;flex:none} 与按钮高度规则。所有审批类型（browser_type、workspace_write、phone_*、MCP、code 插件等）统一走 showApproval 结构；审批事件仍按 .actions 移除按钮并更新「已允许/已拒绝」；旧历史审批行（用户拒绝/已允许重建）保持原样。
+- 复核加固（长 trace）：.bubble .trace .steps 本身 max-height:min(48vh,360px) 可滚动；showApproval 在 tr.root.open=true 后调用 scrollTraceStepIntoView（立即 + requestAnimationFrame + setTimeout(80)）把 .steps 滚到底并 scrollIntoView 审批操作区；addStep 在追加前若用户贴近底部（<48px）也自动滚到底。Edge 测试先注入 12 个长 step 填满 .steps（scrollHeight>clientHeight），再触发长参数 browser_type 审批，断言 .steps.scrollTop 接近底部（3301/3301）、Allow/Deny 在 .steps 与 390×844 视口内、elementFromPoint 命中、无需手动滚动即可点击；同时保留空 trace 审批测试。
+- 回归：UI harness 断言按钮父级是 step 而非 .step-detail、详情仍含长参数、长 trace steps.scrollTop 到底、approval 事件后按钮移除且 tag 变已允许、旧历史已拒绝/已允许仍渲染；Edge 390×844 注入 browser_type 长参数（1800 字文本 + 500 字 URL）审批卡，断言 .step-detail 仍 max-height:240px 且内部可滚、Allow/Deny 在视口内且 elementFromPoint 命中、无需滚动即可点击、无溢出/无裸 CSS；截图 tests/artifacts/v35-overlay/approval-long-args-390.png、approval-long-trace-390.png。
+
+### C. 悬浮聊天小窗（默认关，独立于手机操控总开关）
+
+- 配置/开关：Config 新增 phone_overlay_enabled（默认 false；/api/config 可读写；备份导入强制置 false）；phone_state_value 输出 phone_overlay_enabled 与 overlay_permission/overlay_enabled/overlay_visible/overlay_panel_open/overlay_paused。小窗聊天不依赖手机操控总开关（关总开关仍可聊天，读屏/动作仍需总开关）；设置→对话→手机操控新增「悬浮小窗（跨 App 聊天）」开关、权限/小窗状态、去授权悬浮权限/打开小窗/关闭小窗按钮。
+- 权限/Manifest：新增 SYSTEM_ALERT_WINDOW（系统特殊权限，用户需在「显示在其他应用上层」设置页手动授权，Settings.canDrawOverlays 检查；不是运行时危险权限）。未新增 FGS 类型/服务/其它危险权限；复用现有 CoreService 前台服务/通知保持进程存活（不新增权限，总权限数 12）。
+- Android 架构：新增 QzOverlay.java（WindowManager TYPE_APPLICATION_OVERLAY）：可拖动/贴边悬浮球（TextView「舟」）；点开为紧凑面板（原生标题栏「轻舟小窗」+ 收起/关闭按钮 + WebView 聊天区）。面板 WebView 加载核心现有页面 /?token=...&overlay=1（token 从 app-private announce.txt 读取，仅 app 内 WebView URL；锁定当前核心 loopback origin，shouldOverrideUrlLoading 拒绝其它 origin/scheme；无任何 addJavascriptInterface，不注入 QzFiles/QzOverlay；禁止 file/content/混合内容/多窗口/下载/权限/定位/文件选择）。UI overlay=1 模式隐藏 header/会话/设置等，只显示当前会话标题、手机操控状态、停止操控按钮、聊天记录与输入发送；复用现有 core API/SSE/会话（打开现有最近会话，不新起第二套会话），接收流式回复。MainActivity.onResume 调用 QzOverlay.sync 按偏好+权限显示/隐藏；QzFiles 新增窄接口 setOverlayEnabled/requestOverlayPermission/openOverlayPanel/closeOverlayPanel；QzPhoneBridge 路由 /overlay/hide、/overlay/restore、/overlay/status 并在 /status 返回 overlay 字段。
+- 读屏/截屏/动作排除：QzOverlay 视图 id 为 qz_overlay_root/qz_overlay_ball（res/values/ids.xml）并 setImportantForAccessibility=NO_HIDE_DESCENDANTS；QzAccessibilityService.pickTargetRoot 跳过轻舟自身 overlay 根节点，BFS 中 isOverlayNode/viewId 含 qz_overlay 的节点跳过；Rust fetch_snapshot 独立兜底过滤 own_overlay=true / view_id 含 qz_overlay / 自身包+overlay 节点，并处理 top-level own_overlay=true（输出说明「已排除轻舟自身悬浮小窗内容」）。
+- 隐藏/恢复流程：Rust phone.rs 的 with_overlay_hidden 包装 phone_snapshot / phone_screenshot / phone_tap / phone_long_press / phone_swipe / phone_input / phone_key / phone_wait / phone_open_app：每次操作前调用桥 POST /overlay/hide（Rust 超时 2500ms，大于 Java latch 1500ms + 等待 120ms 的总耗时，避免正常慢 UI 必现超时）；**hide 失败/超时时所有 phone 工具 fail-closed，直接返回中文错误「无法隐藏悬浮小窗，已中止本次手机操作…」且不执行操作**（包括 snapshot；快照自身仍保留 own_overlay 节点过滤作为第二道防御），无论成功/失败/错误/取消都调用 /overlay/restore（finally 语义）；Java bridgeHide 在主线程用 removeViewImmediate 移除悬浮球/小窗（记录原状态）、等待 120ms 让合成器完全隐藏后再返回，bridgeRestore 在嵌套计数归零且偏好+权限仍有效时按原状态恢复悬浮球/小窗（保留 WebView 实例/聊天状态）；Java 与 Rust 均有超时保护；QzOverlay.sync/showBallInternal/showPanelInternal 在 agentHideCount>0 时直接返回，代理隐藏期间 MainActivity resume / 用户点开关不会提前恢复悬浮球，bridgeRestore 把计数归零后再恢复；/api/phone/stop 不关闭小窗（聊天独立于手机操控）。
+- 安全边界：小窗 WebView 无 JS 接口、无 QzFiles、无 API Key/配置访问；仅可访问当前核心 loopback 页面与 token；不承载外部网页；overlay 内容对无障碍隐藏并在 agent 读屏/截图/动作前移除；聊天页使用现有会话 API；悬浮权限由系统设置授予；核心进程需存活（现有前台服务维持）。原生「关闭」按钮会置本地偏好 false；设置页「关闭小窗」同时保存 core 配置 false 并调用 QzFiles.closeOverlayPanel。
+
+### D. 测试（实际）
+
+- cd core && cargo test --offline：254 passed / 0 failed（v34 251 项保留 + v35 3 项：高风险规则正负/自身包豁免/系统包硬拦/明确危险确认场景（含安装+确定/继续）、快照排除自身 overlay 节点、overlay hide/restore 顺序+fail-closed 失败/超时仍恢复+配置/状态+app_name 解析敏感包拒绝）。
+- node tests/acceptance.mjs：708/708 passed（v34 687 项保留 + v35 21 项：自身 UI 权限/允许/安装文本 tap 成功、phone_open_app 不受当前屏影响、普通 App 单字+确定不拦、pay/install/erase/permission 明确场景拒绝（含 install+确定/继续）且不调用桥、app_name 解析到 com.miui.securitycenter 拒绝且不启动、普通 app_name 解析后打开、快照过滤自身 overlay 节点、snapshot/tap/screenshot/open_app hide/restore 顺序、hide 失败/超时 fail-closed 且 restore 仍调用（snapshot/tap/screenshot）、overlay 配置/状态/备份导入禁用；v34 head 校验、v31/v32/v33 回归；权限计数更新为 12 含 SYSTEM_ALERT_WINDOW）。
+- UI：t/run-ui-harness-v35.mjs -> ui-dom HARNESS DONE；v27 47 PASS；v31 47 PASS；v32 27 PASS；v33 24 PASS；新增 tests/v35-ui-harness.mjs 58 PASS（审批按钮结构/长 trace scrollTop 到底/历史审批、overlay 开关/状态/去授权/打开/关闭/停止操控、QzOverlay/Manifest/Accessibility/QzPhoneBridge/QzFiles/Rust 静态契约）。
+- Edge 390×844：t/v35-overlay-edge.mjs 11 passed / 0 failed（空 trace 与 12 长步骤长 trace 的长参数 browser_type 审批按钮均在 .steps 与视口内可点且不在 .step-detail、长 trace 自动滚到底、悬浮小窗设置浅色/夜航无溢出、配置+QzFiles 调用、overlay=1 紧凑聊天模式 header 隐藏/输入发送/停止操控/当前会话标题/无 QzFiles/无溢出/无裸 CSS/无 console error）；截图 tests/artifacts/v35-overlay/approval-long-args-390.png、approval-long-trace-390.png、overlay-settings-light.png、overlay-settings-night.png、overlay-mode-light.png、overlay-mode-night.png。
+- t/v34-css-hotfix-edge.mjs：10 passed / 0 failed（v34 单 style/无裸 CSS/样式生效/主题/手机设置回归）；t/v33-browser-dom.mjs：20 passed；t/v33-browser-visual.mjs：6 passed。
+- 内联 JS：提取 core/ui/index.html 唯一 <script>（230084 字节）node --check 通过；Android javac（android-34，含 aapt2 生成 R）0 错误、99 个 class（含 QzOverlay/R）；aapt2 compile 0、link 0（versionCode 35/versionName 0.35.0）。
+- 版本：Cargo.toml/Cargo.lock 0.35.0、lib.rs VERSION_CODE=35、AndroidManifest 35/0.35.0、build-apk.ps1 默认 VersionCode 35/VersionName 0.35.0/ApkName qingzhou-v35.apk；tests 版本夹具 35/36；根代理已构建签名 `android/dist/qingzhou-v35.apk`（3,561,686 bytes，SHA-256 `146952c52657d20ee9253cae25a0a610a25efe81e2b3aa1294045885a07554b9`），`update.json` 更新到 35 / 0.35.0；tests/logs 已恢复。构建脚本修订：v35 QzOverlay 引用 R.id.qz_overlay_*，build-apk.ps1 调整为先 aapt2 compile + link --java 生成 R.java，再 javac（源码列表含 R.java），再 d8 打包 classes.jar 后加入 APK；signed APK 构建通过。
+
+### E. 真机待确认项 / 已知风险
+
+- 无 adb 真机：SYSTEM_ALERT_WINDOW 授权跳转与返回自动显示、跨 App 悬浮球/小窗显示与触摸拖动、小窗软键盘输入/adjustResize、小窗在后台/锁屏/切换 App 生命周期、原生收起/关闭与核心配置同步、MediaProjection/无障碍截屏确实不含小窗、hide/restore 的 120ms 合成器延迟是否足够、点击不误触小窗、Android 12+ 悬浮窗遮挡限制、通知/前台服务保持进程存活、手机操控与悬浮小窗同时使用的稳定性均需真机确认。
+- 已知边界：高风险规则是启发式短语/结构匹配，可能漏拦未覆盖的新危险文案或误拦极少数合法确认对话框（如标题含「安装说明/应用」+ 确定按钮的科普页可能被当成安装确认）；系统级包名硬拦优先；自身 UI 完全豁免高风险但模型仍应只操作用户目标 App；小窗聊天页面使用当前核心 token 的 loopback URL（仅 app 私有 WebView，禁止外部导航/无 JS 接口），但同进程 WebView 仍运行 App 自身 JS；隐藏/恢复依赖 CoreService/进程存活，进程被杀后悬浮窗消失直到重新打开 App；overlay hide 失败/超时时 phone 工具 fail-closed 会拒绝操作（桥接超时 2500ms）；QzOverlay 的截屏排除需真机验证；未新增除 SYSTEM_ALERT_WINDOW 外的权限。
+
 ## v34 改动（2026-12-31）：index.html 裸 CSS 热修（v30–v33 升级整页显示 CSS）
 
 ### 根因确认
@@ -247,7 +298,7 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 ### 修复内容（只动 head 中 CSS 位置，不改功能/权限/主题/JS）
 
 - core/ui/index.html：保留原顺序与原内容，将旧第 804–814 行的 11 条规则（#phoneGroup .phone-status-grid / .phone-status-row / .phone-status-row b / .phone-btn-row / .phone-btn-row .btn / .danger-row .switch-title / .danger-row / .phone-banner / .phone-banner[hidden] / .phone-banner-text / .phone-banner .btn）整体移入 <style>…</style> 内，紧接最后一个主题规则之后。
-- 修复后行号：#phoneGroup .phone-status-grid 在 803 行，.phone-banner .btn 在 813 行，</style> 在 814 行，</head> 在 815 行，<body> 在 816 行（修复前 </style> 在第 803 行、</head> 在第 815 行）。
+- 修复后行号（v34 当时；v35 又在 style 内追加了审批按钮/overlay CSS，当前 </style> 在 829 行）：#phoneGroup .phone-status-grid 在 803 行，.phone-banner .btn 在 813 行，</style> 在 814 行，</head> 在 815 行，<body> 在 816 行（修复前 </style> 在第 803 行、</head> 在第 815 行）。
 - 核对：全文只有一个 <style> 与一个 </style>；无其它 style 在 body 中；</style> 与 </head> 之间只有空白；head 内只有 DOCTYPE/head/title/meta/link/style/script 等合法结构，没有裸文本节点；body 开头不再有 CSS 规则文本。未发现其它 style 外 CSS/正文风险。
 
 ### 版本与构建
@@ -1574,6 +1625,8 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - 发布：Release v33（tag `v33`）asset `qingzhou-v33.apk`；`update.json` 更新到 33 / 0.33.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 - 已签名 APK v34（热修：修复 v30–v33 index.html 裸 CSS 导致启动页显示原始 CSS）：`android/dist/qingzhou-v34.apk`，3,537,110 bytes，arm64-v8a，versionCode 34 / versionName 0.34.0；SHA-256 `87b8dcc36c7ca932ab7ff704389fad1bb0da9592b55fff806ddf42206e0f98d9`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,102,112 bytes，SHA-256 `078c33fe50696294cf5819966b6ad1b0a98c15bd229f32bada6b5e3f26ca5a0d`；不新增权限（11 项沿用）；Rust 251 单测 / acceptance 687 项 / UI harness 47+47+27+24 PASS / Edge 热修真实 core 页面 10 PASS / Edge DOM 20 / Edge 视觉 6 通过；修复仅将旧 804–814 行 11 条手机 CSS 移入 style（修复后 803–813 规则、814 </style>、815 </head>、816 <body>）；v30–v33 均受该 bug 影响，v34 已修复。
 - 发布：Release v34（tag `v34`）asset `qingzhou-v34.apk`；`update.json` 更新到 34 / 0.34.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
+- 已签名 APK v35（手机操控高风险误判修复 + 审批按钮固定可见 + 悬浮聊天小窗）：`android/dist/qingzhou-v35.apk`，3,561,686 bytes，arm64-v8a，versionCode 35 / versionName 0.35.0；SHA-256 `146952c52657d20ee9253cae25a0a610a25efe81e2b3aa1294045885a07554b9`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,141,048 bytes，SHA-256 `4ae19c66dd5551e6fd742da9261f468f0eb3ca14ab7ae2a2a264c8463cef11d0`；权限 12 项（新增 SYSTEM_ALERT_WINDOW 特殊权限，其余沿用）；Rust 254 单测 / acceptance 708 项 / v27 UI 47 / v31 MCP UI 47 / v32 代码插件 UI 27 / v33 浏览器 UI 24 / v35 UI 58 PASS / Edge 热修 10 / Edge 悬浮窗+长 trace 审批 11 / Edge DOM 20 / Edge 视觉 6 通过。
+- 发布：Release v35（tag `v35`）asset `qingzhou-v35.apk`；`update.json` 更新到 35 / 0.35.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

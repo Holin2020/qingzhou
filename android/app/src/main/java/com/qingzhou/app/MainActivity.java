@@ -182,6 +182,7 @@ public class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         currentActivity = this;
+        try { QzOverlay.sync(this); } catch (Throwable ignored) {}
     }
 
     @Override

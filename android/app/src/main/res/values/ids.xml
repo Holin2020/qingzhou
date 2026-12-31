@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="qz_overlay_root" type="id" />
+    <item name="qz_overlay_ball" type="id" />
+    <item name="qz_overlay_panel" type="id" />
+</resources>

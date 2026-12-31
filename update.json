@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 34,
-  "versionName": "0.34.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v34/qingzhou-v34.apk",
+  "versionCode": 35,
+  "versionName": "0.35.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v35/qingzhou-v35.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v34/qingzhou-v34.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v34/qingzhou-v34.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v35/qingzhou-v35.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v35/qingzhou-v35.apk"
   ],
-  "sha256": "87b8dcc36c7ca932ab7ff704389fad1bb0da9592b55fff806ddf42206e0f98d9",
-  "size": 3537110,
-  "notes": "轻舟 v34 紧急热修（0.34.0 / versionCode 34）\n- 修复 v30–v33 严重启动页 bug：v30 追加手机操控 CSS 时把 11 条规则（#phoneGroup .phone-status-grid 到 .phone-banner .btn）插到了 </style> 之后、</head> 之前，HTML 解析器把它们当正文显示，升级后整页显示原始 CSS、界面不可用。v34 只把这 11 条规则按原顺序/原内容移回 <style>…</style> 内，未改任何功能逻辑、权限、主题或 JS。\n- 新增回归：acceptance 校验 HTML head 结构（仅合法标签、唯一非空 style、</style> 到 </head> 间无裸文本/CSS、body 起始无 CSS 规则文本）；真实 Edge 390×844 打开 core 实际提供的页面验证无裸 CSS、样式生效、v30 手机设置/v29 气泡/浅色与夜航主题正常；cargo test / acceptance / UI harness / Edge DOM / 视觉全跑通过。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 34 / versionName 0.34.0；不新增权限；保留 v1–v33 APK。\n- 验证：Rust 251 单测 / acceptance 687 项 / v27 UI 47 / v31 MCP UI 47 / v32 代码插件 UI 27 / v33 浏览器 UI 24 / Edge 热修 10 / Edge DOM 20 / Edge 视觉 6 通过；真机页面显示/升级路径需安装确认。",
+  "sha256": "146952c52657d20ee9253cae25a0a610a25efe81e2b3aa1294045885a07554b9",
+  "size": 3561686,
+  "notes": "轻舟 v35 已签名更新（0.35.0 / versionCode 35）\n- 修复手机操控高风险误判：com.qingzhou.app 自身界面（主界面、悬浮小窗、浏览面板）永不作为高风险关键词拦截对象；真实系统权限弹窗/安装器/设置仍按包名硬拦；普通 App 不再因“权限/授权/安装/删除/支付”等单字误报，仅在明确的安装/支付/清除数据/恢复出厂/格式化/权限授予确认对话（含通用确定/继续按钮）才拦；phone_open_app 不再检查当前屏幕，只校验目标（app_name 先由 Android 解析出包名，Rust 按敏感包二次校验；系统设置/安装器/权限控制器/安全中心等仍拒绝）。\n- 修复审批按钮被长参数滚动隐藏：允许/拒绝按钮移出可滚动 .step-detail 作为审批 step 内固定区域；长参数可滚动但按钮始终可见；长 trace 中自动滚动到审批步骤/底部（含空 trace 与 12 步长 trace 390×844 Edge 回归）。\n- 新增跨 App 悬浮聊天小窗（默认关，需系统“显示在其他应用上层”特殊权限 SYSTEM_ALERT_WINDOW）：边缘悬浮球可拖动，展开为紧凑聊天窗（复用现有会话/流式回复/停止操控，小窗 WebView 无 JS 接口、仅核心 loopback 页、不暴露配置/API Key）；独立于手机操控总开关，关闭总开关仍可聊天。\n- 读屏/截屏/动作排除小窗：无障碍快照跳过轻舟自身 overlay 节点（Java+Rust 双重过滤）；每次 snapshot/screenshot/tap/long_press/swipe/input/key/wait/open_app 前自动隐藏小窗并等待 120ms 合成器隐藏，失败/超时则中止操作并返回明确错误（fail-closed），无论成功/失败/取消 finally 恢复小窗；代理隐藏期间不会被 MainActivity resume 提前显示。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 35 / versionName 0.35.0；新增唯一权限 SYSTEM_ALERT_WINDOW（特殊权限，需手动授权）。\n- 构建脚本修订：先 aapt2 生成 R.java 再 javac（QzOverlay 使用 R.id），signed APK 通过。\n- 验证：Rust 254 单测 / acceptance 708 项 / UI 多套（v27 47、v31 47、v32 27、v33 24、v35 58）/ Edge 390×844 热修 10 + 悬浮窗与长 trace 审批 11 + DOM 20 + 视觉 6 通过；真机悬浮小窗授权/跨 App 显示/软键盘/隐藏恢复/截屏无小窗需安装确认。\n- 已知：高风险为启发式规则；小窗依赖现有前台服务保持进程存活；SYSTEM_ALERT_WINDOW 需系统设置手动授予。",
   "published_at": "2026-12-31",
   "min_version": "0.20.0"
 }

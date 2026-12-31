@@ -480,6 +480,10 @@ pub struct Config {
     /// v30: high-risk auto-operate switch for phone actions (full mode only; default off).
     #[serde(default)]
     pub phone_auto_operate: bool,
+    /// v35: floating chat overlay preference (default off; independent of phone control switch;
+    /// requires Android SYSTEM_ALERT_WINDOW permission granted by the user in system settings).
+    #[serde(default)]
+    pub phone_overlay_enabled: bool,
     /// v31: remote HTTP MCP servers (secret stored here, never in public/backup).
     #[serde(default)]
     pub mcp_servers: Vec<McpServerConfig>,
@@ -529,6 +533,7 @@ impl Default for Config {
             update_mirror_prefixes: default_update_mirror_prefixes(),
             phone_control_enabled: false,
             phone_auto_operate: false,
+            phone_overlay_enabled: false,
             mcp_servers: Vec::new(),
             sources_migrated_v22: false,
         };
@@ -622,6 +627,7 @@ pub struct ConfigPublic {
     pub approval_mode_label: String,
     pub phone_control_enabled: bool,
     pub phone_auto_operate: bool,
+    pub phone_overlay_enabled: bool,
     pub mcp_servers: Vec<McpServerPublic>,
     pub tools_enabled: bool,
     pub auto_memory: bool,
@@ -1298,6 +1304,7 @@ impl Store {
             approval_mode_label: crate::approval::mode_label(&c.approval_mode).to_string(),
             phone_control_enabled: c.phone_control_enabled,
             phone_auto_operate: c.phone_auto_operate,
+            phone_overlay_enabled: c.phone_overlay_enabled,
             mcp_servers: c.mcp_servers.iter().map(mcp_server_public).collect(),
             tools_enabled: c.tools_enabled,
             auto_memory: c.auto_memory,
@@ -1494,6 +1501,10 @@ impl Store {
                 }
                 if !b { next.phone_auto_operate = false; }
                 next.phone_control_enabled = b;
+            }
+            if let Some(v) = patch.get("phone_overlay_enabled") {
+                let b = v.as_bool().ok_or_else(|| "phone_overlay_enabled 必须是布尔值".to_string())?;
+                next.phone_overlay_enabled = b;
             }
             if let Some(v) = patch.get("phone_auto_operate") {
                 let b = v.as_bool().ok_or_else(|| "phone_auto_operate 必须是布尔值".to_string())?;
@@ -2845,6 +2856,7 @@ impl Store {
         // the user has to explicitly confirm the master switch again after import.
         new_config.phone_control_enabled = false;
         new_config.phone_auto_operate = false;
+        new_config.phone_overlay_enabled = false;
         // Imported full mode also requires explicit UI confirmation again (never silently re-armed).
         new_config.approval_mode = "cautious".to_string();
         // v31: backup never carries MCP secrets. Old backups without mcp_servers keep

@@ -1,0 +1,425 @@
+// Run the UI's inline script against a minimal DOM stub, against the live core.
+// This is not a pixel render; it proves the script parses, boots, talks to the core
+// and builds the expected DOM (bubbles, tool cards, approval cards).
+import fs from "node:fs";
+import vm from "node:vm";
+import http from "node:http";
+
+const html = fs.readFileSync(process.argv[2], "utf8");
+const URL_ = process.argv[3];
+const m = html.match(/<script>([\s\S]*?)<\/script>/);
+if (!m) throw new Error("no inline script");
+const code = m[1];
+
+// ---- minimal DOM ----
+class El {
+  constructor(tag, id) {
+    this.tagName = (tag || "div").toUpperCase();
+    this.id = id || "";
+    this.children = [];
+    this.attrs = {};
+    this.style = {};
+    this.dataset = {};
+    this._text = "";
+    this.hidden = false;
+    this.open = false;
+    this.disabled = false;
+    this.checked = false;
+    this.value = "";
+    this.className = "";
+    this.classList = {
+      _set: new Set(),
+      add: (c) => {
+        this.classList._set.add(c);
+        if (!this.className.split(/\s+/).includes(c)) this.className = (this.className + " " + c).trim();
+      },
+      remove: (c) => {
+        this.classList._set.delete(c);
+        this.className = this.className.split(/\s+/).filter((x) => x && x !== c).join(" ");
+      },
+      contains: (c) => this.classList._set.has(c) || this.className.split(/\s+/).includes(c),
+    };
+    this.onclick = null;
+    this.onchange = null;
+  }
+  get textContent() {
+    if (this.children.length === 0) return this._text;
+    return this._text + this.children.map((c) => c.textContent).join("");
+  }
+  set textContent(v) {
+    this._text = String(v);
+    this.children = [];
+  }
+  get innerText() { return this.textContent; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (typeof n === "string") this._text += n;
+      else { n.parent = this; this.children.push(n); }
+    }
+  }
+  appendChild(n) { n.parent = this; this.children.push(n); return n; }
+  insertBefore(n, before) {
+    const i = this.children.indexOf(before);
+    n.parent = this;
+    if (i < 0) this.children.push(n); else this.children.splice(i, 0, n);
+    return n;
+  }
+  remove() {
+    this.removed = true;
+    const kill = (n) => {
+      n.children = n.children.filter((c) => {
+        if (c === this) return false;
+        kill(c);
+        return true;
+      });
+    };
+    kill(root);
+  }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  getAttribute(k) { return this.attrs[k]; }
+  addEventListener(type, fn) { (this._listeners = this._listeners || {})[type] = fn; }
+  querySelector(sel) { return this._find(sel)[0] || null; }
+  querySelectorAll(sel) { return this._find(sel); }
+  _find(sel) {
+    const out = [];
+    const isClass = sel.includes(".");
+    const isTag = /^[a-z]+$/i.test(sel);
+    const classes = sel.startsWith(".") ? sel.slice(1).split(".").filter(Boolean) : [];
+    const tagAndClass = !sel.startsWith(".") && sel.includes(".") ? sel.split(".") : null;
+    const walk = (n) => {
+      for (const c of n.children) {
+        const cls = c.className.split(/\s+/).filter(Boolean);
+        let match;
+        if (tagAndClass) {
+          match = c.tagName === tagAndClass[0].toUpperCase() && tagAndClass.slice(1).every((x) => cls.includes(x));
+        } else if (sel.startsWith(".")) {
+          match = classes.every((x) => cls.includes(x) || c.classList.contains(x));
+        } else if (isTag) {
+          match = c.tagName === sel.toUpperCase();
+        } else {
+          match = c.id === sel.replace(/^#/, "");
+        }
+        if (match) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  get scrollHeight() { return this._scrollHeight !== undefined ? this._scrollHeight : 100; }
+  get clientHeight() { return this._clientHeight !== undefined ? this._clientHeight : 100; }
+  get scrollTop() { return this._scrollTop || 0; }
+  set scrollTop(v) { const max = Math.max(0, this.scrollHeight - this.clientHeight); this._scrollTop = Math.max(0, Math.min(Number(v) || 0, max)); }
+}
+
+const byId = {};
+// Build one stub element per id, carrying the tag and class from the real markup,
+// so class-based queries (drawers, cards, approve) behave like the browser.
+for (const tag of html.matchAll(/<([a-zA-Z0-9]+)([^>]*)>/g)) {
+  const attrs = tag[2];
+  const idm = attrs.match(/\sid="([^"]+)"/);
+  if (!idm) continue;
+  const id = idm[1];
+  const el = new El(tag[1], id);
+  const cm = attrs.match(/\sclass="([^"]+)"/);
+  if (cm) el.className = cm[1];
+  if (/\shidden(?:\s|$)/.test(attrs)) el.hidden = true;
+  byId[id] = el;
+}
+// Containers whose children are buttons without ids: parse them so the segmented
+// controls and the settings button behave like the real markup.
+function fillButtons(id) {
+  const box = byId[id];
+  if (!box) return;
+  const start = html.indexOf('id="' + id + '"');
+  if (start < 0) return;
+  // take the markup up to the closing tag of this element
+  const tail = html.slice(start);
+  const end = id === "btnSettings" ? tail.indexOf("</button>") : tail.indexOf("</div>");
+  const inner = tail.slice(0, end < 0 ? tail.length : end);
+  if (id === "btnSettings") {
+    const label = (inner.match(/<span>([^<]*)<\/span>/) || [])[1] || "";
+    const span = new El("span");
+    span.textContent = label;
+    box.appendChild(span);
+    return;
+  }
+  for (const b of inner.matchAll(/<button[^>]*data-v="([^"]*)"[^>]*>([^<]*)<\/button>/g)) {
+    const el = new El("button");
+    el.setAttribute("data-v", b[1]);
+    el.textContent = b[2];
+    box.appendChild(el);
+  }
+}
+for (const id of ["effortSeg", "composerEffortSeg", "themeSeg", "btnSettings"]) fillButtons(id);
+for (const id of ["tabModel", "tabTalk", "tabPrompts", "tabData", "tabExtensions"]) {
+  const m = html.match(new RegExp('<button[^>]*id="' + id + '"[^>]*>([^<]+)</button>'));
+  if (m && byId[id]) byId[id].textContent = m[1].trim();
+}
+
+const root = new El("body");
+for (const id of Object.keys(byId)) root.appendChild(byId[id]);
+byId.chat = new El("main", "chat");
+byId.input = new El("textarea", "input");
+root.appendChild(byId.chat);
+root.appendChild(byId.input);
+
+const documentStub = {
+  documentElement: new El("html"),
+  title: "轻舟",
+  getElementById: (id) => {
+    if (byId[id]) return byId[id];
+    const found = root._find("#" + id)[0];
+    return found || (byId[id] = new El("div", id));
+  },
+  createElement: (tag) => new El(tag),
+  querySelectorAll: (sel) => root._find(sel),
+  querySelector: (sel) => root._find(sel)[0] || null,
+  execCommand: () => true,
+  addEventListener: () => {},
+};
+
+// v27 test extensions: descendant selector for permission buttons + real buttons in stub
+const _origQSA = documentStub.querySelectorAll;
+documentStub.querySelectorAll = function(sel){
+  const mm = String(sel).match(/^#([\w-]+)\s+\.([\w-]+)$/);
+  if (mm){ const box = byId[mm[1]]; return box ? box.children.filter((c) => c.classList && c.classList.contains(mm[2])) : []; }
+  return _origQSA(sel);
+};
+[byId.permModeSeg, byId.composerPermSeg].forEach(function(box){ if (!box) return; [['cautious','谨慎'],['auto','工作区自动'],['full','完全权限']].forEach(function(x){ const b = new El('button'); b.className = 'pbtn' + (x[0] === 'full' ? ' danger' : ''); b.setAttribute('data-mode', x[0]); b.textContent = x[1]; box.appendChild(b); }); });
+const localStorage = { getItem: () => null, setItem: () => {} };
+const location = { search: "?" + URL_.split("?")[1] };
+const u = new URL(URL_);
+const origin = u.protocol + "//" + u.host;
+
+let fetchCalls = 0;
+const realFetch = globalThis.fetch;
+const ctx = {
+  btoa: (str) => Buffer.from(String(str), "binary").toString("base64"),
+  atob: (str) => Buffer.from(String(str), "base64").toString("binary"),
+  document: documentStub,
+  localStorage,
+  location,
+  URLSearchParams,
+  console,
+  setTimeout,
+  clearTimeout,
+  confirm: () => { throw new Error("native confirm() must not be called"); },
+  alert: () => { throw new Error("native alert() must not be called"); },
+  TextDecoder,
+  FileReader: class {
+    readAsDataURL(file){
+      const b64 = Buffer.from(file._bytes || "").toString("base64");
+      setTimeout(() => { this.result = "data:" + (file.type || "text/plain") + ";base64," + b64; if (this.onload) this.onload(); }, 0);
+    }
+  },
+  File: class {
+    constructor(parts, name, opts){
+      this._bytes = parts[0];
+      this.name = name;
+      this.type = (opts && opts.type) || "";
+      this.size = (parts[0] || "").length;
+    }
+  },
+  prompt: () => { throw new Error("native prompt() must not be called"); },
+  navigator: { clipboard: { writeText: async (t) => { globalThis.__clip = t; } } },
+  document_execCommand: () => true,
+  fetch: (p, opts) => {
+    fetchCalls++;
+    const full = p.startsWith("http") ? p : origin + p;
+    return realFetch(full, opts);
+  },
+};
+ctx.addEventListener = () => {};
+ctx.innerHeight = 844;
+ctx.visualViewport = { height: 844, offsetTop: 0, addEventListener: () => {} };
+ctx.window = ctx;
+ctx.globalThis = ctx;
+let rafSeq = 0;
+const rafTimers = new Map();
+ctx.requestAnimationFrame = (fn) => { const id = ++rafSeq; const t = setTimeout(() => { rafTimers.delete(id); fn(Date.now()); }, 16); rafTimers.set(id, t); return id; };
+ctx.cancelAnimationFrame = (id) => { const t = rafTimers.get(id); if (t) { clearTimeout(t); rafTimers.delete(id); } };
+
+vm.createContext(ctx);
+vm.runInContext(code, ctx, { filename: "ui.js" });
+// let-declared script variables are not context properties, so expose them explicitly.
+vm.runInContext("globalThis.__api = {api: api, send: send, openSession: openSession, newSession: newSession, fetchModels: fetchModels, addFiles: addFiles, pendingCount: pendingCount, sessionId: function(){ return sessionId; }, streaming: function(){ return streaming; }, uiConfirm: uiConfirm, uiPrompt: uiPrompt, uiDialog: uiDialog, loadScheduler: loadScheduler, loadTodos: loadTodos, loadConfig: loadConfig, loadMemory: loadMemory, loadWorkspace: loadWorkspace, handleEvent: handleEvent, createAssistantTurn: createAssistantTurn, ensureTraceForTurn: ensureTraceForTurn, appendOfficeResultLink: appendOfficeResultLink, renderPermMode: renderPermMode, appendUserMedia: appendUserMedia, downloadWorkspaceFile: downloadWorkspaceFile, applyApprovalMode: applyApprovalMode, openFullPermDialog: openFullPermDialog};", ctx);
+const ev = (fn, ...args) => ctx.__api[fn](...args);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const dummyEvent = { stopPropagation() {}, preventDefault() {} };
+const click = async (el) => {
+  if (!el) return;
+  if (el.tagName === "SUMMARY" && el.parent && el.parent.tagName === "DETAILS") el.parent.open = !el.parent.open;
+  if (el.onclick) await el.onclick(dummyEvent);
+};
+const openClick = (el) => (el && el.onclick ? el.onclick(dummyEvent) : null);
+const dialogVisible = () => !byId.uiDialogBack.hidden;
+const waitDialog = async () => {
+  for (let i = 0; i < 100; i++) { if (dialogVisible()) return; await sleep(20); }
+  fail("uiDialog did not open");
+};
+const dialogSummary = () => JSON.stringify({ title: byId.uiDialogTitle.textContent, msg: byId.uiDialogMsg.textContent, confirm: byId.uiDialogConfirm.textContent, cancel: byId.uiDialogCancel.textContent, confirmClass: byId.uiDialogConfirm.className });
+const fail = (msg) => { console.log("FAIL: " + msg); process.exit(1); };
+function rowsIn(box){ return box.children.filter((c) => c.className.split(/\s+/).includes("item")); }
+function rowTitle(r){ const t = r.children.find((c) => c.className === "t"); return t ? t.textContent : ""; }
+function rowMore(r){ return r.children.find((c) => c.className === "more"); }
+function menuButtons(r){
+  const m = r.children.find((c) => c.className.split(/\s+/).includes("menu"));
+  return m ? m.children.filter((c) => c.tagName === "BUTTON") : [];
+}
+
+
+setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
+(async () => {
+  const assert = (cond, msg) => { if (!cond) { console.log("FAIL: " + msg); process.exit(1); } console.log("PASS: " + msg); };
+  const clickEl = async (el) => { if (el && el.onclick) await el.onclick({ stopPropagation() {}, preventDefault() {} }); };
+  await sleep(1800);
+  assert(byId.conn.className.includes("on"), "v33 browser UI harness booted against live core");
+
+  // Browser panel entry in the composer popup
+  assert(!!byId.popBrowser && html.includes('id="popBrowser"') && html.includes("浏览面板") && html.includes("App 内网页浏览"), "v33 UI has browser panel entry in composer menu");
+  assert(html.includes('aria-label="输入选项：上传文件、浏览面板、思考强度、权限"'), "v33 attach button aria-label mentions browser panel");
+  let opened = 0;
+  ctx.QzFiles = { openBrowser: () => { opened += 1; } };
+  await clickEl(byId.popBrowser);
+  assert(opened === 1, "v33 clicking browser entry calls QzFiles.openBrowser bridge");
+  let toastText = "";
+  const origToast = ctx.window.showToast;
+  ctx.window.showToast = function(msg){ toastText = String(msg); };
+  ctx.QzFiles = {};
+  await clickEl(byId.popBrowser);
+  assert(toastText.includes("浏览面板仅在 Android App 内可用"), "v33 browser entry without Android bridge shows clear unavailable toast");
+  ctx.window.showToast = origToast;
+  assert(html.includes("if ($(\"popBrowser\")) $(\"popBrowser\").onclick"), "v33 browser entry click handler present");
+
+  // browser_type history/trace redaction (password/secret typed text)
+  const rawType = JSON.stringify({ ref: "r2-abc", text: "BROWSER-TYPED-SECRET-UI", submit: true });
+  const redType = ctx.redactHistoryArgs("browser_type", rawType);
+  let parsedType = null; try { parsedType = JSON.parse(redType); } catch (e) {}
+  assert(!!parsedType && parsedType.ref === "r2-abc" && parsedType.submit === true && parsedType.text === "[已隐藏；23 字]" && !redType.includes("BROWSER-TYPED-SECRET-UI"), "v33 UI redactHistoryArgs hides browser_type text and keeps parseable JSON");
+  const badType = ctx.redactHistoryArgs("browser_type", "not json BROWSER-MALFORMED-LEAK");
+  assert(badType === "[参数已隐藏]" && !badType.includes("BROWSER-MALFORMED-LEAK"), "v33 UI redactHistoryArgs has safe fallback for malformed old browser_type args");
+  const redOpen = ctx.redactHistoryArgs("browser_open", JSON.stringify({ url: "https://example.com/path?token=UI-BROWSER-TOKEN-LEAK&a=1#frag", timeout_ms: 5000 }));
+  let parsedOpen = null; try { parsedOpen = JSON.parse(redOpen); } catch (e) {}
+  assert(!!parsedOpen && parsedOpen.url === "https://example.com/path?[查询参数已隐藏]" && !redOpen.includes("UI-BROWSER-TOKEN-LEAK") && parsedOpen.timeout_ms === 5000, "v33 UI redactHistoryArgs hides browser URL query parameters and keeps host/path");
+  assert(html.includes('String(name || "").indexOf("browser_") === 0') && html.includes('p.name || "").indexOf("browser_") === 0'), "v33 UI live tool-start and history both route browser_* through redaction");
+
+  // renderHistory shows redacted browser_type call, never plaintext
+  byId.chat.textContent = "";
+  ctx.renderHistory([
+    { role: "assistant", content: "", tool_calls: [{ id: "bh1", type: "function", function: { name: "browser_type", arguments: rawType } }] },
+    { role: "tool", tool_call_id: "bh1", name: "browser_type", content: "已在 ref r2-abc 输入 23 个字符（敏感字段=是；输入内容不回显）" }
+  ]);
+  const chatTxt = byId.chat.textContent;
+  assert(chatTxt.includes("[已隐藏；23 字]") && chatTxt.includes("browser_type") && !chatTxt.includes("BROWSER-TYPED-SECRET-UI"), "v33 mock renderHistory displays redacted browser_type args without plaintext");
+
+  // static contracts for Android BrowserActivity panel/security and manifest
+  const fs = await import("node:fs"); const path = await import("node:path");
+  const ROOT = "C:/Users/holin/Documents/deepseek-harness/workbuddy-workspace/projects/qingzhou";
+  const ba = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "BrowserActivity.java"), "utf8");
+  assert(ba.includes("setJavaScriptEnabled(true)") && ba.includes("setAllowFileAccess(false)") && ba.includes("setAllowContentAccess(false)") && ba.includes("setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW)") && ba.includes("setSupportMultipleWindows(false)") && ba.includes("setJavaScriptCanOpenWindowsAutomatically(false)") && !ba.includes("addJavascriptInterface"), "v33 BrowserActivity WebView security settings and no JS interface");
+  assert(ba.includes("onPermissionRequest") && ba.includes("onGeolocationPermissionsShowPrompt") && ba.includes("onCreateWindow") && ba.includes("onShowFileChooser") && ba.includes("setDownloadListener") && ba.includes("浏览面板已禁止下载") && ba.includes("已阻止网页弹窗"), "v33 BrowserActivity denies downloads/popups/permissions/file chooser/geolocation");
+  assert(ba.includes("removeAllCookies") && ba.includes("WebStorage.getInstance().deleteAllData()") && ba.includes("WebViewDatabase") && ba.includes("clearCache(true)") && ba.includes("clearHistory()") && ba.includes("confirmClearData") && ba.includes("已清除浏览数据"), "v33 BrowserActivity provides clear browsing data (cookies/cache/history/form/storage) with confirmation");
+  assert(ba.includes("isAllowedTopLevel") && ba.includes("isBlockedIp") && ba.includes("已阻止不安全的导航") && ba.includes("onBackPressed") && ba.includes("onPause") && ba.includes("resumed") && ba.includes("浏览面板不在前台"), "v33 BrowserActivity validates top-level URLs, handles back/lifecycle and foreground-only operations");
+  assert(ba.includes('!"https".equals(scheme)') && !ba.includes('"http".equals(scheme)') && ba.includes("仅允许公网 https") && ba.includes("禁止明文 http"), "v33 BrowserActivity enforces https-only top-level navigation (no public cleartext http)");
+  const bjs = fs.readFileSync(path.join(ROOT, "core", "src", "browser_scripts.js"), "utf8");
+  assert(bjs.includes("textOf(el, sens)") && bjs.includes("if (sensitive) {") && bjs.includes('return label ? trunc(norm(label), MAX_TEXT_PER_EL) : "[敏感字段]";') && bjs.includes("collectVisibleText") && !bjs.includes("textOf(el)") && !bjs.includes("textOf(el, sens) || el.value"), "v33 browser_scripts.js never falls back to value/text for sensitive fields and excludes them from page text");
+  assert(ba.includes("后退") && ba.includes("前进") && ba.includes("刷新") && ba.includes("清除数据") && ba.includes("关闭"), "v33 BrowserActivity panel has back/forward/refresh/clear/close controls");
+  const qf = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzFiles.java"), "utf8");
+  assert(qf.includes("public void openBrowser()") && qf.includes("BrowserActivity.launchFromMain"), "v33 QzFiles exposes narrow openBrowser bridge");
+  const man = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
+  assert(man.includes('android:name=".BrowserActivity"') && /android:name="\.BrowserActivity"[\s\S]*?android:exported="false"/.test(man) && man.includes('android:versionCode="35"') && man.includes('android:versionName="0.35.0"'), "v33 Manifest declares BrowserActivity exported=false and current version 35");
+  assert(!man.includes("READ_EXTERNAL_STORAGE") && !man.includes("WRITE_EXTERNAL_STORAGE") && !man.includes("CAMERA") && !man.includes("RECORD_AUDIO") && !man.includes("ACCESS_FINE_LOCATION"), "v33 adds no dangerous Android permissions");
+  const qb = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzPhoneBridge.java"), "utf8");
+  assert(qb.includes('path.startsWith("/browser/")') && qb.includes("BrowserActivity.bridgeRoute"), "v33 QzPhoneBridge routes /browser/* to BrowserActivity");
+  const mainJ = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8");
+  assert(mainJ.includes("isForeground()") && mainJ.includes("protected void onResume()") && mainJ.includes("protected void onPause()"), "v33 MainActivity tracks foreground state for browser panel");
+  assert(/\.pop-row\{/.test(html) && html.includes("popBrowser"), "v33 browser entry uses existing wrapping pop-row CSS");
+  // ===== v35: overlay settings UI + P0/hidden overlay static contracts =====
+  const fs35 = await import("node:fs"); const path35 = await import("node:path");
+  const ROOT35 = "C:/Users/holin/Documents/deepseek-harness/workbuddy-workspace/projects/qingzhou";
+  ["cfgPhoneOverlay","phoneOverlayPermStatus","phoneOverlayStatus","btnPhoneOverlayPerm","btnPhoneOverlayOpen","btnPhoneOverlayClose","overlayBar","overlaySessionTitle","overlayPhoneStatus","overlayStopPhone"].forEach((id) => assert(!!byId[id], "v35 UI element present: " + id));
+  assert(html.includes("悬浮小窗（跨 App 聊天）") && html.includes("phone-overlay-box") && html.includes("body.overlay-mode") && html.includes("#overlayBar") && html.includes("OVERLAY_MODE") && html.includes("initOverlayModeUi"), "v35 overlay settings/mode CSS+HTML+JS present");
+  assert((html.match(/<style>/g) || []).length === 1 && (html.match(/<\/style>/g) || []).length === 1 && html.includes("phone-overlay-box") && !/<style>[\s\S]*<\/style>[\s\S]*<style>/.test(html), "v35 keeps single style block without raw CSS outside");
+
+  let v35Calls = [];
+  ctx.QzFiles = {
+    setOverlayEnabled: (v) => v35Calls.push("enabled:" + v),
+    requestOverlayPermission: () => v35Calls.push("perm"),
+    openOverlayPanel: () => v35Calls.push("open"),
+    closeOverlayPanel: () => v35Calls.push("close")
+  };
+  // render with overlay permission/panel open
+  vm.runInContext("phoneStateData = { phone_control_enabled: true, phone_auto_operate: false, phone_overlay_enabled: true, overlay_permission: true, overlay_enabled: true, overlay_visible: true, overlay_panel_open: true, overlay_paused: false }; renderPhoneUi(null);", ctx);
+  assert(byId.cfgPhoneOverlay.checked === true && byId.phoneOverlayPermStatus.textContent === "已授权" && byId.phoneOverlayStatus.textContent.includes("小窗已展开") && byId.overlayPhoneStatus.textContent === "手机操控：已开启" && byId.overlayStopPhone.disabled === false, "v35 overlay permission/visible/panel status and phone status render");
+  // paused / permission missing / phone off
+  vm.runInContext("phoneStateData = { phone_control_enabled: true, phone_auto_operate: false, phone_overlay_enabled: true, overlay_permission: true, overlay_enabled: true, overlay_visible: true, overlay_panel_open: false, overlay_paused: true }; renderPhoneUi(null);", ctx);
+  assert(byId.phoneOverlayStatus.textContent.includes("暂时隐藏"), "v35 overlay paused during read/screenshot shows temporarily hidden status");
+  vm.runInContext("phoneStateData = { phone_control_enabled: false, phone_auto_operate: false, phone_overlay_enabled: true, overlay_permission: false, overlay_enabled: false, overlay_visible: false, overlay_panel_open: false, overlay_paused: false }; renderPhoneUi(null);", ctx);
+  assert(byId.phoneOverlayPermStatus.textContent.includes("未授权") && byId.phoneOverlayStatus.textContent.includes("等待悬浮窗权限") && byId.overlayPhoneStatus.textContent === "手机操控：已关闭" && byId.overlayStopPhone.disabled === true, "v35 overlay waiting-permission and phone-off status render (chat independent of phone switch)");
+  // switch on -> API config + QzFiles.setOverlayEnabled(true)
+  byId.cfgPhoneOverlay.checked = true;
+  await byId.cfgPhoneOverlay.onchange();
+  await sleep(150);
+  const cfgOv35 = await ev("api", "/api/config");
+  assert(v35Calls.includes("enabled:true") && cfgOv35.phone_overlay_enabled === true, "v35 overlay toggle saves config and calls QzFiles.setOverlayEnabled(true)");
+  await clickEl(byId.btnPhoneOverlayPerm); await sleep(50);
+  await clickEl(byId.btnPhoneOverlayOpen); await sleep(50);
+  assert(v35Calls.includes("perm") && v35Calls.includes("open"), "v35 permission and open-overlay buttons call narrow QzFiles bridge");
+  await clickEl(byId.btnPhoneOverlayClose); await sleep(250);
+  const cfgOvOff35 = await ev("api", "/api/config");
+  assert(v35Calls.includes("close") && cfgOvOff35.phone_overlay_enabled === false, "v35 close overlay hides via QzFiles and saves config off");
+  // stop phone button calls phone stop API (independent of overlay chat)
+  await ev("api", "/api/config", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone_control_enabled: true, confirm_phone_control: true }) });
+  await clickEl(byId.overlayStopPhone); await sleep(150);
+  const cfgAfterOverlayStop35 = await ev("api", "/api/config");
+  assert(cfgAfterOverlayStop35.phone_control_enabled === false, "v35 overlay stop-phone button stops phone control");
+  // overlay mode init is inert in normal (non-overlay) boot
+  assert(!String(documentStub.documentElement.className || "").includes("overlay-mode"), "v35 normal boot is not overlay mode");
+
+  // ===== v35 P0-2: approval Allow/Deny buttons must live outside scrollable .step-detail =====
+  const longArgs35 = JSON.stringify({ ref: "r2-long", text: "x".repeat(1800), submit: true, url: "https://example.com/search?q=" + "a".repeat(500) });
+  vm.runInContext("(function(){ const t = createAssistantTurn(''); const tr = ensureTraceForTurn(t); showApproval({ id: 'long-v35', name: 'browser_type', args: " + JSON.stringify(longArgs35) + " }, function(){ return tr; }); })()", ctx);
+  const apStruct35 = vm.runInContext("(function(){ const el = document.getElementById('ap-long-v35'); if (!el) return {err:'missing approval step'}; const acts = el.querySelector('.actions'); const detail = el.querySelector('.step-detail'); if (!acts || !detail) return {err:'missing actions/detail'}; let p = acts, inDetail = false; while (p) { if (p === detail) inDetail = true; p = p.parent; } const yes = acts.children[0], no = acts.children[1]; return { inDetail: inDetail, parentIsStep: acts.parent === el, detailHasActs: detail.children.indexOf(acts) >= 0, yes: yes && yes.textContent, no: no && no.textContent, open: !!el.open, tag: (el.querySelector('.step-tag') || {}).textContent || '' }; })()", ctx);
+  assert(!apStruct35.err && !apStruct35.inDetail && apStruct35.parentIsStep && !apStruct35.detailHasActs && apStruct35.yes === "允许" && apStruct35.no === "拒绝" && apStruct35.open === true && apStruct35.tag === "等待确认", "v35 approval Allow/Deny actions are outside .step-detail as sibling inside approval step: " + JSON.stringify(apStruct35));
+  // long args still rendered in scrollable detail (present, not lost)
+  const apLongOk35 = vm.runInContext("(function(){ const el = document.getElementById('ap-long-v35'); const pre = el.querySelector('.step-pre'); return !!pre && pre.textContent.length > 1500; })()", ctx);
+  assert(apLongOk35 === true, "v35 approval long args remain in .step-detail body for review");
+  // approval event removes actions and updates tag (old live approval handling still works)
+  vm.runInContext("handleEvent(" + JSON.stringify("event: approval\ndata: " + JSON.stringify({ id: "long-v35", allowed: true })) + ", null, null);", ctx);
+  const apAfter35 = vm.runInContext("(function(){ const el = document.getElementById('ap-long-v35'); return { acts: !!el.querySelector('.actions'), tag: (el.querySelector('.step-tag') || {}).textContent || '', cls: (el.querySelector('.step-tag') || {}).className || '' }; })()", ctx);
+  assert(apAfter35.acts === false && apAfter35.tag === "已允许" && apAfter35.cls.includes("ok"), "v35 approval event still removes buttons and updates tag to 已允许: " + JSON.stringify(apAfter35));
+  // v35 review: many steps fill .steps -> showApproval must force steps.scrollTop to bottom (buttons visible).
+  vm.runInContext("(function(){ const t = createAssistantTurn(''); const tr = ensureTraceForTurn(t); tr.root.open = true; for (let i = 0; i < 12; i++) { addStep(tr, { kind: 'call', label: '长步骤 ' + i, peek: 'x', detail: '参数内容 ' + 'x'.repeat(600), mono: true, open: true }); } tr.steps._scrollHeight = 2400; tr.steps._clientHeight = 360; tr.steps._scrollTop = 0; globalThis.__longTr35 = tr; showApproval({ id: 'long-scroll-v35', name: 'browser_type', args: " + JSON.stringify(longArgs35) + " }, function(){ return tr; }); })()", ctx);
+  await sleep(220);
+  const apScroll35 = vm.runInContext("(function(){ const el = document.getElementById('ap-long-scroll-v35'); const tr = globalThis.__longTr35; const acts = el.querySelector('.actions'); const detail = el.querySelector('.step-detail'); let inDetail=false,p=acts; while(p){ if(p===detail) inDetail=true; p=p.parent; } return { scrollTop: tr.steps.scrollTop, max: tr.steps.scrollHeight - tr.steps.clientHeight, nearBottom: (tr.steps.scrollHeight - tr.steps.scrollTop - tr.steps.clientHeight) <= 1, inDetail: inDetail, parentIsStep: acts && acts.parent === el, detailHasActs: detail.children.indexOf(acts) >= 0, open: !!el.open }; })()", ctx);
+  assert(apScroll35.nearBottom && apScroll35.scrollTop > 0 && apScroll35.scrollTop >= apScroll35.max - 1 && !apScroll35.inDetail && apScroll35.parentIsStep && !apScroll35.detailHasActs && apScroll35.open, "v35 review long trace approval auto-scrolls .steps to bottom and keeps buttons outside detail: " + JSON.stringify(apScroll35));
+  // old history approval rendering still reconstructs refused/allowed rows
+  byId.chat.textContent = "";
+  ctx.renderHistory([
+    { role: "tool", tool_call_id: "h1", name: "workspace_write", content: "用户拒绝了该操作，未执行。" },
+    { role: "tool", tool_call_id: "h2", name: "workspace_write", content: "已写入文件" }
+  ]);
+  const histAp35 = byId.chat.textContent;
+  assert(histAp35.includes("已拒绝") && histAp35.includes("已允许") && histAp35.includes("workspace_write"), "v35 old history approval rows (refused/allowed) still render correctly");
+
+  const qzOverlay35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzOverlay.java"), "utf8");
+  assert(qzOverlay35.includes("TYPE_APPLICATION_OVERLAY") && qzOverlay35.includes("Settings.canDrawOverlays") && qzOverlay35.includes("ACTION_MANAGE_OVERLAY_PERMISSION") && qzOverlay35.includes("IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS") && qzOverlay35.includes("bridgeHide") && qzOverlay35.includes("bridgeRestore") && qzOverlay35.includes("Thread.sleep(120)") && qzOverlay35.includes("if (agentHideCount > 0) return;") && qzOverlay35.includes("removeViewImmediate"), "v35 QzOverlay uses overlay permission/window, accessibility-hides itself, hide/restore with settle delay");
+  assert(!qzOverlay35.includes("addJavascriptInterface") && !qzOverlay35.includes("new QzFiles") && !qzOverlay35.includes(".addJavascriptInterface") && qzOverlay35.includes("isAllowedOverlayUrl") && qzOverlay35.includes("http://127.0.0.1:"), "v35 overlay WebView has no JS interface/QzFiles bridge and is locked to core loopback origin");
+  const acc35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzAccessibilityService.java"), "utf8");
+  assert(acc35.includes("pickTargetRoot") && acc35.includes("isOverlayNode") && acc35.includes("qz_overlay") && acc35.includes("getRootInActiveWindow"), "v35 accessibility snapshot skips Qingzhou own overlay window/nodes");
+  const bridge35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzPhoneBridge.java"), "utf8");
+  assert(bridge35.includes("/overlay/hide") && bridge35.includes("/overlay/restore") && bridge35.includes("overlay_permission") && bridge35.includes("overlay_visible"), "v35 bridge routes overlay hide/restore and reports overlay status");
+  const qfiles35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzFiles.java"), "utf8");
+  assert(qfiles35.includes("setOverlayEnabled") && qfiles35.includes("requestOverlayPermission") && qfiles35.includes("openOverlayPanel") && qfiles35.includes("closeOverlayPanel"), "v35 QzFiles exposes narrow overlay controls");
+  const main35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8");
+  assert(main35.includes("QzOverlay.sync(this)"), "v35 MainActivity syncs overlay on resume");
+  const man35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
+  assert(man35.includes('android.permission.SYSTEM_ALERT_WINDOW') && man35.includes('android:versionCode="35"') && man35.includes('android:versionName="0.35.0"'), "v35 Manifest declares SYSTEM_ALERT_WINDOW special permission and version 35");
+  assert(!man35.includes("READ_SMS") && !man35.includes("READ_CONTACTS") && !man35.includes("READ_EXTERNAL_STORAGE") && !man35.includes("WRITE_EXTERNAL_STORAGE") && !man35.includes("CAMERA") && !man35.includes("RECORD_AUDIO") && !man35.includes("ACCESS_FINE_LOCATION"), "v35 adds no other dangerous permissions");
+  const phoneSrc35 = fs35.readFileSync(path35.join(ROOT35, "core", "src", "phone.rs"), "utf8");
+  assert(phoneSrc35.includes("pub const OWN_PACKAGE") && phoneSrc35.includes("with_overlay_hidden") && phoneSrc35.includes("检测到高风险确认界面") && phoneSrc35.includes("phone_open_app_inner") && !/phone_open_app_inner[\s\S]{0,800}guard_high_risk/.test(phoneSrc35.slice(phoneSrc35.indexOf("async fn phone_open_app_inner"), phoneSrc35.indexOf("async fn phone_screenshot_inner"))), "v35 Rust high-risk/own-package/open_app/overlay wrapper contracts present");
+  console.log("V35 OVERLAY UI HARNESS DONE");
+  process.exit(0);
+})().catch((e) => { console.log("HARNESS ERROR: " + (e && e.stack || e)); process.exit(1); });

@@ -44,6 +44,35 @@ public final class QzFiles {
     }
 
     /** v30: narrow phone-control helpers. No arbitrary intents/URLs or token access are exposed. */
+    /** v35: narrow floating-overlay controls. No URL/token/JS bridge exposed. */
+    @JavascriptInterface
+    public void setOverlayEnabled(final boolean on) {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try { QzOverlay.setEnabled(act, on); } catch (Throwable ignored) {}
+        } });
+    }
+
+    @JavascriptInterface
+    public void requestOverlayPermission() {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try { QzOverlay.requestPermission(act); } catch (Throwable e) { Toast.makeText(act, "无法打开悬浮窗权限设置", Toast.LENGTH_LONG).show(); }
+        } });
+    }
+
+    @JavascriptInterface
+    public void openOverlayPanel() {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try { QzOverlay.setEnabled(act, true); QzOverlay.openPanel(act); } catch (Throwable e) { Toast.makeText(act, "无法打开悬浮小窗", Toast.LENGTH_LONG).show(); }
+        } });
+    }
+
+    @JavascriptInterface
+    public void closeOverlayPanel() {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try { QzOverlay.disable(act); } catch (Throwable ignored) {}
+        } });
+    }
+
     /** v33: open the visible in-app browser panel (no URL/token/JS bridge exposed). */
     @JavascriptInterface
     public void openBrowser() {

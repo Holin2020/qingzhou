@@ -239,6 +239,9 @@ public final class QzPhoneBridge {
             o.put("ok", true);
             return o;
         }
+        if ("POST".equals(method) && "/overlay/hide".equals(path)) return QzOverlay.bridgeHide(app);
+        if ("POST".equals(method) && "/overlay/restore".equals(path)) return QzOverlay.bridgeRestore(app);
+        if ("POST".equals(method) && "/overlay/status".equals(path)) return QzOverlay.status(app);
         if (path != null && path.startsWith("/browser/")) {
             return BrowserActivity.bridgeRoute(app, path, body);
         }
@@ -283,6 +286,14 @@ public final class QzPhoneBridge {
             }
         } catch (Throwable ignored) {}
         o.put("screen_locked", locked);
+        if (app != null) {
+            JSONObject ov = QzOverlay.status(app);
+            o.put("overlay_permission", ov.optBoolean("permission", false));
+            o.put("overlay_enabled", ov.optBoolean("enabled", false));
+            o.put("overlay_visible", ov.optBoolean("visible", false));
+            o.put("overlay_panel_open", ov.optBoolean("panel_open", false));
+            o.put("overlay_paused", ov.optBoolean("paused", false));
+        }
         return o;
     }
 
@@ -345,13 +356,17 @@ public final class QzPhoneBridge {
             o.put("message", "key 已发送");
             return o;
         }
+        if ("resolve_app".equals(action)) {
+            return resolveAppTarget(strArg(body, "package"), strArg(body, "app_name"));
+        }
         if ("open_app".equals(action)) {
             return openAppJson(strArg(body, "package"), strArg(body, "app_name"));
         }
         return jsonError("不支持的动作：" + action);
     }
 
-    private static JSONObject openAppJson(String pkg, String appName) throws Exception {
+    /** v35 review: resolve app_name/package WITHOUT launching; Rust checks resolved package first. */
+    private static JSONObject resolveAppTarget(String pkg, String appName) throws Exception {
         if (app == null) return jsonError("应用上下文不可用");
         PackageManager pm = app.getPackageManager();
         String target = pkg == null ? "" : pkg.trim();
@@ -383,6 +398,18 @@ public final class QzPhoneBridge {
             else if (partialCount > 1) return jsonError("匹配到多个名称相近的应用，请改用 package 包名");
         }
         if (target.isEmpty()) return jsonError("未找到匹配的应用：" + appName);
+        JSONObject o = new JSONObject();
+        o.put("ok", true);
+        o.put("package", target);
+        return o;
+    }
+
+    private static JSONObject openAppJson(String pkg, String appName) throws Exception {
+        JSONObject resolved = resolveAppTarget(pkg, appName);
+        if (!resolved.optBoolean("ok", false)) return resolved;
+        String target = resolved.optString("package", "");
+        if (app == null) return jsonError("应用上下文不可用");
+        PackageManager pm = app.getPackageManager();
         Intent launch = pm.getLaunchIntentForPackage(target);
         if (launch == null) return jsonError("应用没有可启动的界面或尚未安装：" + target);
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -393,6 +420,7 @@ public final class QzPhoneBridge {
         }
         JSONObject o = new JSONObject();
         o.put("ok", true);
+        o.put("package", target);
         o.put("message", "已打开 " + target);
         return o;
     }

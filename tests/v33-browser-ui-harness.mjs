@@ -329,7 +329,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
   const qf = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzFiles.java"), "utf8");
   assert(qf.includes("public void openBrowser()") && qf.includes("BrowserActivity.launchFromMain"), "v33 QzFiles exposes narrow openBrowser bridge");
   const man = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
-  assert(man.includes('android:name=".BrowserActivity"') && /android:name="\.BrowserActivity"[\s\S]*?android:exported="false"/.test(man) && man.includes('android:versionCode="34"') && man.includes('android:versionName="0.34.0"'), "v33 Manifest declares BrowserActivity exported=false and current version 34");
+  assert(man.includes('android:name=".BrowserActivity"') && /android:name="\.BrowserActivity"[\s\S]*?android:exported="false"/.test(man) && man.includes('android:versionCode="35"') && man.includes('android:versionName="0.35.0"'), "v33 Manifest declares BrowserActivity exported=false and current version 35");
   assert(!man.includes("READ_EXTERNAL_STORAGE") && !man.includes("WRITE_EXTERNAL_STORAGE") && !man.includes("CAMERA") && !man.includes("RECORD_AUDIO") && !man.includes("ACCESS_FINE_LOCATION"), "v33 adds no dangerous Android permissions");
   const qb = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzPhoneBridge.java"), "utf8");
   assert(qb.includes('path.startsWith("/browser/")') && qb.includes("BrowserActivity.bridgeRoute"), "v33 QzPhoneBridge routes /browser/* to BrowserActivity");

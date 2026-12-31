@@ -115,23 +115,47 @@ public class QzAccessibilityService extends AccessibilityService {
         }
     }
 
+    private boolean isOwnOverlayPackage(String pkg) {
+        try { return pkg != null && getPackageName().equals(pkg.trim()); } catch (Throwable t) { return false; }
+    }
+
+    private boolean isOverlayNode(AccessibilityNodeInfo node) {
+        if (node == null) return false;
+        try {
+            String vid = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName();
+            if (vid.contains(":id/")) {
+                String name = vid.substring(vid.indexOf(":id/") + 4);
+                if (name.startsWith("qz_overlay")) return true;
+            }
+            CharSequence p = node.getPackageName();
+            if (p != null && getPackageName().equals(p.toString()) && vid.startsWith(getPackageName() + ":id/qz_overlay")) return true;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private AccessibilityNodeInfo pickTargetRoot() {
+        AccessibilityNodeInfo root = null;
+        try { root = getRootInActiveWindow(); } catch (Throwable ignored) {}
+        if (root != null && !isOverlayNode(root)) return root;
+        // v35: skip Qingzhou's own overlay window (ball/panel) when choosing the target root.
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w == null || !w.isActive()) continue;
+                    AccessibilityNodeInfo r = null;
+                    try { r = w.getRoot(); } catch (Throwable ignored) {}
+                    if (r != null && !isOverlayNode(r)) return r;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return root;
+    }
+
     JSONObject buildSnapshot() throws Exception {
         JSONObject out = new JSONObject();
         out.put("ok", true);
-        AccessibilityNodeInfo root = null;
-        try { root = getRootInActiveWindow(); } catch (Throwable ignored) {}
-        if (root == null) {
-            try {
-                List<AccessibilityWindowInfo> windows = getWindows();
-                if (windows != null) {
-                    for (AccessibilityWindowInfo w : windows) {
-                        if (w == null || !w.isActive()) continue;
-                        try { root = w.getRoot(); } catch (Throwable ignored) {}
-                        if (root != null) break;
-                    }
-                }
-            } catch (Throwable ignored) {}
-        }
+        AccessibilityNodeInfo root = pickTargetRoot();
         String pkg = lastPackage == null ? "" : lastPackage;
         if (root != null) {
             try { if (root.getPackageName() != null) pkg = root.getPackageName().toString(); } catch (Throwable ignored) {}
@@ -156,9 +180,12 @@ public class QzAccessibilityService extends AccessibilityService {
             if (node == null) continue;
             visited++;
             try {
+                if (isOverlayNode(node)) continue;
                 String cls = str(node.getClassName());
                 String viewId = "";
                 try { viewId = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName(); } catch (Throwable ignored) {}
+                // Never include any node from Qingzhou's own overlay subtree.
+                if (viewId.contains(":id/qz_overlay")) continue;
                 boolean clickable = node.isClickable();
                 boolean editable = node.isEditable();
                 boolean scrollable = node.isScrollable();

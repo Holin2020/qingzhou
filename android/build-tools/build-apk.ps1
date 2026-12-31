@@ -12,9 +12,9 @@ param(
     [string]$Abi = "arm64-v8a",
     [string]$MinSdk = "26",
     [string]$TargetSdk = "34",
-    [string]$VersionCode = "34",
-    [string]$VersionName = "0.34.0",
-    [string]$ApkName = "qingzhou-v34.apk"
+    [string]$VersionCode = "35",
+    [string]$VersionName = "0.35.0",
+    [string]$ApkName = "qingzhou-v35.apk"
 )
 
 $ErrorActionPreference = "Stop"
@@ -84,33 +84,36 @@ $Stage = Join-Path $Out "stage"
 $LibDir = Join-Path $Stage "lib\$Abi"
 $Classes = Join-Path $Out "classes"
 $Dex = Join-Path $Out "dex"
-New-Item -ItemType Directory -Force -Path $LibDir, $Classes, $Dex | Out-Null
+$Gen = Join-Path $Out "gen"
+New-Item -ItemType Directory -Force -Path $LibDir, $Classes, $Dex, $Gen | Out-Null
 # The core is an executable, so it ships as libqingzhou.so and is exec'd from nativeLibraryDir.
 Copy-Item $So (Join-Path $LibDir "libqingzhou.so")
 
-Write-Host "== 3/6 javac =="
+Write-Host "== 3/6 aapt2 compile+link (resources + R.java) =="
+# Generate R.java before javac: v35 QzOverlay uses R.id.qz_overlay_* resources.
+$ResZip = Join-Path $Out "res.zip"
+& (Join-Path $BT "aapt2.exe") compile --dir (Join-Path $App "src\main\res") -o $ResZip
+if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
+$Unsigned = Join-Path $Out "qingzhou-unsigned.apk"
+& (Join-Path $BT "aapt2.exe") link -I (Join-Path $Platform "android.jar") --manifest (Join-Path $App "src\main\AndroidManifest.xml") --min-sdk-version $MinSdk --target-sdk-version $TargetSdk --version-code $VersionCode --version-name $VersionName --java $Gen -o $Unsigned $ResZip
+if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
+
+Write-Host "== 4/6 javac =="
 $Src = @(Get-ChildItem (Join-Path $App "src\main\java") -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+$RJava = Get-ChildItem $Gen -Recurse -Filter R.java | ForEach-Object { $_.FullName }
 $SrcList = Join-Path $Out "sources.txt"
-Set-Content -Path $SrcList -Value $Src -Encoding ascii
+Set-Content -Path $SrcList -Value (@($Src) + @($RJava)) -Encoding ascii
 & (Join-Path $env:JAVA_HOME "bin\javac.exe") -encoding UTF-8 -source 8 -target 8 -nowarn -classpath (Join-Path $Platform "android.jar") -d $Classes "@$SrcList"
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
-Write-Host "== 4/6 d8 =="
+Write-Host "== 5/6 d8 + package =="
 # Pass a jar instead of individual .class paths: Windows cmd.exe truncates
-# command lines over ~8K chars, and v33 has 73 classes with long paths.
+# command lines over ~8K chars, and v33+ has dozens of classes with long paths.
 $ClassesJar = Join-Path $Out "classes.jar"
 & (Join-Path $env:JAVA_HOME "bin\jar.exe") cf $ClassesJar -C $Classes .
 if ($LASTEXITCODE -ne 0) { throw "jar failed" }
 & (Join-Path $BT "d8.bat") --min-api $MinSdk --output $Dex $ClassesJar
 if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
-
-Write-Host "== 5/6 aapt2 link =="
-$ResZip = Join-Path $Out "res.zip"
-& (Join-Path $BT "aapt2.exe") compile --dir (Join-Path $App "src\main\res") -o $ResZip
-if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
-$Unsigned = Join-Path $Out "qingzhou-unsigned.apk"
-& (Join-Path $BT "aapt2.exe") link -I (Join-Path $Platform "android.jar") --manifest (Join-Path $App "src\main\AndroidManifest.xml") --min-sdk-version $MinSdk --target-sdk-version $TargetSdk --version-code $VersionCode --version-name $VersionName -o $Unsigned $ResZip
-if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $Zip = [System.IO.Compression.ZipFile]::Open($Unsigned, 'Update')
