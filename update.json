@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 36,
-  "versionName": "0.36.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v36/qingzhou-v36.apk",
+  "versionCode": 37,
+  "versionName": "0.37.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v37/qingzhou-v37.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v36/qingzhou-v36.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v36/qingzhou-v36.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v37/qingzhou-v37.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v37/qingzhou-v37.apk"
   ],
-  "sha256": "171cd4c82667610cf4a67e09ff163a0c8df860847279cd25ee7299a525a469e1",
-  "size": 3602646,
-  "notes": "轻舟 v36 已签名更新（0.36.0 / versionCode 36）\n- 下载能力：新增 download_file(url, path?, max_bytes?, timeout_ms?)：仅公网 https、SSRF/逐跳重定向重校验+DNS pin、无代理/无 Cookie/无自动 Authorization、流式写临时文件+失败/超限/取消清理；默认 20MB、硬上限 50MB；文件名按 Content-Disposition/URL path 清洗、重名不覆盖；默认 downloads/<文件>、严格当前工作区路径；返回路径/字节/SHA-256/MIME；审批按现有谨慎/auto/full 规则（谨慎每次确认、工作区自动 approve_network off 自动/on 确认、full 自动+audit）、定时任务拒绝；URL 查询串/文件名不写会话与审计。\n- 下载安全加固：临时文件 CSPRNG create_new；提交原子 no-replace（Linux/Android hard_link，Windows MoveFileExW 不覆盖，并发唯一胜者，重名 -1/-2…），彻底去掉 exists+rename 覆盖窗口；浏览器手动下载不再走 DownloadManager，改由 Java 调用 App 核心 loopback POST /api/browser-download（token 鉴权、仅 127.0.0.1、固定 App 专属 Downloads 目录），复用核心同一套 https/SSRF/逐跳/DNS pin/流式 200MB 硬上限（chunked 未知长度同样计数中止清理），完成/失败通知+Toast；不新增权限。\n- 浏览器重做：BrowserActivity 新增可编辑地址栏（回车/前往、自动补 https、搜索词走 Bing、拒绝 http/私网/本地域名）、前往/前进/后退/刷新/停止、加载进度、标题、历史弹窗、清除数据；390 宽无溢出、44dp 触控、浅色/夜航。\n- 历史/继续浏览：BrowserHistory 持久化最近 ≤20 条安全 URL（去 fragment、剔除 token/key/pass 等敏感 query）；输入气泡显示「继续上次」与最近入口；进程重启/空会话自动恢复最近安全 URL 并提示。\n- 后台保活：BrowserSession 进程级 WebView + BrowserForegroundService（specialUse，复用现有 FGS 权限，通知「轻舟正在使用浏览器」含查看/停止）；切 App/Home 后 snapshot/click/type/scroll/back/forward 仍可用；后台截图不可用/全黑全透明确报错不保存；停止/关闭清理服务通知，不影响聊天。\n- 顺带修复 v35 真机 P0：AndroidManifest 新增 <queries> MAIN/LAUNCHER（Android 11+ 包可见性，让 phone_open_app 能解析/打开其他 App；不加 QUERY_ALL_PACKAGES；无新权限；保留敏感系统包拦截）。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 36 / versionName 0.36.0；权限仍 12 项。\n- 验证：Rust 264 单测 / acceptance 720 项 / UI 47+47+27+24+58+70 / Edge 5+11+10+20+6 通过；真机地址栏输入/软键盘/历史恢复、后台 WebView 存活/通知查看停止、手动下载核心 loopback/目录/通知、queries 后按名打开 App 等需真机确认。\n- 已知限制：下载不支持断点续传；不转发 WebView Cookie/Authorization 登录态下载可能失败；硬链接不支持的 FS 走独占复制回退；进程强杀可能遗留 .qzdl-*.part；后台 evaluateJavascript 在部分 OEM 可能被暂停；进程被杀后仅恢复最近 URL。",
+  "sha256": "999172f515df53a8a49e7abe5455b73f008645eaa5fa994847330ade0675182f",
+  "size": 3610838,
+  "notes": "轻舟 v37 已签名更新（0.37.0 / versionCode 37）\n- 系统画中画（PiP）主方案：设置→对话→手机操控「画中画小窗（系统 PiP 跨 App 聊天）」默认关；无 PiP 设备禁用并说明；开启后离开轻舟（Home/最近任务/切 App）或 phone_open_app 打开其他 App 时自动进入 9:16 PiP（Android 12+ setAutoEnterEnabled，旧版 onUserLeaveHint；内部跳转抑制不误触发）；复用同一个 MainActivity/WebView/同一会话与流式回复；点 PiP 展开恢复全屏；PiP 紧凑模式隐藏 header/设置，保留聊天/输入/发送，软键盘在窗口外可输入；不新增权限。\n- 旧自制悬浮小窗退役：升级时旧 phone_overlay_enabled=true 迁移为 phone_pip_enabled=true 并关闭旧 overlay；旧悬浮窗入口移除、不再自动显示；旧 overlay=1 仅惰性兼容；备份导入强制关闭 PiP/旧 overlay；原生 onCreate 不信任旧 SharedPreferences，仅在核心确认后启用，配置/备份重载立即同步原生。\n- 读屏/截图/动作排除：无障碍快照排除所有 com.qingzhou.app 自身窗口（主界面/旧 overlay/PiP），仅自身/root 未知 fail-closed；每次 snapshot/screenshot/动作前同步现算 PiP bounds（拖动/旋转后刷新）；tap/long_press/swipe/输入/按键与 PiP 区域相交（点/线段）拒绝并提示；pip_active 无有效 bounds 动作全拒；截图按真实屏幕尺寸换算并涂黑 PiP 区域返回遮罩说明，取不到有效 bounds 则报错不返回带小窗截图；全黑检测在遮罩前。\n- phone_open_app 匹配：<queries> 保留；NFKC/去空白/大小写归一，精确优先、每包去重；多候选返回 candidates 列表/错误不启动；resolve_app 后 Rust 敏感包二次校验；外启前 best-effort 进入 PiP。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 37 / versionName 0.37.0；权限仍 12 项。\n- 验证：Rust 270 单测 / acceptance 739 项 / UI 47+47+27+24+58+70+82 PASS / Edge 8+11+5+10+20+6 通过；javac 121 classes、aapt2 通过；真机 PiP 自动进出/软键盘输入发送/拖动旋转后遮罩/读屏排除/OEM 差异需安装确认。\n- 已知：PiP 截图仅按 bounds 黑块遮罩（best-effort，不是系统级隐藏），位置/比例真机需验证；PiP 外启前 enterPictureInPictureMode 可能受系统/后台限制；进程被杀后仅恢复安全 URL/配置。",
   "published_at": "2026-12-31",
   "min_version": "0.20.0"
 }

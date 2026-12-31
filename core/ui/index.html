@@ -826,6 +826,16 @@ body.overlay-mode .composer{gap:6px}
 body.overlay-mode #input{min-height:38px;font-size:13px}
 body.overlay-mode .send,body.overlay-mode .stop{min-height:38px;padding:0 12px;font-size:13px}
 .phone-overlay-box{border-top:1px dashed var(--line);margin-top:8px;padding-top:8px}
+.phone-pip-box{border-top:1px dashed var(--line);margin-top:8px;padding-top:8px}
+html.pip body,body.pip{display:flex;flex-direction:column;height:100vh;max-height:100vh;overflow:hidden;margin:0}
+html.pip header,html.pip #sessions,html.pip #settings,html.pip #overlay,html.pip #phoneBanner,html.pip #summaryBar,html.pip #composerPop,html.pip #btnAttach,html.pip #chips,html.pip #ctx,html.pip #empty,html.pip .drawer,html.pip .modal,html.pip .toast,html.pip #fileInput{display:none !important}
+html.pip .stage,body.pip .stage{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+html.pip main#chat,body.pip main#chat{flex:1;min-height:0;overflow-y:auto;padding:8px 9px 4px;font-size:13px}
+html.pip footer,body.pip footer{position:static;flex:none;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel)}
+html.pip .composer,body.pip .composer{gap:6px;align-items:flex-end}
+html.pip #input,body.pip #input{min-height:38px;max-height:96px;font-size:14px;line-height:1.35;padding:8px 10px;flex:1;min-width:0;width:auto}
+html.pip .send,html.pip .stop,html.pip .attach,body.pip .send,body.pip .stop,body.pip .attach{min-height:44px;padding:0 12px;font-size:13px;flex:none}
+html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,body.pip .phone-pip-box{display:none}
 </style>
 </head>
 <body>
@@ -1093,18 +1103,13 @@ body.overlay-mode .send,body.overlay-mode .stop{min-height:38px;padding:0 12px;f
         <div class="hintline">MediaProjection 仅按需单次截图（不持续录屏）；Android 14+ 每次 MediaProjection 截图都会重新弹出系统授权确认；Android 11+ 优先使用无障碍截图。密码/敏感字段永不返回值。</div>
         <label class="switch-row danger-row"><span class="switch-text"><span class="switch-title">允许自动操作屏幕（高风险）</span><span class="switch-sub">默认关闭，仅在「完全权限」模式下生效。开启后手机点击/输入/滑动等动作不再逐次确认并写入 audit.jsonl；高风险系统弹窗（安装/权限授予/支付/删除等）仍不会自动点击。建议先看审批卡再逐次允许。</span></span><input class="toggle danger" type="checkbox" id="cfgPhoneAuto" role="switch" aria-label="允许自动操作屏幕（高风险）" disabled></label>
         <div class="hintline" id="phoneHint">手机动作在谨慎/工作区自动模式逐次确认；完全权限默认仍需确认，只有打开高风险子开关才自动允许并审计。无人值守定时任务禁止所有 phone_* 工具。</div>
-        <div class="phone-overlay-box" id="phoneOverlayBox">
-          <label class="switch-row"><span class="switch-text"><span class="switch-title">悬浮小窗（跨 App 聊天）</span><span class="switch-sub">默认关闭。开启前需授予系统「显示在其他应用上层」权限；可用于在其他 App 上方继续当前会话聊天，不新起第二套会话、不暴露 QzFiles/API Key。小窗聊天独立于手机操控总开关；关闭手机操控仍可聊天，但读屏/动作仍要求总开关开启。</span></span><input class="toggle" type="checkbox" id="cfgPhoneOverlay" role="switch" aria-label="悬浮小窗（跨 App 聊天）"></label>
+        <div class="phone-pip-box" id="phonePipBox">
+          <label class="switch-row"><span class="switch-text"><span class="switch-title">画中画小窗（系统 PiP 跨 App 聊天）</span><span class="switch-sub">默认关闭。开启后离开轻舟/打开其他 App 会自动缩成 Android 系统画中画小窗，复用同一个主界面/WebView/当前会话，不再新起第二套会话或窗口。小窗内可直接点输入框打字（软键盘在画中画窗口外弹出）、发送走现有同一 SSE 流式回复；展开回全屏恢复完整界面。无需悬浮窗权限，无新增权限。旧版「悬浮小窗」已退役：升级时如曾开启旧悬浮窗，会自动迁移到此开关并关闭旧悬浮窗。</span></span><input class="toggle" type="checkbox" id="cfgPhonePip" role="switch" aria-label="画中画小窗（系统 PiP 跨 App 聊天）"></label>
           <div class="phone-status-grid">
-            <div class="phone-status-row"><span>悬浮窗权限</span><b id="phoneOverlayPermStatus">未检测</b></div>
-            <div class="phone-status-row"><span>小窗状态</span><b id="phoneOverlayStatus">未开启</b></div>
+            <div class="phone-status-row"><span>设备支持</span><b id="phonePipSupportedStatus">未检测</b></div>
+            <div class="phone-status-row"><span>小窗状态</span><b id="phonePipStatus">未开启</b></div>
           </div>
-          <div class="phone-btn-row">
-            <button class="btn" id="btnPhoneOverlayPerm" type="button">去授权悬浮权限</button>
-            <button class="btn" id="btnPhoneOverlayOpen" type="button">打开小窗</button>
-            <button class="btn" id="btnPhoneOverlayClose" type="button">关闭小窗</button>
-          </div>
-          <div class="hintline">模型每次 phone_snapshot / phone_screenshot / phone 动作前会自动临时隐藏小窗（读屏与截图都不包含小窗），结束后恢复原状态（超时/失败也会尝试恢复）。悬浮窗权限是系统特殊权限，不读取/暴露短信、通讯录、存储等其它权限。</div>
+          <div class="hintline">开启后按 Home/最近任务或模型打开其他 App 时自动进入画中画（系统可能因 OEM 限制拒绝，进入前会 best-effort 尝试）；打开浏览器/设置/权限页等应用内界面不会误触发；旧悬浮球不再显示。读屏会排除轻舟自身界面/画中画节点，点击/输入/滑动若与画中画区域相交会被拒绝，手机截图会尽量遮住画中画区域或报错，避免误触/泄露。</div>
         </div>
       </div>
 
@@ -3398,7 +3403,7 @@ function renderPermMode(){
 }
 let phoneEnabled = false;
 let phoneAuto = false;
-let phoneOverlay = false;
+let phonePip = false;
 let phoneStateData = null;
 const OVERLAY_MODE = (function(){ try { return new URLSearchParams(location.search || "").get("overlay") === "1"; } catch(e){ return false; } })();
 function initOverlayModeUi(){
@@ -3406,27 +3411,37 @@ function initOverlayModeUi(){
   try { if (document.body && document.body.classList) document.body.classList.add("overlay-mode"); } catch(e){}
   const bar = $("overlayBar"); if (bar) bar.hidden = false;
 }
+window.qzSetPip = function(on){
+  try {
+    const flag = !!on;
+    if (document.documentElement && document.documentElement.classList) { if (flag) document.documentElement.classList.add("pip"); else document.documentElement.classList.remove("pip"); }
+    if (document.body && document.body.classList) { if (flag) document.body.classList.add("pip"); else document.body.classList.remove("pip"); }
+    if (flag) { try { const pop=$("composerPop"); if (pop) pop.hidden = true; const st=$("settings"); if (st) st.classList.remove("open"); } catch(e){} }
+  } catch(e) {}
+};
 function renderPhoneUi(cfg){
-  if (cfg) { phoneEnabled = !!cfg.phone_control_enabled; phoneAuto = !!cfg.phone_auto_operate; if (typeof cfg.phone_overlay_enabled === "boolean") phoneOverlay = !!cfg.phone_overlay_enabled; }
+  if (cfg) { phoneEnabled = !!cfg.phone_control_enabled; phoneAuto = !!cfg.phone_auto_operate; if (typeof cfg.phone_pip_enabled === "boolean") phonePip = !!cfg.phone_pip_enabled; if (typeof cfg.phone_overlay_enabled === "boolean" && cfg.phone_overlay_enabled === true) phonePip = true; }
   else if (phoneStateData) {
     if (typeof phoneStateData.phone_control_enabled === "boolean") { phoneEnabled = !!phoneStateData.phone_control_enabled; phoneAuto = !!phoneStateData.phone_auto_operate; }
-    if (typeof phoneStateData.phone_overlay_enabled === "boolean") phoneOverlay = !!phoneStateData.phone_overlay_enabled;
+    if (typeof phoneStateData.phone_pip_enabled === "boolean") phonePip = !!phoneStateData.phone_pip_enabled;
   }
   const sw = $("cfgPhoneControl"); if (sw) sw.checked = phoneEnabled;
   const au = $("cfgPhoneAuto");
   if (au) { au.checked = phoneAuto && approvalMode === "full"; au.disabled = !phoneEnabled || approvalMode !== "full"; }
-  const ov = $("cfgPhoneOverlay"); if (ov) ov.checked = phoneOverlay;
-  const sOv = phoneStateData || {};
-  if ($("phoneOverlayPermStatus")) $("phoneOverlayPermStatus").textContent = (typeof sOv.overlay_permission === "boolean") ? (sOv.overlay_permission ? "已授权" : "未授权（需去授权）") : "仅 Android 可检测";
-  if ($("phoneOverlayStatus")) {
+  const sPip = phoneStateData || {};
+  const pipKnown = (typeof sPip.pip_supported === "boolean");
+  const pipSupported = pipKnown ? !!sPip.pip_supported : null;
+  const pp = $("cfgPhonePip");
+  if (pp) { pp.checked = phonePip && pipSupported !== false; pp.disabled = (pipSupported === false); }
+  if ($("phonePipSupportedStatus")) $("phonePipSupportedStatus").textContent = pipKnown ? (pipSupported ? "支持" : "不支持（设备无画中画）") : "仅 Android 可检测";
+  if ($("phonePipStatus")) {
     let txt = "未开启";
-    if (phoneOverlay) {
-      if (sOv.overlay_permission === false) txt = "等待悬浮窗权限授权";
-      else if (sOv.overlay_enabled && sOv.overlay_visible) txt = (sOv.overlay_panel_open ? "小窗已展开" : "悬浮球显示中") + (sOv.overlay_paused ? "（读屏/操作中暂时隐藏）" : "");
-      else if (sOv.overlay_enabled) txt = "已开启（未显示；可点打开小窗）";
-      else txt = "开关已开启（仅 Android 显示）";
+    if (phonePip) {
+      if (pipSupported === false) txt = "设备不支持画中画";
+      else if (sPip.pip_active) txt = "画中画显示中";
+      else txt = "已开启（离开轻舟时自动进入画中画）";
     }
-    $("phoneOverlayStatus").textContent = txt;
+    $("phonePipStatus").textContent = txt;
   }
   if ($("overlayPhoneStatus")) $("overlayPhoneStatus").textContent = phoneEnabled ? "手机操控：已开启" : "手机操控：已关闭";
   if ($("overlayStopPhone")) $("overlayStopPhone").disabled = !phoneEnabled;
@@ -3435,7 +3450,7 @@ function renderPhoneUi(cfg){
   const s = phoneStateData || {};
   if ($("phoneAccessibilityStatus")) $("phoneAccessibilityStatus").textContent = s.accessibility_connected ? "已连接" : (s.accessibility_enabled ? "系统已开启（未连接）" : (s.available ? "未开启" : "未检测到（仅 Android）"));
   if ($("phoneProjectionStatus")) $("phoneProjectionStatus").textContent = s.media_projection_active ? "正在截屏（单次授权中）" : "按需授权（每次 MediaProjection 截图前系统确认）";
-  if ($("phoneShizukuStatus")) $("phoneShizukuStatus").textContent = "暂未接入（可选）";
+  if ($("phoneShizukuStatus")) $("phoneShizukuStatus").textContent = "暂未接入（v38 可选）";
   if ($("phoneBridgeStatus")) $("phoneBridgeStatus").textContent = s.available ? "已连接" : (s.error ? "未连接：" + s.error : "未连接（仅 Android）");
 }
 async function refreshPhoneState(){
@@ -3463,17 +3478,24 @@ async function savePhoneControl(on){
     renderPhoneUi(null);
   }
 }
-async function savePhoneOverlay(on){
+function syncPipNativeFromConfig(cfg){
   try {
-    const c = await api("/api/config", {method:"POST", headers:J, body: JSON.stringify({phone_overlay_enabled: !!on})});
-    phoneOverlay = !!c.phone_overlay_enabled;
-    if (window.QzFiles && typeof window.QzFiles.setOverlayEnabled === "function") window.QzFiles.setOverlayEnabled(!!on);
-    else if (on) showToast("悬浮小窗仅在 Android App 内可用", "warn");
+    const on = !!(cfg && cfg.phone_pip_enabled);
+    phonePip = on;
+    if (window.QzFiles && typeof window.QzFiles.setPipEnabled === "function") window.QzFiles.setPipEnabled(on);
+  } catch(e) {}
+}
+async function savePhonePip(on){
+  try {
+    const c = await api("/api/config", {method:"POST", headers:J, body: JSON.stringify({phone_pip_enabled: !!on})});
+    phonePip = !!c.phone_pip_enabled;
+    if (window.QzFiles && typeof window.QzFiles.setPipEnabled === "function") window.QzFiles.setPipEnabled(phonePip);
+    else { try { if (window.location) window.location.href = "qingzhou://pip/state?enabled=" + (phonePip ? "1" : "0"); } catch(e){} }
     renderPhoneUi(null);
     setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 700);
-    showToast(on ? "悬浮小窗已开启；如未授权请点「去授权悬浮权限」" : "悬浮小窗已关闭", "ok");
+    showToast(phonePip ? "画中画小窗已开启；离开轻舟时自动缩成系统画中画" : "画中画小窗已关闭", "ok");
   } catch(e) {
-    showToast("切换悬浮小窗失败：" + e.message, "bad");
+    showToast("切换画中画小窗失败：" + e.message, "bad");
     renderPhoneUi(null);
   }
 }
@@ -3613,6 +3635,7 @@ async function loadConfig(){
   $("cfgTools").checked = !!c.tools_enabled;
   approvalMode = c.approval_mode || "cautious"; renderPermMode();
   renderPhoneUi(c);
+  syncPipNativeFromConfig(c);
   refreshPhoneState();
   if ($("cfgAutoMemory")) $("cfgAutoMemory").checked = !!c.auto_memory;
   if ($("cfgMemoryExpand")) $("cfgMemoryExpand").checked = c.memory_semantic_expand !== false;
@@ -4079,6 +4102,7 @@ async function reloadAfterBackupImport(res){
   sessionId = null; clearChat(); renderSessionSummary("", 0, 0); showEmpty(true); $("title").textContent = "轻舟";
   await loadWorkspaces();
   await loadConfig();
+  try { const cfgAfterImp = await api("/api/config"); syncPipNativeFromConfig(cfgAfterImp); renderPhoneUi(cfgAfterImp); } catch(e) {}
   await loadTodos(); await loadMemory(); await loadWorkspace(); await loadScheduler(); await loadNativeStatus();
   const d = await api("/api/sessions");
   if (d.sessions.length) await openSession(d.sessions[0].id); else await newSession();
@@ -5961,19 +5985,7 @@ if ($("cfgPhoneControl")) $("cfgPhoneControl").onchange = async function(){
   else renderPhoneUi(null);
 };
 if ($("cfgPhoneAuto")) $("cfgPhoneAuto").onchange = function(){ togglePhoneAuto($("cfgPhoneAuto").checked).catch(function(e){ showToast("切换高风险子开关失败：" + e.message, "bad"); }); };
-if ($("cfgPhoneOverlay")) $("cfgPhoneOverlay").onchange = function(){ savePhoneOverlay($("cfgPhoneOverlay").checked).catch(function(e){ showToast("切换悬浮小窗失败：" + e.message, "bad"); }); };
-if ($("btnPhoneOverlayPerm")) $("btnPhoneOverlayPerm").onclick = function(){
-  if (window.QzFiles && typeof window.QzFiles.requestOverlayPermission === "function") { window.QzFiles.requestOverlayPermission(); setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 1200); }
-  else showToast("请在 Android 手机的「设置 → 显示在其他应用上层」中授权轻舟", "bad");
-};
-if ($("btnPhoneOverlayOpen")) $("btnPhoneOverlayOpen").onclick = function(){
-  if (window.QzFiles && typeof window.QzFiles.openOverlayPanel === "function") { window.QzFiles.openOverlayPanel(); setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 900); }
-  else showToast("悬浮小窗仅在 Android App 内可用", "bad");
-};
-if ($("btnPhoneOverlayClose")) $("btnPhoneOverlayClose").onclick = function(){
-  if (window.QzFiles && typeof window.QzFiles.closeOverlayPanel === "function") window.QzFiles.closeOverlayPanel();
-  savePhoneOverlay(false).catch(function(e){ showToast("关闭悬浮小窗失败：" + e.message, "bad"); });
-};
+if ($("cfgPhonePip")) $("cfgPhonePip").onchange = function(){ savePhonePip($("cfgPhonePip").checked).catch(function(e){ showToast("切换画中画小窗失败：" + e.message, "bad"); }); };
 if ($("overlayStopPhone")) $("overlayStopPhone").onclick = function(){ savePhoneControl(false).catch(function(e){ showToast("停止操控失败：" + e.message, "bad"); }); };
 if ($("btnPhoneAccessibility")) $("btnPhoneAccessibility").onclick = function(){
   if (window.QzFiles && typeof window.QzFiles.openAccessibilitySettings === "function") { window.QzFiles.openAccessibilitySettings(); setTimeout(function(){ refreshPhoneState(); }, 900); }

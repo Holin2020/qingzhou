@@ -2,7 +2,12 @@ package com.qingzhou.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PictureInPictureParams;
 import android.content.ClipData;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.util.Rational;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -14,6 +19,7 @@ import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.MimeTypeMap;
 import android.webkit.WebChromeClient;
@@ -36,6 +42,8 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Thin shell. It does not contain any model logic, API key or signing key.
@@ -56,8 +64,60 @@ public class MainActivity extends Activity {
     private boolean consentDialogShowing = false;
     private static volatile MainActivity currentActivity = null;
     private static volatile boolean foreground = false;
+    private static volatile boolean pipSupported = false;
+    private static volatile boolean pipEnabled = false;
+    private static volatile boolean pipActive = false;
+    private static volatile int[] pipBounds = null;
+    private static final String PIP_PREFS = "qz_pip";
+    private boolean suppressPip = false;
+    private int corePort = 0;
+    private String coreToken = null;
     static MainActivity getCurrentActivity() { return currentActivity; }
     static boolean isForeground() { return foreground; }
+
+    static boolean isPipSupported(Context ctx) {
+        try { return Build.VERSION.SDK_INT >= 26 && ctx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE); }
+        catch (Throwable t) { return false; }
+    }
+    static boolean isPipEnabled() { return pipEnabled; }
+    static boolean isPipActive() { return pipActive; }
+    static int[] getPipBounds() { int[] b = pipBounds; return b == null ? null : b.clone(); }
+
+    /** v37 fix: synchronously recompute PiP window bounds on the UI thread (never trust a stale cache).
+     *  Used before every status/snapshot/screenshot query by the bridge; returns null when unavailable. */
+    static int[] refreshPipBounds(Context ctx) {
+        final MainActivity a = currentActivity;
+        if (a == null) return null;
+        final int[][] holder = new int[1][];
+        final CountDownLatch latch = new CountDownLatch(1);
+        a.runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+                a.updatePipBounds();
+                int[] b = a.pipBounds;
+                holder[0] = b == null ? null : b.clone();
+            } catch (Throwable ignored) {}
+            finally { latch.countDown(); }
+        } });
+        try { latch.await(700, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+        return holder[0];
+    }
+    static void suppressPipForInternalNavigation() {
+        MainActivity a = currentActivity;
+        if (a != null) {
+            a.suppressPip = true;
+            a.updatePipParams();
+        }
+    }
+    /** Best-effort: called by QzPhoneBridge before launching an external app when PiP is enabled. */
+    static void enterPipBeforeExternalLaunch(Context ctx) {
+        final MainActivity a = currentActivity;
+        if (a == null || !a.pipEnabled || !a.pipSupported || a.pipActive || a.web == null) return;
+        final CountDownLatch latch = new CountDownLatch(1);
+        a.runOnUiThread(new Runnable() { @Override public void run() {
+            try { a.tryEnterPip(true); } catch (Throwable ignored) {} finally { latch.countDown(); }
+        } });
+        try { latch.await(600, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+    }
 
     private interface Callback { void onReady(int port, String token); void onError(String message); }
 
@@ -65,6 +125,15 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         currentActivity = this;
+        pipSupported = isPipSupported(this);
+        pipActive = false;
+        pipBounds = null;
+        // v37 fix: never trust stale SharedPreferences as the enabling source. Start disabled
+        // until the core /api/phone/state confirms phone_pip_enabled=true; killing/restarting
+        // the process with an old prefs=true must not auto-enter PiP before confirmation.
+        pipEnabled = false;
+        try { getSharedPreferences(PIP_PREFS, MODE_PRIVATE).edit().putBoolean("enabled", false).apply(); } catch (Throwable ignored) {}
+        try { QzOverlay.disable(this); } catch (Throwable ignored) {}
         handleLaunchIntent(getIntent());
         TextView status = new TextView(this);
         status.setText("正在启动本地核心…");
@@ -182,7 +251,145 @@ public class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         currentActivity = this;
-        try { QzOverlay.sync(this); } catch (Throwable ignored) {}
+        suppressPip = false;
+        updatePipParams();
+        deliverPipStateToWeb();
+        if (corePort > 0 && coreToken != null) refreshPipConfigFromCore(corePort, coreToken);
+    }
+
+    @Override
+    public void startActivity(Intent intent) {
+        suppressPipForInternalUi();
+        super.startActivity(intent);
+    }
+
+    @Override
+    public void startActivityForResult(Intent intent, int requestCode) {
+        suppressPipForInternalUi();
+        super.startActivityForResult(intent, requestCode);
+    }
+
+    private void suppressPipForInternalUi() {
+        suppressPip = true;
+        updatePipParams();
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Legacy (< Android 12) path; Android 12+ uses setAutoEnterEnabled in updatePipParams().
+        if (Build.VERSION.SDK_INT < 31 && pipEnabled && pipSupported && !pipActive && !suppressPip && web != null && !isFinishing()) {
+            tryEnterPip(false);
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPipMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPipMode, newConfig);
+        pipActive = isInPipMode;
+        pipBounds = null;
+        if (isInPipMode) updatePipBounds();
+        try {
+            if (web != null) {
+                String js = "(function(){try{if(window.qzSetPip)window.qzSetPip(" + (isInPipMode ? "true" : "false") + ");}catch(e){}})()";
+                web.evaluateJavascript(js, null);
+            }
+        } catch (Throwable ignored) {}
+        updatePipParams();
+        if (isInPipMode && web != null) {
+            web.postDelayed(new Runnable() { @Override public void run() { updatePipBounds(); } }, 350);
+        }
+    }
+
+    private PictureInPictureParams.Builder pipBuilder() {
+        PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
+        // Portrait chat: 9:16 (0.5625), inside Android's 0.42..2.39 aspect-ratio range.
+        b.setAspectRatio(new Rational(9, 16));
+        return b;
+    }
+
+    private void updatePipParams() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try {
+            PictureInPictureParams.Builder b = pipBuilder();
+            if (Build.VERSION.SDK_INT >= 31) {
+                b.setAutoEnterEnabled(pipEnabled && pipSupported && !pipActive && !suppressPip && web != null);
+                b.setSeamlessResizeEnabled(true);
+            }
+            setPictureInPictureParams(b.build());
+        } catch (Throwable ignored) {}
+    }
+
+    private boolean tryEnterPip(boolean external) {
+        if (Build.VERSION.SDK_INT < 26 || !pipSupported || !pipEnabled || web == null || isFinishing() || pipActive) return false;
+        if (!external && suppressPip) return false;
+        try {
+            PictureInPictureParams.Builder b = pipBuilder();
+            if (Build.VERSION.SDK_INT >= 31) {
+                b.setAutoEnterEnabled(false);
+                b.setSeamlessResizeEnabled(true);
+            }
+            boolean ok = enterPictureInPictureMode(b.build());
+            if (!ok) Log.w(TAG, "enterPictureInPictureMode returned false");
+            return ok;
+        } catch (Throwable t) {
+            Log.w(TAG, "enterPictureInPictureMode failed: " + t);
+            return false;
+        }
+    }
+
+    private void updatePipBounds() {
+        if (!pipActive) { pipBounds = null; return; }
+        try {
+            int[] b = new int[4];
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Rect r = getWindowManager().getCurrentWindowMetrics().getBounds();
+                b[0] = r.left; b[1] = r.top; b[2] = r.right; b[3] = r.bottom;
+            } else if (web != null) {
+                int[] loc = new int[2];
+                View rootView = web.getRootView();
+                rootView.getLocationOnScreen(loc);
+                b[0] = loc[0]; b[1] = loc[1]; b[2] = loc[0] + rootView.getWidth(); b[3] = loc[1] + rootView.getHeight();
+            }
+            if (b[2] > b[0] && b[3] > b[1]) pipBounds = b;
+        } catch (Throwable ignored) {}
+    }
+
+    private void deliverPipStateToWeb() {
+        try {
+            if (web != null) {
+                String js = "(function(){try{if(window.qzSetPip)window.qzSetPip(" + (pipActive ? "true" : "false") + ");}catch(e){}})()";
+                web.evaluateJavascript(js, null);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    void setPipEnabledFromUi(boolean on) { setPipEnabledInternal(on); }
+
+    private void setPipEnabledInternal(boolean on) {
+        pipEnabled = on && pipSupported;
+        try { getSharedPreferences(PIP_PREFS, MODE_PRIVATE).edit().putBoolean("enabled", pipEnabled).apply(); } catch (Throwable ignored) {}
+        updatePipParams();
+    }
+
+    private void refreshPipConfigFromCore(final int port, final String token) {
+        new Thread(new Runnable() { public void run() {
+            HttpURLConnection c = null;
+            try {
+                URL u = new URL("http://127.0.0.1:" + port + "/api/phone/state");
+                c = (HttpURLConnection) u.openConnection();
+                c.setConnectTimeout(1500); c.setReadTimeout(2500); c.setUseCaches(false);
+                c.setRequestProperty("x-qz-token", token);
+                if (c.getResponseCode() != 200) return;
+                try (BufferedReader r = new BufferedReader(new java.io.InputStreamReader(c.getInputStream(), "UTF-8"))) {
+                    StringBuilder sb = new StringBuilder(); String line;
+                    while ((line = r.readLine()) != null && sb.length() < 65536) sb.append(line);
+                    JSONObject o = new JSONObject(sb.toString());
+                    final boolean want = o.optBoolean("phone_pip_enabled", false) && isPipSupported(getApplicationContext());
+                    runOnUiThread(new Runnable() { public void run() { setPipEnabledInternal(want); } });
+                }
+            } catch (Throwable ignored) {} finally { if (c != null) try { c.disconnect(); } catch (Throwable ignored) {} }
+        } }, "qz-pip-config").start();
     }
 
     @Override
@@ -224,6 +431,8 @@ public class MainActivity extends Activity {
 
     private void showWeb(int port, String token) {
         mainFrameRetries = 0;
+        this.corePort = port;
+        this.coreToken = token;
         final int corePort = port;
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -314,8 +523,16 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        web.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                if (pipActive) updatePipBounds();
+            }
+        });
         setContentView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.loadUrl("http://127.0.0.1:" + port + "/?token=" + token);
+        updatePipParams();
+        refreshPipConfigFromCore(port, token);
+        deliverPipStateToWeb();
     }
 
     // ---- qingzhou:// system permission/settings bridge (no JS interface) ----
@@ -323,7 +540,11 @@ public class MainActivity extends Activity {
         String host = u.getHost() == null ? "" : u.getHost();
         String path = u.getPath() == null ? "" : u.getPath();
         String action = (host + path).replace("//", "/");
-        if ("notifications/request".equals(action)) requestNotificationPermission();
+        if ("pip/state".equals(action)) {
+            String en = u.getQueryParameter("enabled");
+            setPipEnabledInternal("1".equals(en) || "true".equals(en));
+        }
+        else if ("notifications/request".equals(action)) requestNotificationPermission();
         else if ("alarm/exact".equals(action)) openExactAlarmSettings();
         else if ("battery/ignore".equals(action)) requestBatteryUnrestricted();
         else if ("settings/app".equals(action)) openAppSettings();
@@ -416,6 +637,7 @@ public class MainActivity extends Activity {
     }
 
     private void requestNotificationPermission() {
+        suppressPipForInternalUi();
         if (Build.VERSION.SDK_INT >= 33 && !NativeStatus.notificationsGranted(this)) {
             requestPermissions(new String[]{ Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF_PERMISSION);
             return;
@@ -542,7 +764,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
         if (web != null) { web.destroy(); web = null; }
-        if (currentActivity == this) { currentActivity = null; foreground = false; }
+        if (currentActivity == this) { currentActivity = null; foreground = false; pipActive = false; pipBounds = null; }
         if (QzScreenCapture.isWaitingConsent()) {
             try { QzScreenCapture.cancelPending("授权界面已关闭，请重新发起截屏授权"); } catch (Throwable ignored) {}
         }

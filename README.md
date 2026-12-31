@@ -22,6 +22,7 @@
 - v34 起为 **热修复版本（0.34.0 / versionCode 34）**：修复 v30 起遗留的 index.html 头部结构 bug——v30 追加手机操控 CSS 时把 11 条规则写在了 </style> 之后、</head> 之前，浏览器把原始 CSS 当正文显示，升级 v30–v33 会整页显示 CSS、App 不可用。v34 把 #phoneGroup .phone-status-grid 到 .phone-banner .btn 全部移回 <style>…</style> 内（修复后 </style> 在 814 行、</head> 在 815 行）；不改变功能逻辑/权限/主题/JS。新增 HTML head 结构静态校验与 Edge 390×844 真实 core 页面回归。详见下文「v34」。
 - v35 起包含 **手机操控高风险误判修复（P0）**、**审批允许/拒绝按钮固定可见（P0-2）** 与 **悬浮聊天小窗**：com.qingzhou.app 自身界面（主界面/悬浮小窗/BrowserActivity）绝不作为高风险拦截对象；普通 App 只拦明确危险确认场景（安装/支付/清除数据/权限授予的短语+确认按钮或对话框结构），不再因单个「权限/授权/授予/安装/删除/支付」字误报；phone_open_app 只校验目标包名/应用名，不检查当前屏幕。审批「允许/拒绝」操作区移出可滚动 .step-detail，作为审批 step 内同级固定区域，长参数不再把按钮顶到滚动区底部。新增悬浮小窗（默认关，系统「显示在其他应用上层」特殊权限；独立于手机操控总开关；复用现有核心会话/API，无 QzFiles/JS 接口；每次 phone_snapshot/screenshot/动作前自动隐藏并在 finally 恢复；快照排除轻舟自身小窗节点）。复核又加固：审批在长 trace 的 .steps 滚动容器中自动滚到底显示按钮；安装确认短语允许确定/确认/继续按钮；phone_open_app(app_name) 先经 Android resolve_app 解析包名再由 Rust 拒绝敏感系统包；悬浮小窗隐藏失败/超时对所有 phone 工具 fail-closed（仍 finally restore），agent 隐藏期间 sync/show 不会提前恢复。详见下文「v35」。
 - v36 起新增 **download_file 下载能力**与 **浏览器重做（地址栏/最近浏览历史/后台保活/受控手动下载）**：download_file 仅公网 https，SSRF+逐跳 DNS 固定，流式保存二进制到当前工作区 downloads/<安全文件名>（默认上限 20MB/硬上限 50MB，重名自动加后缀不覆盖，返回路径/字节/MIME/SHA-256，不自动打开/执行/安装，内容不写会话/审计）；谨慎每次确认、auto 按 approve_network 规则、full 自动允许写审计、定时任务禁用；提交改为原子 no-replace（Linux/Android hard_link、Windows MoveFileExW 不覆盖、CSPRNG 128 位 create_new 临时文件），修复检查后创建同名文件的 TOCTOU。浏览器顶栏新增可编辑地址栏（https/域名/自动补 https/搜索词）、前进后退/刷新停止/进度/标题/历史/清除/关闭；最近浏览历史 ≤20 条存 app 私有 SharedPreferences（过滤敏感 query，不写日志），输入选项气泡显示「继续上次浏览」；后台用 BrowserForegroundService 保活并显示「轻舟正在使用浏览器」通知（查看/停止），切后台/回聊天仍可 snapshot/click/type/scroll/历史操作，后台截图明确报错不保存空白；手动下载经 App 自有 Rust 核心 loopback `/api/browser-download`（token+127.0.0.1；与 download_file 同套 https/SSRF/逐跳重定向重校验/DNS 全地址校验+pin/无代理/流式硬上限 200MB/临时文件清理/原子不覆盖，目标严格限定 App 专属外部 Download 目录），不再使用 Android DownloadManager，无新增权限；详见下文「v36」。
+- v37 起以 **Android 系统画中画（PiP）为主方案** 重做跨 App 聊天小窗，并退役旧悬浮小窗：设置→对话→手机操控新增「画中画小窗（系统 PiP 跨 App 聊天）」（`phone_pip_enabled`，默认关；无 PiP 设备禁用并显示原因）；开启后按 Home/最近任务或 phone_open_app 打开其他 App 时自动进入 9:16 系统 PiP（Android 12+ `setAutoEnterEnabled`，旧版本 `onUserLeaveHint`），复用同一个 MainActivity/WebView/会话/SSE，不再有第二 WebView/会话不同步；PiP 内输入框可打字（软键盘在窗口外）并发送，展开回全屏恢复完整 UI；浏览器/设置/权限页等应用内 Activity 不误触发 PiP。旧 `phone_overlay_enabled=true` 升级自动迁移为 `phone_pip_enabled=true` 并强制关闭旧 overlay；旧悬浮窗 UI 入口移除、QzOverlay 不再 sync/自动显示（文件保留用于 fail-closed hide/restore 安全回归），备份导入强制两者 false。读屏排除所有轻舟自身包/PiP 节点并优先选非自身目标 App，只有自身窗口时明确报无目标；手势/点击/输入若与 PiP 区域相交拒绝并提示先收起/展开 PiP；截图对 PiP 区域画黑矩形遮罩并返回「已遮罩画中画区域」，无法取得区域时报错不返回带小窗截图。`phone_open_app` 应用名匹配增强（NFKC 全半角/trim/空白/大小写/精确优先，多候选返回候选包名列表且不启动），打开外部 App 前 best-effort 进入 PiP，保留解析后敏感包拦截。Manifest 仅加 PiP 属性/configChanges，无新增权限（仍 12 项）。详见下文「v37」。v37 复核修复：own_only 空包名与 root==null 未知窗口均 fail-closed 拒绝全部坐标/输入/按键/等待动作；PiP bounds 在每次 status/snapshot/截图前主线程同步重算并用真实屏幕尺寸换算遮罩；PiP 有效但 bounds 无效时动作 fail-closed；MainActivity onCreate 不再信任旧 SharedPreferences，核心确认后才启用 PiP，导入/配置重载立即同步原生。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -52,10 +53,11 @@
                            v30 新增 QzAccessibilityService / QzPhoneBridge / QzScreenCapture（无障碍+回环桥+MediaProjection）
                            v35 新增 QzOverlay（悬浮球/紧凑聊天小窗、自动隐藏/恢复、无障碍自身排除）与 res/values/ids.xml
                            v36 新增 BrowserSession（进程级浏览器会话/后台保活/地址栏校验/截图限制）、BrowserForegroundService（通知 查看/停止）、BrowserHistory（最近 20 条安全历史）、QzDownload（经核心 loopback 受控下载，不使用系统 DownloadManager）
+                           v37 MainActivity 支持系统 PiP（9:16、setAutoEnterEnabled/onUserLeaveHint、qzSetPip 紧凑模式、外部启动前 best-effort PiP、内部导航不误触发）；QzAccessibilityService 排除自身包/PiP 并报告 PiP bounds；QzPhoneBridge 增加 PiP 状态/截图黑块遮罩/NFKC 多候选匹配；旧 QzOverlay 不再启用
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v36 更新清单（指向 GitHub Release 的 qingzhou-v36.apk；SHA-256/大小已随签名 APK 核对）
+    update.json            v37 更新清单（指向 GitHub Release 的 qingzhou-v37.apk；SHA-256/大小已随签名 APK 核对）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -69,16 +71,18 @@
 
 ## 测试
 
-    cd core && cargo test                      # 260 个单测（v36）
-    node tests/acceptance.mjs                  # 端到端验收 720 项（v36；用假模型 + 本地 mock 手机/浏览器/MCP/扩展注册表，不碰真 key）
+    cd core && cargo test                      # 270 个单测（v37）
+    node tests/acceptance.mjs                  # 端到端验收 739 项（v37；用假模型 + 本地 mock 手机/浏览器/MCP/扩展注册表，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
     node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27–v30 权限模式 / Office / 手机操控设置 UI 专项（47 PASS）
     node tests/v31-mcp-ui-harness.mjs core/ui/index.html <运行中的URL>  # v31 MCP 设置管理/授权/脱敏 UI 专项（47 PASS）
     node tests/v32-code-ui-harness.mjs core/ui/index.html <运行中的URL> # v32 代码插件区/权限确认/启停/删除/历史脱敏 UI 专项（27 PASS）
     node tests/v33-browser-ui-harness.mjs core/ui/index.html <运行中的URL> # v33 浏览面板入口/历史脱敏/Android 静态契约 UI 专项（24 PASS）
-    node tests/v35-ui-harness.mjs core/ui/index.html <运行中的URL> # v35 悬浮小窗/审批按钮结构/高风险/Android 静态契约 UI 专项（58 PASS）
-    node tests/v36-browser-download-ui-harness.mjs core/ui/index.html <运行中的URL> # v36 浏览器历史入口/下载脱敏/地址栏/后台服务/下载静态契约 UI 专项（70 PASS）
-    node t/run-ui-harness-v36.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 + v35 + v36 UI harness（v36）
+    node tests/v35-ui-harness.mjs core/ui/index.html <运行中的URL> # v37 更新后的 v35 审批按钮结构/高风险/旧悬浮退役与 PiP 静态契约 UI 专项（58 PASS）
+    node tests/v36-browser-download-ui-harness.mjs core/ui/index.html <运行中的URL> # v37 回归：浏览器历史入口/下载脱敏/后台服务 + PiP 静态契约 UI 专项（70 PASS）
+    node tests/v37-ui-harness.mjs core/ui/index.html <运行中的URL> # v37 PiP 开关/不可用状态/紧凑 class/静态契约 UI 专项（82 PASS）
+    node t/run-ui-harness-v37.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 + v35 + v36 + v37 UI harness（v37）
+    node t/v37-pip-edge.mjs                   # Edge 390×844 PiP 设置 + 300×400 紧凑聊天/输入发送可见/主题/无溢出无裸 CSS/无 console error（8 PASS；截图 tests/artifacts/v37-pip/）
     node t/v36-browser-edge.mjs               # Edge 390×844 浏览器继续上次/历史入口视觉/溢出/无 console error（5 PASS；截图 tests/artifacts/v36-browser/）
     node t/v35-overlay-edge.mjs               # Edge 390×844 审批长参数/长 trace 自动滚动按钮可见/悬浮设置/overlay=1 紧凑聊天/主题/无溢出（11 PASS；截图 tests/artifacts/v35-overlay/）
     node t/v34-css-hotfix-edge.mjs            # v34 CSS 回归：Edge 390×844 打开 core 实际页面校验无裸 CSS/样式生效/主题/手机设置（10 PASS）
@@ -245,6 +249,51 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+
+## v37 改动（2026-12-31）：系统画中画 PiP 主方案 + 旧悬浮窗退役 + 读屏/截图/动作排除 + phone_open_app 匹配打磨
+
+版本 0.37.0 / versionCode 37；根代理已构建并签名 `android/dist/qingzhou-v37.apk`（3,610,838 bytes，SHA-256 `999172f515df53a8a49e7abe5455b73f008645eaa5fa994847330ade0675182f`），`update.json` 已更新到 v37 / 0.37.0；保留 android/dist v1–v36 APK；tests 版本夹具 37/38；无新增危险权限（Manifest 仍 12 个 uses-permission）。
+
+### A. PiP 架构与开关
+
+- Manifest：MainActivity 增加 \`android:supportsPictureInPicture="true"\`、\`android:resizeableActivity="true"\`，configChanges 增加 \`screenLayout|smallestScreenSize\`（保留 orientation/screenSize/keyboardHidden/keyboard/navigation）；未新增权限，<queries> 与 SYSTEM_ALERT_WINDOW、BrowserForegroundService 等保持。
+- 配置：Config/ConfigPublic 新增 \`phone_pip_enabled\`，默认 false；设置→对话→手机操控显示开关+说明+「设备支持」+「小窗状态」。无 PiP 设备（PackageManager.FEATURE_PICTURE_IN_PICTURE=false）显示「不支持（设备无画中画）」并禁用开关。旧 \`phone_overlay_enabled=true\` 在 Store::open 升级迁移为 \`phone_pip_enabled=true\` 且 \`phone_overlay_enabled=false\`；API 兼容旧字段 true 同样迁移为新 PiP 并强制旧字段 false；备份导入强制 \`phone_pip_enabled=false\` 与 \`phone_overlay_enabled=false\`。
+- MainActivity 同一 WebView/会话：PictureInPictureParams.Builder 宽高比 **9:16（0.5625，在 Android 允许的 0.42–2.39 内）**；Android 12+ setAutoEnterEnabled（开启且前台非 PiP 且未被内部导航抑制时）；Android 11 及以下 onUserLeaveHint 调用 enterPictureInPictureMode(9:16)。内部跳转（浏览器、权限/设置页面、文件选择、截屏授权、通知设置、应用内 Activity）通过 startActivity/startActivityForResult 重写及 suppressPipForInternalNavigation 置 suppressPip 并关闭 autoEnter，避免误触发；onResume 清除抑制。phone_open_app 外启前由 QzPhoneBridge 调 MainActivity.enterPipBeforeExternalLaunch(app) 在 UI 线程 best-effort enterPictureInPictureMode（最多等 600ms；系统若拒绝只记录日志并继续打开目标 App，不崩溃）。
+- onPictureInPictureModeChanged 只切换静态 pipActive/pipBounds 并 evaluateJavascript 调用 \`window.qzSetPip(true/false)\`，不重载页面、不丢消息；展开回全屏恢复完整 UI。Activity 在 PiP 状态记录当前窗口 bounds（API30+ currentWindowMetrics，旧版 rootView location/size；布局变化时更新）供桥接状态/截图遮罩/动作拒绝使用。onDestroy 清理 pip 状态；MainActivity 启动时读取 SharedPreferences qz_pip 并后台 GET /api/phone/state 同步核心配置；UI 开关通过窄 QzFiles.setPipEnabled / qingzhou://pip/state 通知原生层。
+- UI 紧凑 PiP：唯一 <style> 内新增 html.pip/body.pip 规则：隐藏 header/侧栏/设置/旧 banner/输入选项气泡/附件按钮/空态等，保留 #chat 消息列表、footer 输入框和发送/停止按钮；300×400 下输入框 38px 高、发送 44px+，footer 固定窗口内、聊天区滚动，无横向溢出；页面 \`window.qzSetPip\` 只增删 class，不改会话。键盘由系统在 PiP 窗口外弹出（Manifest adjustResize），输入框可聚焦输入、发送仍走原同一 SSE 流。
+
+### B. 旧悬浮窗退役与兼容
+
+- 设置页移除旧「悬浮小窗」开关/悬浮权限按钮/打开关闭按钮（DOM 与 JS handlers 移除），只保留 PiP 开关与说明（明确「旧版悬浮小窗已退役并迁移」）；输入框 overlay 条与 \`?overlay=1\`/body.overlay-mode 旧紧凑样式保留为惰性兼容（旧服务/回归页仍可渲染，但不代表旧悬浮窗启用）。
+- MainActivity 不再调用 QzOverlay.sync，启动时调用 QzOverlay.disable(this) 清理旧悬浮偏好/窗口；QzFiles.setOverlayEnabled/openOverlayPanel 不再启动旧窗口，只提示已退役；QzOverlay.java 文件保留（TYPE_APPLICATION_OVERLAY 等安全语义与 bridgeHide/bridgeRestore/agentHideCount fail-closed 保留用于 Rust with_overlay_hidden 回归；主方案不再显示它）。旧 overlay 不会在升级后偷偷弹出。
+
+### C. 读屏/截屏/动作与 PiP
+
+- 读屏：QzAccessibilityService.isOverlayNode 将**任何 package=com.qingzhou.app 的节点/窗口**（主界面、旧悬浮、PiP）都视为自身；pickTargetRoot 跳过当前根与所有自身窗口，优先 active 非自身窗口，否则回退任意非自身窗口；BFS 也跳过自身包/ qz_overlay/qz_pip 节点；若只有自身/PiP 窗口返回 \`own_only=true\`、空 nodes、明确提示「当前仅检测到轻舟自身界面或画中画窗口，没有可读取的目标 App 界面；请先切换到要操作的应用」。Rust fetch_snapshot 再兜底过滤所有 OWN_PACKAGE 节点/根并清空节点，输出无目标说明，快照中显示 PiP 遮挡区域。phone_input 的 inputAt 也改为 pickTargetRoot，避免输入到 PiP。
+- 状态：/api/phone/state 与桥接 /status 返回 \`pip_supported/pip_active/pip_bounds\`、\`phone_pip_enabled\`；phone_status 文本显示画中画开关/设备支持/是否显示；快照含 pip_active/pip_bounds。
+- 动作：Rust SnapState 带 pip_active/pip_bounds；phone_tap/long_press/input 对目标坐标执行 pip_blocks_point，phone_swipe 对整条线段执行 pip_blocks_segment（含端点在矩形外但线段穿越的情况）；相交返回「目标被画中画小窗遮挡，请先收起/展开画中画后再操作」且不调用桥。仅自身界面/PiP 可见时 guard_high_risk 对 tap/long_press/swipe/input/key/wait 直接拒绝「当前仅有轻舟自身界面或画中画窗口…」；phone_open_app 不检查当前屏幕，仍可在轻舟界面调用。原有 with_overlay_hidden / overlay hide-restore fail-closed 顺序与超时测试全部保留（PiP 无法可靠隐藏时用遮挡/拒绝策略，不静默继续）。
+- 截屏：QzPhoneBridge.screenshotJson 若 MainActivity.isPipActive()：取得 PiP bounds 且有效时在截图上按屏幕到截图比例画黑色矩形遮罩，返回 masked=true / masked_note「已遮罩画中画区域（黑色矩形）」；Rust 保存后输出附加「已遮罩画中画区域（黑色矩形）」。若 PiP 活跃但未取得有效 bounds/遮罩失败，直接返回中文错误「画中画小窗显示中，无法保证截图不含小窗…」不返回带小窗截图。全黑检测仍在遮罩前执行。known limitation：MediaProjection/无障碍截图本身可能包含 PiP，本版用黑色矩形遮罩位置区域而非系统级隐藏，具体 OEM 行为需真机确认。
+
+### D. phone_open_app 匹配与 PiP 预进入
+
+- Java resolveAppTarget：NFKC 全半角归一、trim、去除空白（含全角空格）、大小写不敏感；先按 label/package 精确匹配（每包去重），再按 label 包含匹配；多候选返回 ok=false + error 列出所有候选「标签（包名）」+ candidates 数组，并提示改用 package；Rust bridge_action 将错误透传，不启动 open_app。保留 package 直传、resolve 后 Rust sensitive_system_package 校验（设置/权限/安装器/安全中心等仍拒绝）及 v35 tests。openAppJson 启动前调用 MainActivity.enterPipBeforeExternalLaunch(app)（PiP 开启时 best-effort）。
+- 真机待确认：Android 11+ <queries> 下应用可见性与多候选/别名；PiP 自动进入/退出（Home、最近任务、锁屏、旋转、切 App、返回键）；PiP 内软键盘输入与发送/流式渲染；点 PiP 展开回全屏；phone_open_app 前自动 PiP（系统后台进入限制/OEM 拒绝）；PiP bounds 在移动/缩放后的更新与截图黑块位置精确性；后台/仅 PiP 时无障碍读屏排除与点击不误触；不同 OEM 的 PiP 行为/通知/权限；进程被杀时配置与历史恢复等。
+
+### E1. v37 复核修复（发布前）
+
+- own_only/root_unknown：QzAccessibilityService buildSnapshot 区分两类无目标（root 存在但仅自身/PiP 窗口：own_only=true、root_unknown=false；root==null/未知窗口：own_only=false、root_unknown=true，均返回明确不同中文提示）；Rust SnapState 新增 own_only/root_unknown 字段，fetch_snapshot 对 own_only 且空 package 归一为 com.qingzhou.app，对空 package+空 nodes 未明确 own_only 标记 root_unknown；ensure_actionable_snapshot 对 root_unknown、own_only/own package、pip_active 且无效 bounds 一律拒绝，guard_high_risk 与 phone_wait 基线/轮询都调用；phone_open_app 不检查当前屏仍可用。新增 Rust 测试覆盖 own_only package="" 空节点及 root_unknown 时 tap/long_press/swipe/key/wait 全部拒绝且零 bridge 动作；acceptance 添加 own_empty/root_unknown 场景与断言。
+- PiP bounds 同步刷新：MainActivity 新增 refreshPipBounds(Context)（UI 线程同步执行 updatePipBounds 并用 latch 返回最新 bounds，最多 700ms，失败/无窗口返回 null）；QzPhoneBridge /status、/screenshot 与 QzAccessibilityService /snapshot 的 putPipInfo 都调用 refreshPipBounds，不再使用静态缓存矩形；截图黑块缩放改用真实屏幕尺寸（API30+ WindowManager.getMaximumWindowMetrics().getBounds()，旧版 Display.getRealMetrics），不再用会被 PiP 缩小的 app Resources DisplayMetrics；移动/旋转后下次快照/截图使用新 bounds。acceptance 验证 bounds 改变后快照报告新区域且不残留旧区域、旧位置点击放行、新位置拦截。
+- PiP 活动但 bounds 无效 fail-closed：phone.rs ensure_actionable_snapshot 对 pip_active && !rect_valid 返回「画中画区域不可用（未取得有效遮挡范围），请先收起/展开画中画后重试」；tap/long_press/swipe/input/key/wait 全部拒绝且不调用桥；phone_snapshot 在 format_snapshot 输出「遮挡区域不可用…fail-closed」警告。Rust 测试覆盖 tap/long_press/swipe/input/key/wait 全部拒绝、零 bridge 动作；acceptance 添加 pip_target+bounds 0,0,0,0 的快照警告 + tap 拒绝断言。
+- 原生 PiP 状态同步：MainActivity onCreate 不再读取 SharedPreferences qz_pip.enabled，pipEnabled 初始强制 false 并清旧偏好，只在核心 /api/phone/state 确认 phone_pip_enabled=true 后更新；onResume/showWeb 从核心同步。UI 新增 syncPipNativeFromConfig(cfg) 调用窄 QzFiles.setPipEnabled，在 loadConfig（任何配置重载）和 reloadAfterBackupImport（备份导入强制 false）都立即同步原生；杀进程重启旧 pref=true 不会先进入 PiP。
+- 复核后测试数字：cargo test 270 passed（+2 项复核测试）；acceptance 739/739 passed（+6 项复核动态/静态检查）；UI harness v27 47/v31 47/v32 27/v33 24/v35 58/v36 70/v37 82 PASS；Edge v37 PiP 8、v35 11、v36 5、v34 10、v33 DOM 20、v33 visual 6 全过；Android javac 0 错误 121 classes、aapt2 compile/link 通过；内联 JS check 0；根代理已构建并签名 `android/dist/qingzhou-v37.apk`（3,610,838 bytes，SHA-256 `999172f515df53a8a49e7abe5455b73f008645eaa5fa994847330ade0675182f`），`update.json` 更新到 37 / 0.37.0。
+
+### E. 测试（实际）
+
+- cd core && cargo test --offline：270 passed / 0 failed（v36 264 项全保留/按新语义更新 + v37 6 项（含复核 own_only/root_unknown 空包名与无效 PiP bounds fail-closed）：PiP 配置迁移/备份关闭/bounds 点与线段相交、快照过滤自身 PiP 节点+无目标消息、动作拒绝 PiP 相交+截图遮罩说明、open_app 多候选错误与敏感包校验）。
+- node tests/acceptance.mjs：739/739 passed（v36 720 项全保留/更新；v37 新增/更新 19 项（含复核 bounds 移动、own_empty、root_unknown、无效 bounds 与静态同步断言）：旧 overlay 配置迁移为 PiP、PiP 配置/状态无 token、快照排除自身 PiP 节点并显示 bounds、相交 tap 拒绝且无桥动作、不相交 tap 允许、仅自身 PiP 时快照无目标+动作拒绝、截图遮罩说明、open_app 多候选返回包名列表且不启动；v35 快照/旧 overlay 安全语义按 v37 更新但 hide/restore fail-closed/高风险/敏感包拦截全保留）。
+- UI：t/run-ui-harness-v37.mjs -> ui-dom HARNESS DONE；v27 47 PASS；v31 47；v32 27；v33 24；v35 58 PASS（含 v37 PiP 开关/说明/不可用/紧凑 class/旧入口移除；审批按钮/高风险/旧 overlay fail-closed 断言保留）；v36 70 PASS；新增 v37 专项 82 PASS（v36 70 项回归 + v37 PiP 开关/说明/不支持禁用/状态/紧凑 class/旧入口退役/静态契约 12 项）。
+- Edge：t/v37-pip-edge.mjs 8 passed / 0 failed（390×844 PiP 设置/浅色夜航/无溢出/无旧入口；300×400 PiP 紧凑聊天 header/settings 隐藏、输入框可聚焦输入、发送可见、无横向溢出、单 style、无 console error；关闭 PiP 恢复完整 UI）；截图 tests/artifacts/v37-pip/pip-{settings,chat-300x400}-{light,night}.png。回归：v35-overlay-edge 11 passed（设置段改为 PiP 设置/迁移，保留审批长参数/长 trace 与 overlay=1 聊天回归）、v36-browser-edge 5 passed、v34-css-hotfix-edge 10 passed、v33-browser-dom 20 passed、v33-browser-visual 6 passed。
+- Android：aapt2 compile/link 通过（versionCode 37/0.37.0），javac 0 错误、121 classes；内联 JS（UTF-8 无 BOM）node --check exit 0，唯一 style 无裸 CSS；Manifest 权限仍 12 项；update.json 保持 36/0.36.0 未改；tests/logs 已从 before-v37 恢复。
 
 ## v36 改动（2026-12-31）：download_file 下载能力 + 浏览器重做（地址栏/历史/后台保活/受控下载）
 
@@ -1694,6 +1743,8 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - 发布：Release v35（tag `v35`）asset `qingzhou-v35.apk`；`update.json` 更新到 35 / 0.35.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 - 已签名 APK v36（浏览器重做 + 下载能力 + phone_open_app `<queries>` 修复）：`android/dist/qingzhou-v36.apk`，3,602,646 bytes，arm64-v8a，versionCode 36 / versionName 0.36.0；SHA-256 `171cd4c82667610cf4a67e09ff163a0c8df860847279cd25ee7299a525a469e1`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,195,128 bytes，SHA-256 `1e005932dbee479589742b2060af14dd5c257e5d709d585635380856eaffcfdd`；不新增权限（仍 12 项）；Rust 264 单测 / acceptance 720 项 / UI v27 47 / v31 47 / v32 27 / v33 24 / v35 58 / v36 70 PASS / Edge v36 5 / v35 11 / v34 10 / DOM 20 / 视觉 6 通过。
 - 发布：Release v36（tag `v36`）asset `qingzhou-v36.apk`；`update.json` 更新到 36 / 0.36.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
+- 已签名 APK v37（系统画中画 PiP 主方案 + 旧悬浮窗退役 + 读屏/截图/动作排除 + phone_open_app 匹配）：`android/dist/qingzhou-v37.apk`，3,610,838 bytes，arm64-v8a，versionCode 37 / versionName 0.37.0；SHA-256 `999172f515df53a8a49e7abe5455b73f008645eaa5fa994847330ade0675182f`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,203,768 bytes，SHA-256 `ee7715dae0e50d1b9b5dcd5cdae5f18c5094d5566ef430a091ca1e8c5babb910`；权限仍 12 项、<queries> 保留；Rust 270 单测 / acceptance 739 项 / UI v27 47 / v31 47 / v32 27 / v33 24 / v35 58 / v36 70 / v37 82 PASS / Edge v37 8 / v35 11 / v36 5 / v34 10 / DOM 20 / 视觉 6 通过；复核修复 own_only 空包名/root_unknown fail-closed、PiP bounds 每次同步现算+真实屏幕尺寸、pip_active 无有效 bounds 动作拒绝、备份导入/重启后原生 PiP 同步关闭。
+- 发布：Release v37（tag `v37`）asset `qingzhou-v37.apk`；`update.json` 更新到 37 / 0.37.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

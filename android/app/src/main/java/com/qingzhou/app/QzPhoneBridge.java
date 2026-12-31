@@ -7,12 +7,19 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.os.Build;
+import android.util.DisplayMetrics;
+import android.view.Display;
+import android.view.WindowManager;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.accessibility.AccessibilityManager;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
@@ -25,6 +32,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -287,6 +295,13 @@ public final class QzPhoneBridge {
         } catch (Throwable ignored) {}
         o.put("screen_locked", locked);
         if (app != null) {
+            o.put("pip_supported", MainActivity.isPipSupported(app));
+            o.put("pip_active", MainActivity.isPipActive());
+            int[] pb = MainActivity.refreshPipBounds(app);
+            if (pb != null) {
+                JSONArray pa = new JSONArray(); pa.put(pb[0]); pa.put(pb[1]); pa.put(pb[2]); pa.put(pb[3]);
+                o.put("pip_bounds", pa);
+            }
             JSONObject ov = QzOverlay.status(app);
             o.put("overlay_permission", ov.optBoolean("permission", false));
             o.put("overlay_enabled", ov.optBoolean("enabled", false));
@@ -365,37 +380,73 @@ public final class QzPhoneBridge {
         return jsonError("不支持的动作：" + action);
     }
 
+    /** v37: normalized app-name matching (NFKC full/half-width, trim, whitespace, case, exact-first, multi-candidate list). */
+    private static String normAppName(String s) {
+        if (s == null) return "";
+        try {
+            String n = Normalizer.normalize(s, Normalizer.Form.NFKC);
+            return n.replaceAll("[\\s\\u3000]+", "").trim().toLowerCase(Locale.ROOT);
+        } catch (Throwable t) {
+            return s.replaceAll("[\\s\\u3000]+", "").trim().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    private static JSONObject multiCandidateError(String prefix, List<String[]> cands) {
+        StringBuilder sb = new StringBuilder(prefix).append("：");
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < cands.size(); i++) {
+            if (i > 0) sb.append("、");
+            String p = cands.get(i)[0];
+            String l = cands.get(i)[1];
+            sb.append(l).append("（").append(p).append("）");
+            try { JSONObject c = new JSONObject(); c.put("package", p); c.put("label", l); arr.put(c); } catch (Throwable ignored) {}
+        }
+        sb.append("；请改用 package 包名");
+        JSONObject o = new JSONObject();
+        try { o.put("ok", false); o.put("error", sb.toString()); o.put("candidates", arr); } catch (Throwable ignored) {}
+        return o;
+    }
+
     /** v35 review: resolve app_name/package WITHOUT launching; Rust checks resolved package first. */
     private static JSONObject resolveAppTarget(String pkg, String appName) throws Exception {
         if (app == null) return jsonError("应用上下文不可用");
         PackageManager pm = app.getPackageManager();
         String target = pkg == null ? "" : pkg.trim();
         if (target.isEmpty() && appName != null && appName.trim().length() > 0) {
-            String wantName = appName.trim();
-            String want = wantName.toLowerCase(Locale.ROOT);
+            String wantNorm = normAppName(appName);
+            if (wantNorm.isEmpty()) return jsonError("应用名不能为空");
             Intent main = new Intent(Intent.ACTION_MAIN);
             main.addCategory(Intent.CATEGORY_LAUNCHER);
             List<ResolveInfo> list = pm.queryIntentActivities(main, 0);
-            ResolveInfo exact = null;
-            int exactCount = 0;
-            ResolveInfo partial = null;
-            int partialCount = 0;
+            List<String[]> exact = new ArrayList<>();
+            List<String[]> partial = new ArrayList<>();
+            HashMap<String, Boolean> seenExact = new HashMap<>();
+            HashMap<String, Boolean> seenPartial = new HashMap<>();
             for (ResolveInfo ri : list) {
                 if (ri == null || ri.activityInfo == null) continue;
-                CharSequence label = null;
-                try { label = ri.loadLabel(pm); } catch (Throwable ignored) {}
-                String l = label == null ? "" : label.toString();
                 String p = ri.activityInfo.packageName;
-                if (l.equalsIgnoreCase(wantName) || p.equalsIgnoreCase(wantName)) {
-                    exact = ri; exactCount++;
-                } else if (l.toLowerCase(Locale.ROOT).contains(want)) {
-                    partial = ri; partialCount++;
+                if (p == null || p.isEmpty()) continue;
+                CharSequence labelSeq = null;
+                try { labelSeq = ri.loadLabel(pm); } catch (Throwable ignored) {}
+                String l = labelSeq == null ? "" : labelSeq.toString();
+                String ln = normAppName(l);
+                String pn = normAppName(p);
+                if (ln.equals(wantNorm) || pn.equals(wantNorm) || p.equalsIgnoreCase(appName.trim())) {
+                    if (!seenExact.containsKey(p)) {
+                        seenExact.put(p, true);
+                        exact.add(new String[]{p, l.isEmpty() ? p : l});
+                    }
+                } else if (ln.contains(wantNorm)) {
+                    if (!seenPartial.containsKey(p)) {
+                        seenPartial.put(p, true);
+                        partial.add(new String[]{p, l.isEmpty() ? p : l});
+                    }
                 }
             }
-            if (exactCount == 1) target = exact.activityInfo.packageName;
-            else if (exactCount > 1) return jsonError("匹配到多个同名应用，请改用 package 包名");
-            else if (partialCount == 1) target = partial.activityInfo.packageName;
-            else if (partialCount > 1) return jsonError("匹配到多个名称相近的应用，请改用 package 包名");
+            if (exact.size() == 1) target = exact.get(0)[0];
+            else if (exact.size() > 1) return multiCandidateError("匹配到多个同名应用", exact);
+            else if (partial.size() == 1) target = partial.get(0)[0];
+            else if (partial.size() > 1) return multiCandidateError("匹配到多个名称相近的应用", partial);
         }
         if (target.isEmpty()) return jsonError("未找到匹配的应用：" + appName);
         JSONObject o = new JSONObject();
@@ -414,6 +465,7 @@ public final class QzPhoneBridge {
         if (launch == null) return jsonError("应用没有可启动的界面或尚未安装：" + target);
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
+            MainActivity.enterPipBeforeExternalLaunch(app);
             app.startActivity(launch);
         } catch (Throwable t) {
             return jsonError("打开应用失败（系统可能限制后台启动）：" + QzAccessibilityService.safeMsg(t));
@@ -476,6 +528,49 @@ public final class QzPhoneBridge {
             if (allBlack) {
                 return jsonError("截图全黑：可能受 FLAG_SECURE 保护、屏幕关闭或系统限制，无法获取屏幕内容");
             }
+            boolean maskedPip = false;
+            if (MainActivity.isPipActive()) {
+                int[] pb = MainActivity.refreshPipBounds(app);
+                if (pb == null || pb[2] <= pb[0] || pb[3] <= pb[1]) {
+                    return jsonError("画中画小窗显示中，无法保证截图不含小窗（未取得小窗区域）；请先展开或关闭画中画后重试");
+                }
+                Bitmap mutable = bmp;
+                if (!mutable.isMutable()) {
+                    mutable = bmp.copy(Bitmap.Config.ARGB_8888, true);
+                    if (mutable == null) return jsonError("画中画遮罩失败：无法复制截图");
+                    bmp.recycle();
+                    bmp = mutable;
+                }
+                // v37 fix: use the REAL display size, not app Resources (which shrink to the PiP window).
+                int screenW = width, screenH = height;
+                try {
+                    WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+                    if (wm != null) {
+                        if (Build.VERSION.SDK_INT >= 30) {
+                            android.graphics.Rect full = wm.getMaximumWindowMetrics().getBounds();
+                            if (full.width() > 0 && full.height() > 0) { screenW = full.width(); screenH = full.height(); }
+                        } else {
+                            Display dd = wm.getDefaultDisplay();
+                            DisplayMetrics rdm = new DisplayMetrics();
+                            dd.getRealMetrics(rdm);
+                            if (rdm.widthPixels > 0 && rdm.heightPixels > 0) { screenW = rdm.widthPixels; screenH = rdm.heightPixels; }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                float sx = width / (float) Math.max(1, screenW);
+                float sy = height / (float) Math.max(1, screenH);
+                float l = Math.max(0f, pb[0] * sx);
+                float t = Math.max(0f, pb[1] * sy);
+                float r = Math.min(width, pb[2] * sx);
+                float btm = Math.min(height, pb[3] * sy);
+                if (r <= l || btm <= t) return jsonError("画中画遮罩失败：小窗区域无效；请先展开或关闭画中画后重试");
+                Canvas cv = new Canvas(bmp);
+                Paint paint = new Paint();
+                paint.setColor(Color.BLACK);
+                paint.setStyle(Paint.Style.FILL);
+                cv.drawRect(l, t, r, btm, paint);
+                maskedPip = true;
+            }
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             bmp.compress(Bitmap.CompressFormat.PNG, 100, bos);
             byte[] png = bos.toByteArray();
@@ -486,6 +581,10 @@ public final class QzPhoneBridge {
             o.put("base64", b64);
             o.put("width", width);
             o.put("height", height);
+            if (maskedPip) {
+                o.put("masked", true);
+                o.put("masked_note", "已遮罩画中画区域（黑色矩形）");
+            }
             return o;
         } finally {
             try { bmp.recycle(); } catch (Throwable ignored) {}

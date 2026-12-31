@@ -330,54 +330,48 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
   const qf = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzFiles.java"), "utf8");
   assert(qf.includes("public void openBrowser()") && qf.includes("BrowserActivity.launchFromMain"), "v33 QzFiles exposes narrow openBrowser bridge");
   const man = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
-  assert(man.includes('android:name=".BrowserActivity"') && /android:name="\.BrowserActivity"[\s\S]*?android:exported="false"/.test(man) && man.includes('android:versionCode="36"') && man.includes('android:versionName="0.36.0"'), "v33 Manifest declares BrowserActivity exported=false and current version 36");
+  assert(man.includes('android:name=".BrowserActivity"') && /android:name="\.BrowserActivity"[\s\S]*?android:exported="false"/.test(man) && man.includes('android:versionCode="37"') && man.includes('android:versionName="0.37.0"'), "v33 Manifest declares BrowserActivity exported=false and current version 37");
   assert(!man.includes("READ_EXTERNAL_STORAGE") && !man.includes("WRITE_EXTERNAL_STORAGE") && !man.includes("CAMERA") && !man.includes("RECORD_AUDIO") && !man.includes("ACCESS_FINE_LOCATION"), "v33 adds no dangerous Android permissions");
   const qb = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzPhoneBridge.java"), "utf8");
   assert(qb.includes('path.startsWith("/browser/")') && qb.includes("BrowserActivity.bridgeRoute"), "v33 QzPhoneBridge routes /browser/* to BrowserActivity");
   const mainJ = fs.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8");
   assert(mainJ.includes("isForeground()") && mainJ.includes("protected void onResume()") && mainJ.includes("protected void onPause()"), "v33 MainActivity tracks foreground state for browser panel");
   assert(/\.pop-row\{/.test(html) && html.includes("popBrowser"), "v33 browser entry uses existing wrapping pop-row CSS");
-  // ===== v35: overlay settings UI + P0/hidden overlay static contracts =====
+  // ===== v35/v37: system PiP settings UI; legacy floating overlay retired =====
   const fs35 = await import("node:fs"); const path35 = await import("node:path");
   const ROOT35 = "C:/Users/holin/Documents/deepseek-harness/workbuddy-workspace/projects/qingzhou";
-  ["cfgPhoneOverlay","phoneOverlayPermStatus","phoneOverlayStatus","btnPhoneOverlayPerm","btnPhoneOverlayOpen","btnPhoneOverlayClose","overlayBar","overlaySessionTitle","overlayPhoneStatus","overlayStopPhone"].forEach((id) => assert(!!byId[id], "v35 UI element present: " + id));
-  assert(html.includes("悬浮小窗（跨 App 聊天）") && html.includes("phone-overlay-box") && html.includes("body.overlay-mode") && html.includes("#overlayBar") && html.includes("OVERLAY_MODE") && html.includes("initOverlayModeUi"), "v35 overlay settings/mode CSS+HTML+JS present");
-  assert((html.match(/<style>/g) || []).length === 1 && (html.match(/<\/style>/g) || []).length === 1 && html.includes("phone-overlay-box") && !/<style>[\s\S]*<\/style>[\s\S]*<style>/.test(html), "v35 keeps single style block without raw CSS outside");
+  ["cfgPhonePip","phonePipSupportedStatus","phonePipStatus","phonePipBox","overlayBar","overlaySessionTitle","overlayPhoneStatus","overlayStopPhone"].forEach((id) => assert(!!byId[id], "v37 UI element present: " + id));
+  assert(html.includes("画中画小窗（系统 PiP 跨 App 聊天）") && html.includes("phone-pip-box") && html.includes("html.pip") && html.includes("body.overlay-mode") && html.includes("OVERLAY_MODE") && html.includes("initOverlayModeUi") && html.includes("window.qzSetPip") && !html.includes('id="cfgPhoneOverlay"') && !html.includes('id="btnPhoneOverlayOpen"'), "v37 PiP settings/mode CSS+HTML+JS present and legacy overlay settings entry retired");
+  assert((html.match(/<style>/g) || []).length === 1 && (html.match(/<\/style>/g) || []).length === 1 && html.includes("phone-pip-box") && !/<style>[\s\S]*<\/style>[\s\S]*<style>/.test(html), "v37 keeps single style block without raw CSS outside");
 
   let v35Calls = [];
   ctx.QzFiles = {
-    setOverlayEnabled: (v) => v35Calls.push("enabled:" + v),
-    requestOverlayPermission: () => v35Calls.push("perm"),
-    openOverlayPanel: () => v35Calls.push("open"),
-    closeOverlayPanel: () => v35Calls.push("close")
+    setPipEnabled: (v) => v35Calls.push("pip:" + v)
   };
-  // render with overlay permission/panel open
-  vm.runInContext("phoneStateData = { phone_control_enabled: true, phone_auto_operate: false, phone_overlay_enabled: true, overlay_permission: true, overlay_enabled: true, overlay_visible: true, overlay_panel_open: true, overlay_paused: false }; renderPhoneUi(null);", ctx);
-  assert(byId.cfgPhoneOverlay.checked === true && byId.phoneOverlayPermStatus.textContent === "已授权" && byId.phoneOverlayStatus.textContent.includes("小窗已展开") && byId.overlayPhoneStatus.textContent === "手机操控：已开启" && byId.overlayStopPhone.disabled === false, "v35 overlay permission/visible/panel status and phone status render");
-  // paused / permission missing / phone off
-  vm.runInContext("phoneStateData = { phone_control_enabled: true, phone_auto_operate: false, phone_overlay_enabled: true, overlay_permission: true, overlay_enabled: true, overlay_visible: true, overlay_panel_open: false, overlay_paused: true }; renderPhoneUi(null);", ctx);
-  assert(byId.phoneOverlayStatus.textContent.includes("暂时隐藏"), "v35 overlay paused during read/screenshot shows temporarily hidden status");
-  vm.runInContext("phoneStateData = { phone_control_enabled: false, phone_auto_operate: false, phone_overlay_enabled: true, overlay_permission: false, overlay_enabled: false, overlay_visible: false, overlay_panel_open: false, overlay_paused: false }; renderPhoneUi(null);", ctx);
-  assert(byId.phoneOverlayPermStatus.textContent.includes("未授权") && byId.phoneOverlayStatus.textContent.includes("等待悬浮窗权限") && byId.overlayPhoneStatus.textContent === "手机操控：已关闭" && byId.overlayStopPhone.disabled === true, "v35 overlay waiting-permission and phone-off status render (chat independent of phone switch)");
-  // switch on -> API config + QzFiles.setOverlayEnabled(true)
-  byId.cfgPhoneOverlay.checked = true;
-  await byId.cfgPhoneOverlay.onchange();
+  vm.runInContext("phoneStateData = { phone_control_enabled: true, phone_auto_operate: false, phone_pip_enabled: true, pip_supported: true, pip_active: false, overlay_visible: false }; renderPhoneUi(null);", ctx);
+  assert(byId.cfgPhonePip.checked === true && !byId.cfgPhonePip.disabled && byId.phonePipSupportedStatus.textContent === "支持" && byId.phonePipStatus.textContent.includes("离开轻舟时自动进入画中画") && byId.overlayPhoneStatus.textContent === "手机操控：已开启" && byId.overlayStopPhone.disabled === false, "v37 PiP enabled/supported status and phone status render");
+  vm.runInContext("phoneStateData = { phone_control_enabled: true, phone_auto_operate: false, phone_pip_enabled: true, pip_supported: true, pip_active: true }; renderPhoneUi(null);", ctx);
+  assert(byId.phonePipStatus.textContent.includes("画中画显示中"), "v37 active PiP status render");
+  vm.runInContext("phoneStateData = { phone_control_enabled: false, phone_auto_operate: false, phone_pip_enabled: true, pip_supported: false, pip_active: false }; renderPhoneUi(null);", ctx);
+  assert(byId.phonePipSupportedStatus.textContent.includes("不支持") && byId.cfgPhonePip.disabled === true && byId.phonePipStatus.textContent.includes("设备不支持画中画") && byId.overlayPhoneStatus.textContent === "手机操控：已关闭" && byId.overlayStopPhone.disabled === true, "v37 unsupported PiP device disables switch and shows status; phone-off still renders");
+  byId.cfgPhonePip.disabled = false; byId.cfgPhonePip.checked = true;
+  vm.runInContext("phoneStateData = { phone_control_enabled: true, phone_auto_operate: false, phone_pip_enabled: false, pip_supported: true }; renderPhoneUi(null);", ctx);
+  byId.cfgPhonePip.checked = true;
+  await byId.cfgPhonePip.onchange();
   await sleep(150);
-  const cfgOv35 = await ev("api", "/api/config");
-  assert(v35Calls.includes("enabled:true") && cfgOv35.phone_overlay_enabled === true, "v35 overlay toggle saves config and calls QzFiles.setOverlayEnabled(true)");
-  await clickEl(byId.btnPhoneOverlayPerm); await sleep(50);
-  await clickEl(byId.btnPhoneOverlayOpen); await sleep(50);
-  assert(v35Calls.includes("perm") && v35Calls.includes("open"), "v35 permission and open-overlay buttons call narrow QzFiles bridge");
-  await clickEl(byId.btnPhoneOverlayClose); await sleep(250);
-  const cfgOvOff35 = await ev("api", "/api/config");
-  assert(v35Calls.includes("close") && cfgOvOff35.phone_overlay_enabled === false, "v35 close overlay hides via QzFiles and saves config off");
-  // stop phone button calls phone stop API (independent of overlay chat)
+  const cfgPip35 = await ev("api", "/api/config");
+  assert(v35Calls.includes("pip:true") && cfgPip35.phone_pip_enabled === true && !("cfgPhoneOverlay" in byId), "v37 PiP toggle saves config and calls narrow QzFiles.setPipEnabled(true)");
+  vm.runInContext("window.qzSetPip(true);", ctx);
+  assert(documentStub.documentElement.classList.contains("pip"), "v37 qzSetPip(true) adds compact pip class to html/body without reloading page");
+  vm.runInContext("window.qzSetPip(false);", ctx);
+  assert(!documentStub.documentElement.classList.contains("pip"), "v37 qzSetPip(false) restores full UI");
+  assert(html.includes("键盘在画中画窗口外弹出") && html.includes("读屏会排除轻舟自身界面/画中画节点") && html.includes("旧版「悬浮小窗」已退役"), "v37 PiP help clearly explains external keyboard, own-node exclusion and legacy overlay migration");
+  assert(!("cfgPhoneOverlay" in byId) && !("btnPhoneOverlayOpen" in byId) && html.includes('id="overlayBar"') && html.includes('OVERLAY_MODE'), "v37 legacy overlay settings controls removed while legacy overlay-mode hook remains inert for old pages");
   await ev("api", "/api/config", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone_control_enabled: true, confirm_phone_control: true }) });
   await clickEl(byId.overlayStopPhone); await sleep(150);
-  const cfgAfterOverlayStop35 = await ev("api", "/api/config");
-  assert(cfgAfterOverlayStop35.phone_control_enabled === false, "v35 overlay stop-phone button stops phone control");
-  // overlay mode init is inert in normal (non-overlay) boot
-  assert(!String(documentStub.documentElement.className || "").includes("overlay-mode"), "v35 normal boot is not overlay mode");
+  const cfgAfterStop37 = await ev("api", "/api/config");
+  assert(cfgAfterStop37.phone_control_enabled === false, "v37 legacy overlay bar stop-phone button still stops phone control");
+  assert(!String(documentStub.documentElement.className || "").includes("overlay-mode"), "v37 normal boot is not legacy overlay mode");
 
   // ===== v35 P0-2: approval Allow/Deny buttons must live outside scrollable .step-detail =====
   const longArgs35 = JSON.stringify({ ref: "r2-long", text: "x".repeat(1800), submit: true, url: "https://example.com/search?q=" + "a".repeat(500) });
@@ -406,21 +400,21 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
   assert(histAp35.includes("已拒绝") && histAp35.includes("已允许") && histAp35.includes("workspace_write"), "v35 old history approval rows (refused/allowed) still render correctly");
 
   const qzOverlay35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzOverlay.java"), "utf8");
-  assert(qzOverlay35.includes("TYPE_APPLICATION_OVERLAY") && qzOverlay35.includes("Settings.canDrawOverlays") && qzOverlay35.includes("ACTION_MANAGE_OVERLAY_PERMISSION") && qzOverlay35.includes("IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS") && qzOverlay35.includes("bridgeHide") && qzOverlay35.includes("bridgeRestore") && qzOverlay35.includes("Thread.sleep(120)") && qzOverlay35.includes("if (agentHideCount > 0) return;") && qzOverlay35.includes("removeViewImmediate"), "v35 QzOverlay uses overlay permission/window, accessibility-hides itself, hide/restore with settle delay");
-  assert(!qzOverlay35.includes("addJavascriptInterface") && !qzOverlay35.includes("new QzFiles") && !qzOverlay35.includes(".addJavascriptInterface") && qzOverlay35.includes("isAllowedOverlayUrl") && qzOverlay35.includes("http://127.0.0.1:"), "v35 overlay WebView has no JS interface/QzFiles bridge and is locked to core loopback origin");
+  assert(qzOverlay35.includes("TYPE_APPLICATION_OVERLAY") && qzOverlay35.includes("Settings.canDrawOverlays") && qzOverlay35.includes("ACTION_MANAGE_OVERLAY_PERMISSION") && qzOverlay35.includes("IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS") && qzOverlay35.includes("bridgeHide") && qzOverlay35.includes("bridgeRestore") && qzOverlay35.includes("Thread.sleep(120)") && qzOverlay35.includes("if (agentHideCount > 0) return;") && qzOverlay35.includes("if (!isAllowedOverlayUrl(") === false, "v37 legacy QzOverlay file keeps fail-closed hide/restore/security semantics but is retired (never shown by MainActivity)");
+  assert(!qzOverlay35.includes("addJavascriptInterface") && !qzOverlay35.includes("new QzFiles") && qzOverlay35.includes("isAllowedOverlayUrl") && qzOverlay35.includes("http://127.0.0.1:"), "v37 legacy overlay WebView remains locked down and is not wired to any JS interface");
   const acc35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzAccessibilityService.java"), "utf8");
-  assert(acc35.includes("pickTargetRoot") && acc35.includes("isOverlayNode") && acc35.includes("qz_overlay") && acc35.includes("getRootInActiveWindow"), "v35 accessibility snapshot skips Qingzhou own overlay window/nodes");
+  assert(acc35.includes("pickTargetRoot") && acc35.includes("isOverlayNode") && acc35.includes("qz_overlay") && acc35.includes("qz_pip") && acc35.includes("getPackageName().equals") && acc35.includes("own_only") && acc35.includes("putPipInfo") && acc35.includes("getRootInActiveWindow"), "v37 accessibility snapshot skips all Qingzhou own windows/nodes including PiP, reports pip status");
   const bridge35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzPhoneBridge.java"), "utf8");
-  assert(bridge35.includes("/overlay/hide") && bridge35.includes("/overlay/restore") && bridge35.includes("overlay_permission") && bridge35.includes("overlay_visible"), "v35 bridge routes overlay hide/restore and reports overlay status");
+  assert(bridge35.includes("/overlay/hide") && bridge35.includes("/overlay/restore") && bridge35.includes("pip_supported") && bridge35.includes("pip_active") && bridge35.includes("已遮罩画中画区域") && bridge35.includes("enterPipBeforeExternalLaunch") && bridge35.includes("multiCandidateError"), "v37 bridge routes overlay hide/restore fail-closed path, PiP status/mask, open_app best-effort PiP and candidate errors");
   const qfiles35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzFiles.java"), "utf8");
-  assert(qfiles35.includes("setOverlayEnabled") && qfiles35.includes("requestOverlayPermission") && qfiles35.includes("openOverlayPanel") && qfiles35.includes("closeOverlayPanel"), "v35 QzFiles exposes narrow overlay controls");
+  assert(qfiles35.includes("setPipEnabled") && qfiles35.includes("suppressPipForInternalNavigation") && qfiles35.includes("setOverlayEnabled") && qfiles35.includes("旧悬浮小窗已退役") && !qfiles35.includes("QzOverlay.setEnabled(act, on)"), "v37 QzFiles exposes narrow setPipEnabled and retires old overlay enable bridge");
   const main35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8");
-  assert(main35.includes("QzOverlay.sync(this)"), "v35 MainActivity syncs overlay on resume");
+  assert(main35.includes("PictureInPictureParams") && main35.includes("setAutoEnterEnabled") && main35.includes("onPictureInPictureModeChanged") && main35.includes("enterPipBeforeExternalLaunch") && main35.includes("QzOverlay.disable(this)") && !main35.includes("QzOverlay.sync(this)"), "v37 MainActivity implements system PiP and disables legacy overlay sync");
   const man35 = fs35.readFileSync(path35.join(ROOT35, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
-  assert(man35.includes('android.permission.SYSTEM_ALERT_WINDOW') && man35.includes('android:versionCode="36"') && man35.includes('android:versionName="0.36.0"'), "v35/v36 Manifest declares SYSTEM_ALERT_WINDOW special permission and current version 36");
-  assert(!man35.includes("READ_SMS") && !man35.includes("READ_CONTACTS") && !man35.includes("READ_EXTERNAL_STORAGE") && !man35.includes("WRITE_EXTERNAL_STORAGE") && !man35.includes("CAMERA") && !man35.includes("RECORD_AUDIO") && !man35.includes("ACCESS_FINE_LOCATION"), "v35 adds no other dangerous permissions");
+  assert(man35.includes('android.permission.SYSTEM_ALERT_WINDOW') && man35.includes('android:supportsPictureInPicture="true"') && man35.includes('android:resizeableActivity="true"') && man35.includes('android:versionCode="37"') && man35.includes('android:versionName="0.37.0"') && (man35.match(/<uses-permission /g) || []).length === 12 && !man35.includes("QUERY_ALL_PACKAGES"), "v37 Manifest: PiP attrs, legacy SYSTEM_ALERT_WINDOW kept, version 37, queries kept, 12 permissions unchanged");
+  assert(!man35.includes("READ_SMS") && !man35.includes("READ_CONTACTS") && !man35.includes("READ_EXTERNAL_STORAGE") && !man35.includes("WRITE_EXTERNAL_STORAGE") && !man35.includes("CAMERA") && !man35.includes("RECORD_AUDIO") && !man35.includes("ACCESS_FINE_LOCATION"), "v37 adds no dangerous permissions");
   const phoneSrc35 = fs35.readFileSync(path35.join(ROOT35, "core", "src", "phone.rs"), "utf8");
-  assert(phoneSrc35.includes("pub const OWN_PACKAGE") && phoneSrc35.includes("with_overlay_hidden") && phoneSrc35.includes("检测到高风险确认界面") && phoneSrc35.includes("phone_open_app_inner") && !/phone_open_app_inner[\s\S]{0,800}guard_high_risk/.test(phoneSrc35.slice(phoneSrc35.indexOf("async fn phone_open_app_inner"), phoneSrc35.indexOf("async fn phone_screenshot_inner"))), "v35 Rust high-risk/own-package/open_app/overlay wrapper contracts present");
+  assert(phoneSrc35.includes("pub const OWN_PACKAGE") && phoneSrc35.includes("with_overlay_hidden") && phoneSrc35.includes("检测到高风险确认界面") && phoneSrc35.includes("pip_blocks_point") && phoneSrc35.includes("pip_blocks_segment") && phoneSrc35.includes("当前仅有轻舟自身界面或画中画窗口") && phoneSrc35.includes("phone_open_app_inner") && !/phone_open_app_inner[\s\S]{0,800}guard_high_risk/.test(phoneSrc35.slice(phoneSrc35.indexOf("async fn phone_open_app_inner"), phoneSrc35.indexOf("async fn phone_screenshot_inner"))), "v37 Rust keeps high-risk/own-package/open_app/overlay fail-closed semantics and adds PiP overlap/own-only guards");
   // ===== v36: browser history entry / download redaction / browser redo static contracts =====
   let histOpenCalls = 0;
   ctx.QzFiles = {
@@ -452,7 +446,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
   assert(bFgs36.includes("轻舟正在使用浏览器") && bFgs36.includes("查看") && bFgs36.includes("停止") && bFgs36.includes("ACTION_STOP") && bFgs36.includes("FOREGROUND_SERVICE_TYPE_SPECIAL_USE") && bFgs36.includes("BrowserSession.destroyFromService"), "v36 BrowserForegroundService notification 查看/停止 + stop action + specialUse FGS");
   assert(bHist36.includes("MAX_ENTRIES = 20") && bHist36.includes("sensitiveParam") && bHist36.includes("SharedPreferences") && !bDl36.includes("DownloadManager") && !bDl36.includes("dm.enqueue") && bDl36.includes("/api/browser-download") && bDl36.includes("x-qz-token") && bDl36.includes("127.0.0.1") && bDl36.includes("setInstanceFollowRedirects(false)") && bDl36.includes("dest_dir") && bDl36.includes("getExternalFilesDir") && bDl36.includes("仅支持公网 https") && bDl36.includes("isAllowedTopLevel") && bDl36.includes("MAX_BYTES = 200L * 1024 * 1024") && bDl36.includes("cleanFilename") && bDl36.includes("notifyResult") && qf36.includes("getBrowserHistory()"), "v36 BrowserHistory safe 20-entry prefs + QzDownload authenticated core loopback downloader (no DownloadManager) + QzFiles history bridge");
   assert(/<queries>[\s\S]*?android\.intent\.action\.MAIN[\s\S]*?android\.intent\.category\.LAUNCHER[\s\S]*?<\/queries>/.test(man36) && !man36.includes("QUERY_ALL_PACKAGES") && (man36.match(/<uses-permission /g) || []).length === 12, "v36 P0 manifest queries MAIN+LAUNCHER, no QUERY_ALL_PACKAGES, permissions unchanged 12");
-  assert(man36.includes('android:name=".BrowserForegroundService"') && /android:name="\.BrowserForegroundService"[\s\S]*?android:exported="false"/.test(man36) && man36.includes('android:foregroundServiceType="specialUse"') && man36.includes('android:versionCode="36"') && man36.includes('android:versionName="0.36.0"') && (man36.match(/<uses-permission /g) || []).length === 12, "v36 manifest: BrowserForegroundService specialUse exported=false, version 36, same 12 permissions");
+  assert(man36.includes('android:name=".BrowserForegroundService"') && /android:name="\.BrowserForegroundService"[\s\S]*?android:exported="false"/.test(man36) && man36.includes('android:foregroundServiceType="specialUse"') && man36.includes('android:versionCode="37"') && man36.includes('android:versionName="0.37.0"') && (man36.match(/<uses-permission /g) || []).length === 12, "v36 manifest: BrowserForegroundService specialUse exported=false, version 37, same 12 permissions");
   const dlSrc36 = fs36.readFileSync(path36.join(ROOT36, "core", "src", "download.rs"), "utf8");
   assert(dlSrc36.includes("pub const DOWNLOAD_DEFAULT_BYTES: u64 = 20 * 1024 * 1024") && dlSrc36.includes("pub const DOWNLOAD_MAX_BYTES: u64 = 50 * 1024 * 1024") && dlSrc36.includes("pub const BROWSER_DOWNLOAD_MAX_BYTES: u64 = 200 * 1024 * 1024") && dlSrc36.includes('u.scheme() != "https"') && dlSrc36.includes("TempGuard") && dlSrc36.includes("resolve_ws_strict") && dlSrc36.includes("with_suffix") && dlSrc36.includes("create_new(true)") && dlSrc36.includes("SystemRandom") && dlSrc36.includes("commit_no_replace") && !dlSrc36.includes("renameat2") && dlSrc36.includes("MoveFileExW") && dlSrc36.includes("hard_link") && dlSrc36.includes("validate_browser_download_dir_lexical") && dlSrc36.includes("Android/data/com.qingzhou.app/files/Download") && dlSrc36.includes("resolve_redirect_url"), "v36 download Rust limits/SSRF/https/temp cleanup/path safety/atomic no-replace/app-dir contracts");
   console.log("V36 BROWSER DOWNLOAD UI HARNESS DONE");

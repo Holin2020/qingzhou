@@ -1879,7 +1879,7 @@ function check(name, cond, detail) {
       const cfgB = await req("POST", "/api/config", { search_url: "https://v18-search.example/q={query}", reader_proxy: "https://v18-reader.example/", max_tool_rounds: 7, context_budget: 12345, auto_compact: false, memory_semantic_expand: false, approve_network: true, tools_enabled: true, reasoning_effort: "high", timezone: "UTC", system_prompt: "V18系统提示词" });
       const bk18 = await req("GET", "/api/backup");
       const bkDump = JSON.stringify(bk18);
-      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.36.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
+      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.37.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
       // Mutate current world: delete backup workspace, add dirty data, rotate keys/add unmatched provider.
       await req("DELETE", "/api/workspaces/" + widB + "?confirm=1");
       await req("POST", "/api/memory", { text: "V18导入前脏数据" });
@@ -2587,7 +2587,7 @@ function check(name, cond, detail) {
       const ui21 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
       const storeSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
       const serverSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
-      check("v36 version bumped to 0.36.0 / versionCode 36 across core+android", manifestSrc21.includes('android:versionCode="36"') && manifestSrc21.includes('android:versionName="0.36.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.36.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.lock"), "utf8").includes('version = "0.36.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 36"));
+      check("v37 version bumped to 0.37.0 / versionCode 37 across core+android", manifestSrc21.includes('android:versionCode="37"') && manifestSrc21.includes('android:versionName="0.37.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.37.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.lock"), "utf8").includes('version = "0.37.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 37"));
       const extSrc22 = fs.readFileSync(path.join(ROOT, "core", "src", "extensions.rs"), "utf8");
       check("v22 default update/registry sources point to Holin2020/qingzhou with jsDelivr mirrors and ghproxy prefixes", extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json") && extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && extSrc22.includes("https://gh-proxy.com/") && extSrc22.includes("LEGACY_REGISTRY_URL") && extSrc22.includes("LEGACY_UPDATE_URL"));
       check("v22 store migrates only legacy placeholder sources and preserves customized URLs", storeSrc21.includes("sources_migrated_v22") && storeSrc21.includes("LEGACY_REGISTRY_URL") && storeSrc21.includes("LEGACY_UPDATE_URL") && storeSrc21.includes("config.registry_mirror_urls.is_empty()") && storeSrc21.includes("config.update_mirror_urls.is_empty()"));
@@ -2614,8 +2614,8 @@ function check(name, cond, detail) {
       let apkMode21 = "good";
       const makeManifest21 = (over = {}) => Object.assign({
         format: "qingzhou-update",
-        versionCode: 37,
-        versionName: "0.37.0-test",
+        versionCode: 38,
+        versionName: "0.38.0-test",
         apk_url: "",
         mirror_urls: [],
         sha256: goodSha21,
@@ -2675,7 +2675,7 @@ function check(name, cond, detail) {
 
         const cfgStart21 = await req("GET", "/api/config");
         const defaultPrefixes21 = Array.isArray(cfgStart21.update_mirror_prefixes) ? cfgStart21.update_mirror_prefixes.slice() : [];
-        check("v36 config exposes version 36 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 36 && cfgStart21.app_version_name === "0.36.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
+        check("v37 config exposes version 37 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 37 && cfgStart21.app_version_name === "0.37.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
         const stStart21 = await req("GET", "/api/update/status");
         check("v22 fresh startup is idle with new default source configured and does NOT auto-fetch update.json", stStart21.state === "idle" && stStart21.configured === true && stStart21.busy === false && String(stStart21.manifest_url).includes("Holin2020/qingzhou/main/update.json") && fixReqs21.length === 0, JSON.stringify({ state: stStart21.state, configured: stStart21.configured, url: stStart21.manifest_url, reqs: fixReqs21.slice() }));
         // Explicitly switch to the old placeholder to verify the unconfigured/retryable error path without network.
@@ -2698,14 +2698,14 @@ function check(name, cond, detail) {
         check("v21 status configured but still no fetch until explicit check", stCfg21.configured === true && stCfg21.state === "idle" && !JSON.stringify(stCfg21).includes(secTok21) && fixReqs21.length === 0, JSON.stringify({ state: stCfg21.state, configured: stCfg21.configured, reqs: fixReqs21.slice() }));
 
         const checked21 = await tryReq21("POST", "/api/update/check", {});
-        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 37 && checked21.data.manifest.versionName === "0.37.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
+        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 38 && checked21.data.manifest.versionName === "0.38.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
         check("v21 update status never echoes source token or raw APK query", !JSON.stringify(checked21.data).includes(secTok21) && !JSON.stringify(await req("GET", "/api/update/status")).includes(secTok21));
 
         const dlStart21 = await req("POST", "/api/update/download", {});
         check("v21 start download returns downloading state rather than blocking", dlStart21.state === "downloading" || dlStart21.state === "verifying" || dlStart21.state === "installable", "state=" + dlStart21.state);
         const dlDone21 = await waitUpdate21(["installable", "error", "verify_failed"], 10000);
-        const updFile21 = path.join(DATA, "updates", "update-37.apk");
-        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-37.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
+        const updFile21 = path.join(DATA, "updates", "update-38.apk");
+        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-38.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
         check("v21 downloaded file lives under app-owned updates directory and no part residue", fs.existsSync(updFile21) && fs.readdirSync(path.join(DATA, "updates")).filter((f) => f.endsWith(".part")).length === 0, JSON.stringify(fs.existsSync(path.join(DATA, "updates")) ? fs.readdirSync(path.join(DATA, "updates")) : []));
 
         const rejected21 = await req("POST", "/api/update/reject", { reason: "模拟签名证书不一致" });
@@ -2713,30 +2713,30 @@ function check(name, cond, detail) {
         const rejectAgain21 = await tryReq21("POST", "/api/update/reject", { reason: "x" });
         check("v21 reject endpoint refuses when nothing is awaiting verification", rejectAgain21.status === 400, String(rejectAgain21.status));
 
-        const badSha21 = makeManifest21({ versionCode: 37, versionName: "0.37.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
+        const badSha21 = makeManifest21({ versionCode: 38, versionName: "0.38.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
         const chkBad21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(badSha21) });
-        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 37, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
+        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 38, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
         const reqsBeforeBadDl21 = fixReqs21.length;
         await req("POST", "/api/update/download", {});
         const badDone21 = await waitUpdate21(["verify_failed", "error", "installable"], 10000);
-        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-37.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
+        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-38.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
 
-        const sizeBad21 = makeManifest21({ versionCode: 38, versionName: "0.38.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
+        const sizeBad21 = makeManifest21({ versionCode: 39, versionName: "0.39.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
         await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sizeBad21) });
         await req("POST", "/api/update/download", {});
         const sizeDone21 = await waitUpdate21(["error", "verify_failed", "installable"], 10000);
-        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-38.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
+        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-39.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
 
-        const sameVer21 = makeManifest21({ versionCode: 36, versionName: "0.36.0", apk_url: fixBase21 + "/good.apk" });
+        const sameVer21 = makeManifest21({ versionCode: 37, versionName: "0.37.0", apk_url: fixBase21 + "/good.apk" });
         const sameChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sameVer21) });
         const sameDl21 = await tryReq21("POST", "/api/update/download", {});
         check("v21 same/older version is latest and cannot download or show install", sameChk21.state === "latest" && sameDl21.status === 400, JSON.stringify({ state: sameChk21.state, dl: sameDl21.status }));
         const olderVer21 = makeManifest21({ versionCode: 26, versionName: "0.26.0", apk_url: fixBase21 + "/good.apk" });
         const olderChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(olderVer21) });
         check("v21 older manifest code is also reported latest", olderChk21.state === "latest", olderChk21.state);
-        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 38, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
+        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 39, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
         check("v21 invalid manifest schema rejected", badSchema21.status === 400 && /format/.test(badSchema21.text), badSchema21.status + " " + badSchema21.text.slice(0, 120));
-        const highMin21 = makeManifest21({ versionCode: 39, versionName: "0.39.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
+        const highMin21 = makeManifest21({ versionCode: 40, versionName: "0.40.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
         const highMinChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(highMin21) });
         check("v21 min_version above current app refuses update with clear error", highMinChk21.state === "error" && String(highMinChk21.error).includes("最低版本"), JSON.stringify({ state: highMinChk21.state, error: highMinChk21.error }));
         const cancelIdle21 = await tryReq21("POST", "/api/update/cancel", {});
@@ -3044,7 +3044,7 @@ function check(name, cond, detail) {
 
       // --- B. phone control ---
       const phoneTok = "accept-phone-bridge-token-123456";
-      const phoneMock = { highRisk: false, actions: [], screenshotCalls: 0, stopCalls: 0, snapshotCalls: 0, scene: "default", overlayCalls: [], overlayMode: "ok", resolvePackage: "com.example.demo" };
+      const phoneMock = { highRisk: false, actions: [], screenshotCalls: 0, stopCalls: 0, snapshotCalls: 0, scene: "default", overlayCalls: [], overlayMode: "ok", resolvePackage: "com.example.demo", resolveCandidates: false, pipActive: false, pipBounds: null, masked: false };
       const png30 = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4]);
       const phoneSnapshotNodes = () => {
         const arr = [];
@@ -3060,8 +3060,12 @@ function check(name, cond, detail) {
           if (u.searchParams.has("scene")) phoneMock.scene = u.searchParams.get("scene");
           if (u.searchParams.has("overlay_mode")) phoneMock.overlayMode = u.searchParams.get("overlay_mode");
           if (u.searchParams.has("resolve_package")) phoneMock.resolvePackage = u.searchParams.get("resolve_package");
+          if (u.searchParams.has("resolve_candidates")) phoneMock.resolveCandidates = u.searchParams.get("resolve_candidates") === "1";
+          if (u.searchParams.has("pip_active")) phoneMock.pipActive = u.searchParams.get("pip_active") === "1";
+          if (u.searchParams.has("pip_bounds")) { const pp = u.searchParams.get("pip_bounds"); phoneMock.pipBounds = pp ? pp.split(",").map(Number) : null; }
+          if (u.searchParams.has("masked")) phoneMock.masked = u.searchParams.get("masked") === "1";
           rs.writeHead(200, { "content-type": "application/json" });
-          return rs.end(JSON.stringify({ ok: true, highRisk: phoneMock.highRisk, scene: phoneMock.scene, overlayMode: phoneMock.overlayMode }));
+          return rs.end(JSON.stringify({ ok: true, highRisk: phoneMock.highRisk, scene: phoneMock.scene, overlayMode: phoneMock.overlayMode, pipActive: phoneMock.pipActive, pipBounds: phoneMock.pipBounds, masked: phoneMock.masked }));
         }
         if (rq.headers["x-qz-bridge-token"] !== phoneTok) {
           rs.writeHead(401, { "content-type": "application/json" });
@@ -3072,13 +3076,13 @@ function check(name, cond, detail) {
         rq.on("end", () => {
           const send = (obj) => { rs.writeHead(200, { "content-type": "application/json" }); rs.end(JSON.stringify(obj)); };
           if (rq.method === "GET" && u.pathname === "/status") {
-            return send({ ok: true, accessibility_enabled: true, accessibility_connected: true, media_projection_active: false, foreground_package: "com.example.demo", foreground_activity: "com.example.demo.MainActivity", window_title: "示例应用", screen_locked: false, overlay_permission: true, overlay_enabled: true, overlay_visible: true, overlay_panel_open: false, overlay_paused: false });
+            return send({ ok: true, accessibility_enabled: true, accessibility_connected: true, media_projection_active: false, foreground_package: "com.example.demo", foreground_activity: "com.example.demo.MainActivity", window_title: "示例应用", screen_locked: false, overlay_permission: true, overlay_enabled: false, overlay_visible: false, overlay_panel_open: false, overlay_paused: false, pip_supported: true, pip_active: phoneMock.pipActive, pip_bounds: phoneMock.pipBounds });
           }
           if (rq.method === "POST" && u.pathname === "/snapshot") {
             phoneMock.snapshotCalls += 1;
             const node = (text, role, clickable, view_id, extra) => Object.assign({ class: role === "Button" ? "android.widget.Button" : "android.widget.TextView", role: role, text: text, desc: "", hint: "", bounds: [10, 10, 110, 110], clickable: !!clickable, editable: false, scrollable: false, checked: false, enabled: true, password: false, view_id: view_id || "n" }, extra || {});
             if (phoneMock.scene === "own_ui") {
-              return send({ ok: true, package: "com.qingzhou.app", activity: "com.qingzhou.app.MainActivity", title: "轻舟", secure: false, nodes: [node("输入选项：上传文件、浏览面板、权限、允许、安装、删除、支付", "Button", true, "pop_browser"), node("权限设置说明：授权、授予、安装、删除、支付", "TextView", false, "txt")] });
+              return send({ ok: true, package: "com.qingzhou.app", activity: "com.qingzhou.app.MainActivity", title: "轻舟", secure: false, own_only: true, pip_active: phoneMock.pipActive, pip_bounds: phoneMock.pipBounds, message: "当前仅检测到轻舟自身界面或画中画窗口，没有可读取的目标 App 界面；请先切换到要操作的应用", nodes: [node("输入选项：上传文件、浏览面板、权限、允许、安装、删除、支付", "Button", true, "pop_browser"), node("权限设置说明：授权、授予、安装、删除、支付", "TextView", false, "txt")] });
             }
             if (phoneMock.scene === "normal") {
               return send({ ok: true, package: "com.example.demo", activity: "com.example.demo.Settings", title: "设置", secure: false, nodes: [node("应用权限说明：授权、授予、安装、删除、支付、付款 均可在这里查看，普通介绍文字", "TextView", false, "intro"), node("确定", "Button", true, "ok_btn")] });
@@ -3102,7 +3106,18 @@ function check(name, cond, detail) {
               return send({ ok: true, package: "com.example.demo", activity: "com.example.demo.Perm", title: "允许访问位置权限", secure: false, nodes: [node("位置权限", "TextView", false, "body"), node("允许", "Button", true, "allow_btn")] });
             }
             if (phoneMock.scene === "own_overlay") {
-              return send({ ok: true, package: "com.qingzhou.app", activity: "com.qingzhou.app.MainActivity", title: "轻舟", secure: false, nodes: [node("OVERLAY-SECRET-CHAT", "TextView", false, "com.qingzhou.app:id/qz_overlay_panel", { own_overlay: true }), node("MAIN-UI-TEXT", "TextView", false, "main_text")] });
+              return send({ ok: true, package: "com.qingzhou.app", activity: "com.qingzhou.app.MainActivity", title: "轻舟", secure: false, own_only: true, message: "当前仅检测到轻舟自身界面或画中画窗口，没有可读取的目标 App 界面；请先切换到要操作的应用", nodes: [node("OVERLAY-SECRET-CHAT", "TextView", false, "com.qingzhou.app:id/qz_overlay_panel", { own_overlay: true }), node("MAIN-UI-TEXT", "TextView", false, "main_text")] });
+            }
+            if (phoneMock.scene === "own_empty") {
+              return send({ ok: true, package: "", own_only: true, secure: true, message: "当前仅检测到轻舟自身界面或画中画窗口，没有可读取的目标 App 界面；请先切换到要操作的应用", nodes: [] });
+            }
+            if (phoneMock.scene === "root_unknown") {
+              return send({ ok: true, package: "", root_unknown: true, secure: true, message: "当前窗口无法读取界面树：可能受 FLAG_SECURE 保护、处于系统安全界面、锁屏或当前没有活动窗口", nodes: [] });
+            }
+            if (phoneMock.scene === "pip_target") {
+              const base = phoneSnapshotNodes();
+              const ownPip = Object.assign(node("PIP-CHAT-SECRET", "TextView", false, "com.qingzhou.app:id/qz_pip_chat"), { package: "com.qingzhou.app" });
+              return send({ ok: true, package: "com.example.demo", activity: "com.example.demo.MainActivity", title: "示例应用", secure: false, pip_active: phoneMock.pipActive, pip_bounds: phoneMock.pipBounds, nodes: [ownPip].concat(base) });
             }
             if (phoneMock.highRisk) {
               return send({ ok: true, package: "com.android.packageinstaller", activity: "Install", title: "安装应用", secure: false, nodes: [{ class: "android.widget.Button", role: "Button", text: "安装", desc: "", hint: "", bounds: [10, 10, 110, 110], clickable: true, editable: false, scrollable: false, checked: false, enabled: true, password: false, view_id: "install_ok" }] });
@@ -3112,13 +3127,18 @@ function check(name, cond, detail) {
           if (rq.method === "POST" && u.pathname === "/action") {
             let a = {};
             try { a = JSON.parse(body || "{}"); } catch (e) {}
-            if (a.action === "resolve_app") return send({ ok: true, package: phoneMock.resolvePackage, message: "resolved" });
+            if (a.action === "resolve_app") {
+              if (phoneMock.resolveCandidates) return send({ ok: false, error: "匹配到多个同名应用：示例（com.a.demo）、示例（com.b.demo）；请改用 package 包名", candidates: [{ package: "com.a.demo", label: "示例" }, { package: "com.b.demo", label: "示例" }] });
+              return send({ ok: true, package: phoneMock.resolvePackage, message: "resolved" });
+            }
             phoneMock.actions.push(a);
             return send({ ok: true, package: a.package || "", message: "ok" });
           }
           if (rq.method === "POST" && u.pathname === "/screenshot") {
             phoneMock.screenshotCalls += 1;
-            return send({ ok: true, base64: png30.toString("base64"), width: 100, height: 200 });
+            const shot = { ok: true, base64: png30.toString("base64"), width: 100, height: 200 };
+            if (phoneMock.masked) { shot.masked = true; shot.masked_note = "已遮罩画中画区域（黑色矩形）"; }
+            return send(shot);
           }
           if (rq.method === "POST" && u.pathname === "/stop") {
             phoneMock.stopCalls += 1;
@@ -3263,7 +3283,7 @@ function check(name, cond, detail) {
         await v35ctl("scene=own_ui");
         const ownSnap35 = await v35Snap();
         const ownTap35 = await v35Tap();
-        check("v35 P0 own UI with 权限/允许/安装 text: snapshot readable, tap succeeds and bridge receives action", ownSnap35.ok === true && ownSnap35.out.includes("权限") && ownSnap35.out.includes("安装") && !!ownTap35.t && ownTap35.t.ok === true && /已点击坐标/.test(ownTap35.out) && ownTap35.delta === 1, JSON.stringify({ snap: ownSnap35.out.slice(0, 120), tap: ownTap35.out.slice(0, 120), delta: ownTap35.delta }));
+        check("v37 own UI/PiP is excluded from snapshot and coordinate actions while only own UI is visible; phone_open_app still works", ownSnap35.ok === true && !ownSnap35.out.includes("输入选项") && !ownSnap35.out.includes("权限设置说明") && /没有可读取的目标 App|仅检测到轻舟自身/.test(ownSnap35.out) && !!ownTap35.t && ownTap35.t.ok === false && /当前仅有轻舟自身界面或画中画窗口/.test(ownTap35.out) && ownTap35.delta === 0, JSON.stringify({ snap: ownSnap35.out.slice(0, 160), tap: ownTap35.out.slice(0, 140), delta: ownTap35.delta }));
         const beforeOpen35 = phoneMock.actions.length;
         const rOpen35 = await chat((await req("POST", "/api/sessions", { title: "v35 open app" })).id, "v35phoneopen");
         const tOpen35 = toolResults30(rOpen35);
@@ -3282,7 +3302,7 @@ function check(name, cond, detail) {
         // 4) Own overlay nodes are filtered from snapshots.
         await v35ctl("scene=own_overlay");
         const ovSnap35 = await v35Snap();
-        check("v35 snapshot filters Qingzhou own overlay nodes/text but keeps main UI nodes", ovSnap35.ok === true && ovSnap35.out.includes("MAIN-UI-TEXT") && !ovSnap35.out.includes("OVERLAY-SECRET-CHAT") && /排除轻舟自身悬浮小窗|节点数：1/.test(ovSnap35.out), JSON.stringify(ovSnap35.out.slice(0, 180)));
+        check("v37 snapshot filters all Qingzhou own package UI/PiP nodes (no main/overlay/pip content), returns explicit no-target message", ovSnap35.ok === true && !ovSnap35.out.includes("MAIN-UI-TEXT") && !ovSnap35.out.includes("OVERLAY-SECRET-CHAT") && /没有可读取的目标 App|仅检测到轻舟自身/.test(ovSnap35.out) && /节点数：0/.test(ovSnap35.out), JSON.stringify(ovSnap35.out.slice(0, 200)));
         // 5) overlay hide/restore order for snapshot/tap/screenshot/open_app; hide failure/timeout still restores.
         await v35ctl("scene=normal&overlay_mode=ok");
         const seq35 = async (fn) => { phoneMock.overlayCalls.length = 0; const out = await fn(); return { out, calls: phoneMock.overlayCalls.slice() }; };
@@ -3323,7 +3343,7 @@ function check(name, cond, detail) {
         const cfgOv0 = await req("GET", "/api/config");
         const cfgOvOn = await req("POST", "/api/config", { phone_overlay_enabled: true });
         const stateOv35 = await req("GET", "/api/phone/state");
-        check("v35 phone_overlay_enabled config + phone state expose overlay permission/visibility without token", cfgOv0.phone_overlay_enabled === false && cfgOvOn.phone_overlay_enabled === true && stateOv35.phone_overlay_enabled === true && stateOv35.overlay_permission === true && stateOv35.overlay_visible === true && stateOv35.overlay_panel_open === false && !JSON.stringify(stateOv35).includes(phoneTok), JSON.stringify({ before: cfgOv0.phone_overlay_enabled, on: cfgOvOn.phone_overlay_enabled, perm: stateOv35.overlay_permission, vis: stateOv35.overlay_visible }));
+        check("v37 legacy phone_overlay_enabled=true migrates to phone_pip_enabled=true and legacy overlay is forced off; state exposes pip flags without token", cfgOv0.phone_overlay_enabled === false && cfgOvOn.phone_overlay_enabled === false && cfgOvOn.phone_pip_enabled === true && stateOv35.phone_overlay_enabled === false && stateOv35.phone_pip_enabled === true && stateOv35.pip_supported === true && stateOv35.pip_active === false && !JSON.stringify(stateOv35).includes(phoneTok), JSON.stringify({ before: cfgOv0.phone_overlay_enabled, overlay: cfgOvOn.phone_overlay_enabled, pip: cfgOvOn.phone_pip_enabled, statePip: stateOv35.pip_supported, perm: stateOv35.overlay_permission, vis: stateOv35.overlay_visible }));
 
 
         actionsBeforeHr30 = phoneMock.actions.length;
@@ -3375,7 +3395,7 @@ function check(name, cond, detail) {
         backup30.config.phone_overlay_enabled = true;
         await req("POST", "/api/backup/import", { backup: backup30, confirm: true });
         const cfgImported30 = await req("GET", "/api/config");
-        check("v30 backup import forces phone switches/full off and asks bridge to stop", cfgImported30.phone_control_enabled === false && cfgImported30.phone_auto_operate === false && cfgImported30.phone_overlay_enabled === false && cfgImported30.approval_mode === "cautious" && phoneMock.stopCalls >= 1, JSON.stringify({ c: cfgImported30.phone_control_enabled, a: cfgImported30.phone_auto_operate, overlay: cfgImported30.phone_overlay_enabled, mode: cfgImported30.approval_mode, stops: phoneMock.stopCalls }));
+        check("v30 backup import forces phone switches/full off and asks bridge to stop", cfgImported30.phone_control_enabled === false && cfgImported30.phone_auto_operate === false && cfgImported30.phone_overlay_enabled === false && cfgImported30.phone_pip_enabled === false && cfgImported30.approval_mode === "cautious" && phoneMock.stopCalls >= 1, JSON.stringify({ c: cfgImported30.phone_control_enabled, a: cfgImported30.phone_auto_operate, overlay: cfgImported30.phone_overlay_enabled, mode: cfgImported30.approval_mode, stops: phoneMock.stopCalls }));
 
         const manifest30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
         const accessibilityXml30 = fs30.readFileSync(p30.join(ROOT, "android", "app", "src", "main", "res", "xml", "accessibility_service_config.xml"), "utf8");
@@ -3392,6 +3412,77 @@ function check(name, cond, detail) {
         const uiSrc30 = fs30.readFileSync(p30.join(ROOT, "core", "ui", "index.html"), "utf8");
         check("v30 UI history renderer redacts phone_input arguments for old/unredacted sessions", uiSrc30.includes("function redactHistoryArgs") && uiSrc30.includes("redactHistoryArgs(fn.name || \"\", fn.arguments || \"\")") && uiSrc30.includes("手机操控"), "ui history redaction");
         check("v30 Java notification/banner stop uses foreground service and narrow QzFiles phone helpers only (no new JS bridge)", coreSvc30.includes("轻舟正在操控手机") && coreSvc30.includes("停止操控") && coreSvc30.includes("ACTION_STOP_PHONE") && mainAct30.includes("createScreenCaptureIntent") && qzFiles30.includes("openAccessibilitySettings") && qzFiles30.includes("requestScreenCapture") && qzFiles30.includes("stopScreenCapture") && (mainAct30.match(/addJavascriptInterface/g) || []).length === 1 && !bridgeJava30.includes("Runtime.getRuntime") && !accJava30.includes("Runtime.getRuntime"), "static contract");
+        // ===== v37: system Picture-in-Picture + own-package/PiP safety + open_app multi-candidate =====
+        await req("POST", "/api/config", { approval_mode: "full", confirm_full: true });
+        await req("POST", "/api/config", { phone_control_enabled: true, confirm_phone_control: true });
+        await req("POST", "/api/config", { phone_auto_operate: true, confirm_phone_auto: true });
+        await req("POST", "/api/config", { phone_pip_enabled: false });
+        const cfgPipOff37 = await req("GET", "/api/config");
+        const cfgPipOn37 = await req("POST", "/api/config", { phone_pip_enabled: true });
+        const statePip37 = await req("GET", "/api/phone/state");
+        check("v37 phone_pip_enabled default/off/on config and state exposes pip_enabled/pip_supported/pip_active without token", cfgPipOff37.phone_pip_enabled === false && cfgPipOn37.phone_pip_enabled === true && statePip37.phone_pip_enabled === true && statePip37.pip_supported === true && statePip37.pip_active === false && !JSON.stringify(statePip37).includes(phoneTok), JSON.stringify({ off: cfgPipOff37.phone_pip_enabled, on: cfgPipOn37.phone_pip_enabled, supported: statePip37.pip_supported, active: statePip37.pip_active }));
+
+        await v35ctl("scene=pip_target&pip_active=1&pip_bounds=90,300,400,500&resolve_candidates=0&masked=0");
+        const pipSnap37 = await v35Snap();
+        const pipTapBlocked37 = await v35Tap();
+        check("v37 phone_snapshot excludes own PiP nodes, keeps target app nodes and reports PiP obstacle bounds", pipSnap37.ok === true && !pipSnap37.out.includes("PIP-CHAT-SECRET") && pipSnap37.out.includes("发送") && /画中画小窗/.test(pipSnap37.out) && /90,300,400,500/.test(pipSnap37.out), JSON.stringify(pipSnap37.out.slice(0, 260)));
+        check("v37 tap intersecting PiP bounds is refused with clear message and no bridge action", !!pipTapBlocked37.t && pipTapBlocked37.t.ok === false && /目标被画中画小窗遮挡/.test(pipTapBlocked37.out) && /先收起\/展开画中画/.test(pipTapBlocked37.out) && pipTapBlocked37.delta === 0, JSON.stringify({ out: pipTapBlocked37.out.slice(0, 160), delta: pipTapBlocked37.delta }));
+
+        const pipSnapOwn37 = await v35Snap();
+        await v35ctl("scene=pip_target&pip_active=1&pip_bounds=90,300,400,500&resolve_candidates=0&masked=0");
+        await v35ctl("scene=pip_target&pip_active=1&pip_bounds=90,300,400,500&masked=1");
+        const pipShot37 = (await chat((await req("POST", "/api/sessions", { title: "v37 pip shot" })).id, "v30phonescreenshot"));
+        const pipShotTool37 = toolResults30(pipShot37)[0] || {};
+        check("v37 phone_screenshot surfaces PiP mask note (已遮罩画中画区域) when bridge masks the region", pipShotTool37.ok === true && /已遮罩画中画区域/.test(String(pipShotTool37.output || "")), JSON.stringify(String(pipShotTool37.output || "").slice(0, 220)));
+
+        await v35ctl("scene=pip_target&pip_active=1&pip_bounds=500,500,800,800&resolve_candidates=0&masked=0");
+        const pipSnapMoved37 = await v35Snap();
+        check("v37 review PiP bounds moved: fresh snapshot reports new bounds (500,500,800,800) and no stale old bounds", pipSnapMoved37.ok === true && pipSnapMoved37.out.includes("(500,500,800,800)") && !pipSnapMoved37.out.includes("(90,300,400,500)"), JSON.stringify(pipSnapMoved37.out.slice(0, 220)));
+        const pipTapOutside37 = await v35Tap();
+        check("v37 tap entirely outside PiP bounds is allowed (not over-blocking)", !!pipTapOutside37.t && pipTapOutside37.t.ok === true && /已点击坐标/.test(pipTapOutside37.out) && pipTapOutside37.delta === 1, JSON.stringify({ out: pipTapOutside37.out.slice(0, 140), delta: pipTapOutside37.delta }));
+
+        await v35ctl("scene=own_ui&pip_active=1&pip_bounds=10,500,310,1000&resolve_candidates=1&masked=0");
+        const pipOwnOnly37 = await v35Snap();
+        const pipOwnTap37 = await v35Tap();
+        check("v37 when only Qingzhou own PiP window is visible: snapshot returns no-target message and actions are refused without bridge action", pipOwnOnly37.ok === true && !pipOwnOnly37.out.includes("PIP-CHAT-SECRET") && /没有可读取的目标 App|仅检测到轻舟自身/.test(pipOwnOnly37.out) && !!pipOwnTap37.t && pipOwnTap37.t.ok === false && pipOwnTap37.delta === 0, JSON.stringify({ snap: pipOwnOnly37.out.slice(0, 180), tap: pipOwnTap37.out.slice(0, 140), delta: pipOwnTap37.delta }));
+
+        await v35ctl("scene=own_empty&pip_active=0&resolve_candidates=0&masked=0");
+        const ownEmptySnap37 = await v35Snap();
+        const ownEmptyTap37 = await v35Tap();
+        check("v37 review own_only with empty package: snapshot explicit no-target, tap refused without bridge action", ownEmptySnap37.ok === true && /没有可读取的目标 App/.test(ownEmptySnap37.out) && !!ownEmptyTap37.t && ownEmptyTap37.t.ok === false && /当前仅有轻舟自身界面或画中画窗口/.test(ownEmptyTap37.out) && ownEmptyTap37.delta === 0, JSON.stringify({ snap: ownEmptySnap37.out.slice(0, 140), tap: ownEmptyTap37.out.slice(0, 160), delta: ownEmptyTap37.delta }));
+        await v35ctl("scene=root_unknown&pip_active=0&resolve_candidates=0&masked=0");
+        const rootUnknownSnap37 = await v35Snap();
+        const rootUnknownTap37 = await v35Tap();
+        check("v37 review root==null unknown window: snapshot says unreadable, tap refused without bridge action", rootUnknownSnap37.ok === true && /无法读取界面树/.test(rootUnknownSnap37.out) && !!rootUnknownTap37.t && rootUnknownTap37.t.ok === false && /无法读取目标 App 界面/.test(rootUnknownTap37.out) && rootUnknownTap37.delta === 0, JSON.stringify({ snap: rootUnknownSnap37.out.slice(0, 160), tap: rootUnknownTap37.out.slice(0, 180), delta: rootUnknownTap37.delta }));
+        await v35ctl("scene=pip_target&pip_active=1&pip_bounds=0,0,0,0&resolve_candidates=0&masked=0");
+        const pipBadSnap37 = await v35Snap();
+        const pipBadTap37 = await v35Tap();
+        check("v37 review pip_active with invalid/empty bounds: snapshot warns fail-closed, tap refused with clear error and zero bridge actions", pipBadSnap37.ok === true && /遮挡区域不可用/.test(pipBadSnap37.out) && /fail-closed/.test(pipBadSnap37.out) && !!pipBadTap37.t && pipBadTap37.t.ok === false && /画中画区域不可用/.test(pipBadTap37.out) && pipBadTap37.delta === 0, JSON.stringify({ snap: pipBadSnap37.out.slice(0, 200), tap: pipBadTap37.out.slice(0, 180), delta: pipBadTap37.delta }));
+
+        await v35ctl("scene=pip_target&pip_active=1&pip_bounds=10,500,310,1000&resolve_candidates=1&masked=0");
+        const actsBeforeMulti37 = phoneMock.actions.length;
+        const rMulti37 = await chat((await req("POST", "/api/sessions", { title: "v37 open multi candidates" })).id, "v35phoneopenname");
+        const multiTool37 = toolResults30(rMulti37)[0] || {};
+        check("v37 phone_open_app ambiguous app_name returns candidate package list and never launches", multiTool37.ok === false && /匹配到多个同名应用/.test(String(multiTool37.output || "")) && /com\.a\.demo/.test(String(multiTool37.output || "")) && /com\.b\.demo/.test(String(multiTool37.output || "")) && phoneMock.actions.length === actsBeforeMulti37, JSON.stringify({ out: String(multiTool37.output || "").slice(0, 220), delta: phoneMock.actions.length - actsBeforeMulti37 }));
+        await v35ctl("scene=pip_target&pip_active=0&pip_bounds=90,300,400,500&resolve_candidates=0&masked=0");
+
+        // v37 static Android/Rust/UI contracts.
+        const mainAct37 = fs30.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "MainActivity.java"), "utf8");
+        const acc37 = fs30.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzAccessibilityService.java"), "utf8");
+        const bridge37 = fs30.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzPhoneBridge.java"), "utf8");
+        const qfiles37 = fs30.readFileSync(path.join(ROOT, "android", "app", "src", "main", "java", "com", "qingzhou", "app", "QzFiles.java"), "utf8");
+        const man37 = fs30.readFileSync(path.join(ROOT, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
+        const ui37 = fs30.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
+        const phone37 = fs30.readFileSync(path.join(ROOT, "core", "src", "phone.rs"), "utf8");
+        const store37 = fs30.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
+        check("v37 Manifest declares MainActivity supportsPictureInPicture/resizeableActivity/configChanges, version 37, queries kept, permissions unchanged 12", man37.includes('android:supportsPictureInPicture="true"') && man37.includes('android:resizeableActivity="true"') && /android:name="\.MainActivity"[\s\S]*?android:configChanges="[^"]*screenLayout[^"]*smallestScreenSize[^"]*"/.test(man37) && man37.includes('android:versionCode="37"') && man37.includes('android:versionName="0.37.0"') && /<queries>[\s\S]*?android\.intent\.action\.MAIN[\s\S]*?android\.intent\.category\.LAUNCHER[\s\S]*?<\/queries>/.test(man37) && !man37.includes("QUERY_ALL_PACKAGES") && (man37.match(/<uses-permission /g) || []).length === 12, "v37 manifest contract");
+        check("v37 MainActivity PiP: 9:16 aspect, setAutoEnterEnabled API31, legacy onUserLeaveHint, onPictureInPictureModeChanged qzSetPip, external launch best-effort, internal-nav suppression, legacy overlay sync removed", mainAct37.includes("PictureInPictureParams.Builder") && mainAct37.includes("new Rational(9, 16)") && mainAct37.includes("setAutoEnterEnabled") && mainAct37.includes("onUserLeaveHint") && mainAct37.includes("onPictureInPictureModeChanged") && mainAct37.includes("window.qzSetPip") && mainAct37.includes("enterPipBeforeExternalLaunch") && mainAct37.includes("suppressPipForInternalNavigation") && mainAct37.includes("FEATURE_PICTURE_IN_PICTURE") && mainAct37.includes("getCurrentWindowMetrics") && !mainAct37.includes("QzOverlay.sync(this)") && mainAct37.includes("QzOverlay.disable(this)") && mainAct37.includes("pip/state"), "v37 MainActivity PiP contract");
+        check("v37 own-package/PiP filtering: accessibility skips all own package/root windows incl PiP, reports pip_active/bounds, no-target message; Rust filters own nodes, rejects overlaps (point/segment) and own-only actions", acc37.includes("getPackageName().equals") && acc37.includes("qz_pip") && acc37.includes("putPipInfo") && acc37.includes("pip_active") && acc37.includes("own_only") && acc37.includes("当前仅检测到轻舟自身界面或画中画窗口") && phone37.includes("pip_active") && phone37.includes("pip_bounds") && phone37.includes("pip_blocks_point") && phone37.includes("pip_blocks_segment") && phone37.includes("目标被画中画小窗遮挡") && phone37.includes("当前仅有轻舟自身界面或画中画窗口"), "v37 own/PiP filter contract");
+        check("v37 screenshot mask fallback + bridge: screenshot masks PiP bounds or errors without bounds, returns masked note; bridge explains covered PiP, status pip flags, open_app PiP best-effort; QzFiles setPipEnabled narrow bridge", bridge37.includes("已遮罩画中画区域") && bridge37.includes("无法保证截图不含小窗") && bridge37.includes("Canvas") && bridge37.includes("Color.BLACK") && bridge37.includes("pip_supported") && bridge37.includes("pip_active") && bridge37.includes("enterPipBeforeExternalLaunch") && bridge37.includes("normAppName") && bridge37.includes("multiCandidateError") && bridge37.includes("Normalizer") && qfiles37.includes("setPipEnabled") && phone37.includes("已遮罩画中画区域"), "v37 screenshot/bridge contract");
+        check("v37 config/migration/backup: phone_pip_enabled default false, legacy overlay true migrates to PiP and forces overlay off on update/import, backup import forces both false", store37.includes("pub phone_pip_enabled: bool") && store37.includes("config.phone_overlay_enabled") && store37.includes("new_config.phone_pip_enabled = false") && store37.includes("next.phone_overlay_enabled = false") && store37.includes("next.phone_pip_enabled = true") && store37.includes("pub phone_overlay_enabled: bool"), "v37 config migration contract");
+        check("v37 UI: PiP toggle/description/supported+active status/compact pip CSS in single style, retired old overlay settings entry removed, qzSetPip/full-boot hooks", ui37.includes('id="cfgPhonePip"') && ui37.includes("画中画小窗（系统 PiP 跨 App 聊天）") && ui37.includes("phonePipSupportedStatus") && ui37.includes("phonePipStatus") && ui37.includes("设备不支持画中画") && ui37.includes("画中画显示中") && ui37.includes("window.qzSetPip") && ui37.includes("html.pip header") && ui37.includes("savePhonePip") && !ui37.includes('id="cfgPhoneOverlay"') && !ui37.includes('id="btnPhoneOverlayOpen"') && (ui37.match(/<style>/g) || []).length === 1 && (ui37.match(/<\/style>/g) || []).length === 1, "v37 UI PiP contract");
+        check("v37 review static: native distinguishes own_only vs root_unknown; Rust normalizes own_only empty package, marks root_unknown, and guard rejects both + invalid PiP bounds; wait/input also guarded", acc37.includes('out.put("own_only", ownOnly)') && acc37.includes('out.put("root_unknown", !ownOnly)') && acc37.includes("onlyOwnWindowsPresent") && bridge37.includes("refreshPipBounds(app)") && phone37.includes("own_only: bool") && phone37.includes("root_unknown: bool") && phone37.includes("ensure_actionable_snapshot") && phone37.includes("画中画区域不可用") && phone37.includes("当前无法读取目标 App 界面") && phone37.includes("package = OWN_PACKAGE.to_string()") && /phone_wait_inner[\s\S]*?ensure_actionable_snapshot/.test(phone37), "v37 review Rust/native guards");
+        check("v37 review static: PiP bounds synchronously refreshed (status/snapshot/screenshot), real display dims (getMaximumWindowMetrics/getRealMetrics), MainActivity starts pipEnabled=false until core confirm; UI syncs native on loadConfig and backup import", mainAct37.includes("refreshPipBounds(Context ctx)") && mainAct37.includes("pipEnabled = false;") && !mainAct37.includes("pp.getBoolean(\"enabled\", false)") && bridge37.includes("MainActivity.refreshPipBounds(app)") && !bridge37.includes("getResources().getDisplayMetrics()") && (bridge37.includes("getMaximumWindowMetrics()") && bridge37.includes("getRealMetrics(rdm)")) && acc37.includes("MainActivity.refreshPipBounds(this)") && ui37.includes("function syncPipNativeFromConfig") && ui37.includes("syncPipNativeFromConfig(c)") && /reloadAfterBackupImport[\s\S]*?syncPipNativeFromConfig/.test(ui37), "v37 review bounds/config sync");
       } finally {
         await new Promise((resolve) => { try { phoneSrv30.close(resolve); } catch (e) { resolve(); } });
         try { fs30.rmSync(path.join(DATA, "phone_bridge.json"), { force: true }); } catch (e) {}
@@ -4225,7 +4316,7 @@ function check(name, cond, detail) {
       check("v33 Rust browser module registers 10 tools, SSRF validation, snapshot refs, stale/timeout/cancel, bridge token auth, generic audit and browser_type redaction", browserSrc33.includes('pub const BROWSER_TOOLS') && browserSrc33.includes('"browser_open"') && browserSrc33.includes('"browser_snapshot"') && browserSrc33.includes('"browser_click"') && browserSrc33.includes('"browser_type"') && browserSrc33.includes('"browser_scroll"') && browserSrc33.includes('"browser_back"') && browserSrc33.includes('"browser_forward"') && browserSrc33.includes('"browser_screenshot"') && browserSrc33.includes('"browser_close"') && browserSrc33.includes('"browser_status"') && browserSrc33.includes("validate_public_url") && browserSrc33.includes("仅允许公网 https") && browserSrc33.includes("[敏感字段]") && browserSrc33.includes("陈旧 ref") && browserSrc33.includes("x-qz-bridge-token") && browserSrc33.includes("MAX_BROWSER_SCREENSHOT_BYTES") && browserSrc33.includes("include_str!(\"browser_scripts.js\")"), "browser.rs contract");
       check("v33 tools/approval/agent/store wiring: approve_network rule, click/type always Ask, full AutoAllow+audit, unattended deny all, browser_type redaction in sessions/API", toolsSrc33.includes("browser_needs_approval") && toolsSrc33.includes("browser_* 工具") && toolsSrc33.includes("仅允许 https") && toolsSrc33.includes("拒绝明文 http") && approvalSrc33.includes("浏览器工具参数不写入审计") && approvalSrc33.includes("浏览器工具已调用") && approvalSrc33.includes("name == \"browser_type\"") && agentSrc33.includes('c.function.name == "browser_type"') && agentSrc33.includes("定时任务无人值守，无法使用浏览器工具") && agentSrc33.includes("approval_target_summary") && storeSrc33.includes("name == \"browser_type\"") && browserJs33.includes("data-qz-ref") && browserJs33.includes("textOf(el, sens)") && browserJs33.includes("[敏感字段]") && browserJs33.includes("collectVisibleText") && browserJs33.includes("陈旧 ref"), "wiring contract");
       check("v33/v36 browser session locks down WebView (no JS interface, file/content off, mixed content never, popups/permissions denied, controlled downloads, https-only top-level, clears data/history, background screenshot guarded)", browserSessionJava33.includes("setJavaScriptEnabled(true)") && browserSessionJava33.includes("setAllowFileAccess(false)") && browserSessionJava33.includes("setAllowContentAccess(false)") && browserSessionJava33.includes("setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW)") && browserSessionJava33.includes("setSupportMultipleWindows(false)") && browserSessionJava33.includes("setJavaScriptCanOpenWindowsAutomatically(false)") && browserSessionJava33.includes("setDownloadListener") && browserSessionJava33.includes("onPermissionRequest") && browserSessionJava33.includes("onCreateWindow") && browserSessionJava33.includes("removeAllCookies") && browserSessionJava33.includes("deleteAllData") && browserSessionJava33.includes("WebViewDatabase") && browserSessionJava33.includes("BrowserHistory.clear(app)") && browserSessionJava33.includes("浏览面板不在前台显示，无法截图") && browserJava33.includes("isAllowedTopLevel") && browserJava33.includes('!"https".equals(scheme)') && !browserJava33.includes('"http".equals(scheme)') && !browserSessionJava33.includes("addJavascriptInterface") && browserJava33.includes("addressBar") && browserJava33.includes("btnHistory"), "BrowserSession/BrowserActivity contract");
-      check("v33 Manifest declares BrowserActivity exported=false without new dangerous permissions; QzPhoneBridge routes /browser/*; MainActivity tracks foreground; QzFiles exposes narrow openBrowser; UI adds browser panel entry", manifest33.includes('android:name=".BrowserActivity"') && manifest33.includes('android:exported="false"') && manifest33.includes('android:versionCode="36"') && !manifest33.includes("READ_EXTERNAL_STORAGE") && !manifest33.includes("WRITE_EXTERNAL_STORAGE") && !manifest33.includes("CAMERA") && !manifest33.includes("RECORD_AUDIO") && !manifest33.includes("ACCESS_FINE_LOCATION") && qzBridge33.includes("BrowserActivity.bridgeRoute") && mainJava33.includes("isForeground()") && qzFiles33.includes("public void openBrowser()") && uiSrc33.includes('id="popBrowser"') && uiSrc33.includes("QzFiles.openBrowser"), "Android/UI contract");
+      check("v33 Manifest declares BrowserActivity exported=false without new dangerous permissions; QzPhoneBridge routes /browser/*; MainActivity tracks foreground; QzFiles exposes narrow openBrowser; UI adds browser panel entry", manifest33.includes('android:name=".BrowserActivity"') && manifest33.includes('android:exported="false"') && manifest33.includes('android:versionCode="37"') && !manifest33.includes("READ_EXTERNAL_STORAGE") && !manifest33.includes("WRITE_EXTERNAL_STORAGE") && !manifest33.includes("CAMERA") && !manifest33.includes("RECORD_AUDIO") && !manifest33.includes("ACCESS_FINE_LOCATION") && qzBridge33.includes("BrowserActivity.bridgeRoute") && mainJava33.includes("isForeground()") && qzFiles33.includes("public void openBrowser()") && uiSrc33.includes('id="popBrowser"') && uiSrc33.includes("QzFiles.openBrowser"), "Android/UI contract");
 
       // ===== v36: download_file (approval/redaction/SSRF/https/unattended/full audit) =====
       {

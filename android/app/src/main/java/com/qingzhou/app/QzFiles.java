@@ -54,7 +54,7 @@ public final class QzFiles {
     @JavascriptInterface
     public void setOverlayEnabled(final boolean on) {
         act.runOnUiThread(new Runnable() { @Override public void run() {
-            try { QzOverlay.setEnabled(act, on); } catch (Throwable ignored) {}
+            try { Toast.makeText(act, "旧悬浮小窗已退役，请在设置→对话→手机操控中开启系统画中画小窗", Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
         } });
     }
 
@@ -68,7 +68,7 @@ public final class QzFiles {
     @JavascriptInterface
     public void openOverlayPanel() {
         act.runOnUiThread(new Runnable() { @Override public void run() {
-            try { QzOverlay.setEnabled(act, true); QzOverlay.openPanel(act); } catch (Throwable e) { Toast.makeText(act, "无法打开悬浮小窗", Toast.LENGTH_LONG).show(); }
+            try { Toast.makeText(act, "旧悬浮小窗已退役，请开启系统画中画小窗", Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
         } });
     }
 
@@ -79,11 +79,19 @@ public final class QzFiles {
         } });
     }
 
+    /** v37: narrow PiP preference toggle for the current MainActivity; no URL/token/JS config exposed. */
+    @JavascriptInterface
+    public void setPipEnabled(final boolean on) {
+        act.runOnUiThread(new Runnable() { @Override public void run() {
+            try { if (act instanceof MainActivity) ((MainActivity) act).setPipEnabledFromUi(on); } catch (Throwable ignored) {}
+        } });
+    }
+
     /** v33: open the visible in-app browser panel (no URL/token/JS bridge exposed). */
     @JavascriptInterface
     public void openBrowser() {
         act.runOnUiThread(new Runnable() { @Override public void run() {
-            try { BrowserActivity.launchFromMain(act); }
+            try { if (act instanceof MainActivity) MainActivity.suppressPipForInternalNavigation(); BrowserActivity.launchFromMain(act); }
             catch (Throwable e) { Toast.makeText(act, "无法打开浏览面板", Toast.LENGTH_LONG).show(); }
         } });
     }

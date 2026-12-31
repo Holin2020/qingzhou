@@ -484,6 +484,10 @@ pub struct Config {
     /// requires Android SYSTEM_ALERT_WINDOW permission granted by the user in system settings).
     #[serde(default)]
     pub phone_overlay_enabled: bool,
+    /// v37: system Picture-in-Picture chat window preference (default off).
+    /// Migrated from legacy phone_overlay_enabled=true on upgrade; backup import forces off.
+    #[serde(default)]
+    pub phone_pip_enabled: bool,
     /// v31: remote HTTP MCP servers (secret stored here, never in public/backup).
     #[serde(default)]
     pub mcp_servers: Vec<McpServerConfig>,
@@ -534,6 +538,7 @@ impl Default for Config {
             phone_control_enabled: false,
             phone_auto_operate: false,
             phone_overlay_enabled: false,
+            phone_pip_enabled: false,
             mcp_servers: Vec::new(),
             sources_migrated_v22: false,
         };
@@ -628,6 +633,7 @@ pub struct ConfigPublic {
     pub phone_control_enabled: bool,
     pub phone_auto_operate: bool,
     pub phone_overlay_enabled: bool,
+    pub phone_pip_enabled: bool,
     pub mcp_servers: Vec<McpServerPublic>,
     pub tools_enabled: bool,
     pub auto_memory: bool,
@@ -1160,6 +1166,14 @@ impl Store {
             config.sources_migrated_v22 = true;
             dirty = true;
         }
+        // v37: legacy floating overlay is retired. A previously enabled overlay migrates to the
+        // system Picture-in-Picture switch and the old overlay preference is forced off, so no
+        // legacy SYSTEM_ALERT_WINDOW window can pop up after upgrade.
+        if config.phone_overlay_enabled {
+            config.phone_pip_enabled = true;
+            config.phone_overlay_enabled = false;
+            dirty = true;
+        }
 
         // ---- workspaces (v8) ----
         let wf_path = root.join("workspaces.json");
@@ -1305,6 +1319,7 @@ impl Store {
             phone_control_enabled: c.phone_control_enabled,
             phone_auto_operate: c.phone_auto_operate,
             phone_overlay_enabled: c.phone_overlay_enabled,
+            phone_pip_enabled: c.phone_pip_enabled,
             mcp_servers: c.mcp_servers.iter().map(mcp_server_public).collect(),
             tools_enabled: c.tools_enabled,
             auto_memory: c.auto_memory,
@@ -1502,9 +1517,15 @@ impl Store {
                 if !b { next.phone_auto_operate = false; }
                 next.phone_control_enabled = b;
             }
+            if let Some(v) = patch.get("phone_pip_enabled") {
+                let b = v.as_bool().ok_or_else(|| "phone_pip_enabled 必须是布尔值".to_string())?;
+                next.phone_pip_enabled = b;
+            }
             if let Some(v) = patch.get("phone_overlay_enabled") {
                 let b = v.as_bool().ok_or_else(|| "phone_overlay_enabled 必须是布尔值".to_string())?;
-                next.phone_overlay_enabled = b;
+                // v37: legacy overlay retired; old clients setting true migrate to system PiP.
+                next.phone_overlay_enabled = false;
+                if b { next.phone_pip_enabled = true; }
             }
             if let Some(v) = patch.get("phone_auto_operate") {
                 let b = v.as_bool().ok_or_else(|| "phone_auto_operate 必须是布尔值".to_string())?;
@@ -2857,6 +2878,7 @@ impl Store {
         new_config.phone_control_enabled = false;
         new_config.phone_auto_operate = false;
         new_config.phone_overlay_enabled = false;
+        new_config.phone_pip_enabled = false;
         // Imported full mode also requires explicit UI confirmation again (never silently re-armed).
         new_config.approval_mode = "cautious".to_string();
         // v31: backup never carries MCP secrets. Old backups without mcp_servers keep

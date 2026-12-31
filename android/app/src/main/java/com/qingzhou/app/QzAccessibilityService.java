@@ -125,31 +125,63 @@ public class QzAccessibilityService extends AccessibilityService {
             String vid = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName();
             if (vid.contains(":id/")) {
                 String name = vid.substring(vid.indexOf(":id/") + 4);
-                if (name.startsWith("qz_overlay")) return true;
+                if (name.startsWith("qz_overlay") || name.startsWith("qz_pip")) return true;
             }
             CharSequence p = node.getPackageName();
-            if (p != null && getPackageName().equals(p.toString()) && vid.startsWith(getPackageName() + ":id/qz_overlay")) return true;
+            if (p != null && getPackageName().equals(p.toString())) return true;
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    private void putPipInfo(JSONObject out) {
+        try {
+            out.put("pip_supported", MainActivity.isPipSupported(this));
+            out.put("pip_active", MainActivity.isPipActive());
+            int[] b = MainActivity.refreshPipBounds(this);
+            if (b != null) {
+                JSONArray arr = new JSONArray(); arr.put(b[0]); arr.put(b[1]); arr.put(b[2]); arr.put(b[3]);
+                out.put("pip_bounds", arr);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private AccessibilityNodeInfo pickTargetRoot() {
         AccessibilityNodeInfo root = null;
         try { root = getRootInActiveWindow(); } catch (Throwable ignored) {}
         if (root != null && !isOverlayNode(root)) return root;
-        // v35: skip Qingzhou's own overlay window (ball/panel) when choosing the target root.
+        // v37: skip ALL Qingzhou own windows (main UI, PiP or legacy overlay), preferring any non-own window.
+        AccessibilityNodeInfo fallback = null;
         try {
             List<AccessibilityWindowInfo> windows = getWindows();
             if (windows != null) {
                 for (AccessibilityWindowInfo w : windows) {
-                    if (w == null || !w.isActive()) continue;
+                    if (w == null) continue;
                     AccessibilityNodeInfo r = null;
                     try { r = w.getRoot(); } catch (Throwable ignored) {}
-                    if (r != null && !isOverlayNode(r)) return r;
+                    if (r == null || isOverlayNode(r)) continue;
+                    if (w.isActive()) return r;
+                    if (fallback == null) fallback = r;
                 }
             }
         } catch (Throwable ignored) {}
-        return root;
+        return fallback;
+    }
+
+    private boolean onlyOwnWindowsPresent() {
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows == null || windows.isEmpty()) return false;
+            boolean sawOwn = false;
+            for (AccessibilityWindowInfo w : windows) {
+                if (w == null) continue;
+                AccessibilityNodeInfo r = null;
+                try { r = w.getRoot(); } catch (Throwable ignored) {}
+                if (r == null) return false;
+                if (!isOverlayNode(r)) return false;
+                sawOwn = true;
+            }
+            return sawOwn;
+        } catch (Throwable ignored) { return false; }
     }
 
     JSONObject buildSnapshot() throws Exception {
@@ -160,13 +192,21 @@ public class QzAccessibilityService extends AccessibilityService {
         if (root != null) {
             try { if (root.getPackageName() != null) pkg = root.getPackageName().toString(); } catch (Throwable ignored) {}
         }
-        if (root == null) {
-            out.put("package", pkg);
-            out.put("activity", lastActivity == null ? "" : lastActivity);
-            out.put("title", lastTitle == null ? "" : lastTitle);
+        // v37 fix: distinguish "only Qingzhou own windows" from "no readable root / unknown window".
+        // Both are fail-closed in Rust; only the former is own_only, the latter root_unknown.
+        if (root == null || isOverlayNode(root)) {
+            boolean ownOnly = (root != null && isOverlayNode(root)) || onlyOwnWindowsPresent();
+            out.put("package", "");
+            out.put("activity", "");
+            out.put("title", "");
             out.put("secure", true);
-            out.put("message", "当前窗口无法读取界面树：可能受 FLAG_SECURE 保护、处于系统安全界面、锁屏或当前没有活动窗口");
+            out.put("own_only", ownOnly);
+            out.put("root_unknown", !ownOnly);
+            out.put("message", ownOnly
+                    ? "当前仅检测到轻舟自身界面或画中画窗口，没有可读取的目标 App 界面；请先切换到要操作的应用"
+                    : "当前窗口无法读取界面树：可能受 FLAG_SECURE 保护、处于系统安全界面、锁屏或当前没有活动窗口");
             out.put("nodes", new JSONArray());
+            putPipInfo(out);
             return out;
         }
         JSONArray nodes = new JSONArray();
@@ -181,11 +221,15 @@ public class QzAccessibilityService extends AccessibilityService {
             visited++;
             try {
                 if (isOverlayNode(node)) continue;
+                try {
+                    CharSequence np = node.getPackageName();
+                    if (np != null && getPackageName().equals(np.toString())) continue;
+                } catch (Throwable ignored) {}
                 String cls = str(node.getClassName());
                 String viewId = "";
                 try { viewId = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName(); } catch (Throwable ignored) {}
                 // Never include any node from Qingzhou's own overlay subtree.
-                if (viewId.contains(":id/qz_overlay")) continue;
+                if (viewId.contains(":id/qz_overlay") || viewId.contains(":id/qz_pip")) continue;
                 boolean clickable = node.isClickable();
                 boolean editable = node.isEditable();
                 boolean scrollable = node.isScrollable();
@@ -239,6 +283,7 @@ public class QzAccessibilityService extends AccessibilityService {
         try { rootVisible = root.isVisibleToUser(); } catch (Throwable ignored) {}
         boolean noVisibleNodes = nodes.length() == 0;
         boolean secure = !rootVisible || noVisibleNodes;
+        putPipInfo(out);
         out.put("package", pkg);
         out.put("activity", lastActivity == null ? "" : lastActivity);
         out.put("title", lastTitle == null ? "" : lastTitle);
@@ -322,7 +367,8 @@ public class QzAccessibilityService extends AccessibilityService {
 
     boolean inputAt(int x, int y, String text, boolean clear) {
         try {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
+            AccessibilityNodeInfo root = pickTargetRoot();
+            if (root == null || isOverlayNode(root)) return false;
             AccessibilityNodeInfo target = findEditableAt(root, x, y);
             if (target == null && root != null) {
                 try { target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT); } catch (Throwable ignored) {}
