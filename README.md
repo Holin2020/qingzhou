@@ -19,6 +19,7 @@
 - v31 起新增 **远程 HTTP MCP 客户端**（Streamable HTTP / JSON-RPC 2.0，协议版本 2025-06-18）：设置 → 扩展 →「MCP 服务器」可添加/编辑/启停/测试连接/刷新工具/删除；默认仅 https，局域网/本机 http 需逐服务器显式开启「允许不安全 HTTP」并确认明文风险；令牌/自定义请求头只存本机 App 配置，API/UI 打码不回显、不进日志/审计/工具结果/备份。用户启用并刷新后以 `mcp__<server>__<tool>` 暴露给模型（名称清理为 [a-zA-Z0-9_-]，冲突/超长加稳定 8 位 hash 后缀，最长 64；最多 20 服务器/每服务器 50 工具/总计 100）；谨慎/工作区自动模式每次调用前必须确认，完全权限自动允许并写审计，无人值守定时任务禁止所有 mcp__* 工具。不实现本地 stdio，也不实现旧 HTTP+SSE/GET SSE 传输。详见下文「v31」。
 - v32 起扩展系统新增 **JS 代码插件**（受限 QuickJS 沙箱）：ZIP 包 + `qingzhou-code-plugin` manifest（id/name/version/tools/effect/permissions 网络 allowlist + 工作区读/写开关/入口 main.js），每个工具调用全新 Runtime/Context（无跨调用状态、堆 32MB、超时默认 3s/最大 10s、入口 64KB/参数 64KB/输出 64KB/日志 16KB），宿主仅在 Rust 回调层按 manifest 与工具 effect 白名单开放 `host.fetch`（仅 https+域名 allowlist+SSRF 校验+200KB 上限）与 `host.workspace.readFile/writeFile`（仅当前工作区严格路径，200KB/文件、单次 1MB）。设置→扩展新增「代码插件」区：本地 ZIP 导入一律标「本地/未验证」，官方注册表条目必须通过 SHA-256 + Ed25519 签名；安装/启用前必须确认权限清单（confirm_permissions）；只读工具免审批，写工作区/联网工具在谨慎/工作区自动模式每次调用前确认，完全权限自动允许并写审计，定时任务只允许纯只读工具。工具名 `code__<plugin>__<tool>`（≤64 字符，超长稳定 hash），最多 16 插件/每插件 20 工具/全局 100。详见下文「v32」。
 - v33 起新增 **内嵌浏览器自动化（类 ego-lite 的 App 内浏览面板）**：设置/输入选项里可打开「浏览面板」，由独立 BrowserActivity + WebView 显示网页；模型可通过 browser_open / browser_snapshot / browser_click / browser_type / browser_scroll / browser_back / browser_forward / browser_screenshot / browser_close / browser_status 驱动（快照返回可交互元素 ref、密码只显示 [已隐藏]、陈旧 ref 报错；截图存工作区 PNG 可用 view_image 查看）。WebView 无任何 JavaScript 接口、禁止 file/content/混合内容/弹窗/下载/权限请求；browser_open 等复用 SSRF 校验且统一仅允许公网 https（拒绝明文 http），Java 顶层导航再做一层 https-only + 私网字面 IP 检查；只在 App 前台且浏览面板可见时工作；click/type 在谨慎/工作区自动模式逐次确认，完全权限自动允许并写审计；无人值守定时任务禁用全部 browser_*；browser_type 输入明文不落 sessions.json/API/审计/结果。详见下文「v33」。
+- v34 起为 **热修复版本（0.34.0 / versionCode 34）**：修复 v30 起遗留的 index.html 头部结构 bug——v30 追加手机操控 CSS 时把 11 条规则写在了 </style> 之后、</head> 之前，浏览器把原始 CSS 当正文显示，升级 v30–v33 会整页显示 CSS、App 不可用。v34 把 #phoneGroup .phone-status-grid 到 .phone-banner .btn 全部移回 <style>…</style> 内（修复后 </style> 在 814 行、</head> 在 815 行）；不改变功能逻辑/权限/主题/JS。新增 HTML head 结构静态校验与 Edge 390×844 真实 core 页面回归。详见下文「v34」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -49,7 +50,7 @@
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v33 更新清单（指向 GitHub Release 的 qingzhou-v33.apk；SHA-256/大小已随签名 APK 核对）
+    update.json            v34 更新清单（指向 GitHub Release 的 qingzhou-v34.apk；SHA-256/大小已随签名 APK 核对）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -63,14 +64,15 @@
 
 ## 测试
 
-    cd core && cargo test                      # 251 个单测（v33）
-    node tests/acceptance.mjs                  # 端到端验收 686 项（v33；用假模型 + 本地 mock 浏览器/MCP/扩展注册表，不碰真 key）
+    cd core && cargo test                      # 251 个单测（v34）
+    node tests/acceptance.mjs                  # 端到端验收 687 项（v34；用假模型 + 本地 mock 浏览器/MCP/扩展注册表，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
     node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27–v30 权限模式 / Office / 手机操控设置 UI 专项（47 PASS）
     node tests/v31-mcp-ui-harness.mjs core/ui/index.html <运行中的URL>  # v31 MCP 设置管理/授权/脱敏 UI 专项（47 PASS）
     node tests/v32-code-ui-harness.mjs core/ui/index.html <运行中的URL> # v32 代码插件区/权限确认/启停/删除/历史脱敏 UI 专项（27 PASS）
     node tests/v33-browser-ui-harness.mjs core/ui/index.html <运行中的URL> # v33 浏览面板入口/历史脱敏/Android 静态契约 UI 专项（24 PASS）
-    node t/run-ui-harness-v33.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 UI harness（v33）
+    node t/run-ui-harness-v34.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 UI harness（v34）
+    node t/v34-css-hotfix-edge.mjs            # Edge headless 390×844 打开 core 实际页面校验无裸 CSS/样式生效/主题/手机设置（10 PASS；截图 tests/artifacts/v34-css-hotfix/）
     node t/v33-browser-dom.mjs                # Edge headless 真实 DOM 执行 browser_scripts.js（快照/ref/点击/输入/滚动/敏感字段，20 PASS）
     node t/v33-browser-visual.mjs             # Edge headless 390×844 浏览面板入口视觉/溢出/无 console error 检查（6/6）
 
@@ -234,6 +236,35 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+
+## v34 改动（2026-12-31）：index.html 裸 CSS 热修（v30–v33 升级整页显示 CSS）
+
+### 根因确认
+
+- v33 的 core/ui/index.html 中：第 9 行 <style>，第 803 行 </style>，但第 804–814 行是 v30 追加的 11 条手机操控 CSS（从 #phoneGroup .phone-status-grid{...} 到 .phone-banner .btn{...}），位置在 </style> 之后、</head> 之前。HTML 解析器把 </style> 后的这些 CSS 规则当作 body 文本渲染，页面最上方显示整段 CSS；同时这些规则全部不生效，导致升级 v30–v33 后整页显示原始 CSS、App 不可用。
+- 受影响版本：该 bug 由 v30 在添加手机操控 CSS 时引入，**v30、v31、v32、v33 全部受影响**（v33 修复前备份 .backup/before-v34-20261231/core/ui/index.html 中 </style> 在第 803 行、#phoneGroup .phone-status-grid 在第 804 行；更早的 v29 及以前备份没有这些手机 CSS，不存在该段裸 CSS）。v34 修复后不再受影响。
+
+### 修复内容（只动 head 中 CSS 位置，不改功能/权限/主题/JS）
+
+- core/ui/index.html：保留原顺序与原内容，将旧第 804–814 行的 11 条规则（#phoneGroup .phone-status-grid / .phone-status-row / .phone-status-row b / .phone-btn-row / .phone-btn-row .btn / .danger-row .switch-title / .danger-row / .phone-banner / .phone-banner[hidden] / .phone-banner-text / .phone-banner .btn）整体移入 <style>…</style> 内，紧接最后一个主题规则之后。
+- 修复后行号：#phoneGroup .phone-status-grid 在 803 行，.phone-banner .btn 在 813 行，</style> 在 814 行，</head> 在 815 行，<body> 在 816 行（修复前 </style> 在第 803 行、</head> 在第 815 行）。
+- 核对：全文只有一个 <style> 与一个 </style>；无其它 style 在 body 中；</style> 与 </head> 之间只有空白；head 内只有 DOCTYPE/head/title/meta/link/style/script 等合法结构，没有裸文本节点；body 开头不再有 CSS 规则文本。未发现其它 style 外 CSS/正文风险。
+
+### 版本与构建
+
+- 版本同步：core/Cargo.toml 与 Cargo.lock 0.34.0、core/src/lib.rs VERSION_CODE=34、AndroidManifest versionCode 34 / versionName 0.34.0、build-apk.ps1 默认 VersionCode 34 / VersionName 0.34.0 / ApkName qingzhou-v34.apk；tests 中版本夹具（acceptance/UI harness/mock 更新清单）同步为 34/35。
+- 根代理已构建并签名 `android/dist/qingzhou-v34.apk`（3,537,110 bytes，SHA-256 `87b8dcc36c7ca932ab7ff704389fad1bb0da9592b55fff806ddf42206e0f98d9`），`update.json` 更新到 v34 / 0.34.0（让已升级 v30–v33 的用户点「检查更新」拿到热修）；保留 android/dist v1–v33 APK；tests/logs 已恢复。
+
+### 回归测试（实际）
+
+- node tests/acceptance.mjs：**687/687 passed**（v33 686 项全部保留；新增 v34 HTML head 结构校验：head 内只允许合法标签/title/meta/link/style/script、唯一 style 且非空、</style> 到 </head> 间无非空白裸文本/CSS、body 起始无 #phoneGroup/.phone-banner/</style> 规则文本、手机 CSS 必须在 style 内；同时版本夹具同步 34/35）。
+- 新增 t/v34-css-hotfix-edge.mjs：**10 passed / 0 failed**——启动 mock-openai + debug core，用真实 Edge headless 390×844 打开 core 实际提供的 /?token=... 页面：断言 body.innerText 不以 #phoneGroup/{ 开头、不含 #phoneGroup .phone-status-grid{/.phone-banner{/.phone-status-grid{margin/</style> 文本；全文仅 1 个 style 且在 head、body 无 style、head 无裸文本节点；body 背景为已应用主题色（非透明/纯白/纯黑）、header/设置按钮/输入框/发送按钮可见；v30 手机 CSS 生效（phone-status-grid marginTop=8px、border-top dashed、status-row/btn-row display:flex、CSSOM 中存在该规则）；v29 输入选项气泡与「浏览面板」入口可见且 390px 无溢出；设置→对话→手机操控区可见且样式生效；paper 浅色与 night 夜航主题均无裸 CSS/无横向溢出/样式仍生效；无 console/runtime error。截图：tests/artifacts/v34-css-hotfix/css-hotfix-light.png、tests/artifacts/v34-css-hotfix/css-hotfix-night.png。
+- node t/run-ui-harness-v34.mjs（由 v33 复制）：ui-dom-harness.mjs HARNESS DONE；v27 47 PASS；v31 47 PASS；v32 27 PASS；v33-browser-ui-harness 24 PASS。
+- node t/v33-browser-dom.mjs：20 passed / 0 failed；node t/v33-browser-visual.mjs：6 passed / 0 failed。
+- cd core && cargo test --offline：251 passed / 0 failed。
+- 内联 JS：提取 core/ui/index.html 唯一一个 <script>（224953 字节）到临时文件 node --check 通过（exit 0）。
+- Android 静态：javac（android-34 android.jar，source/target 8）0 错误、73 个 class；aapt2 compile 0、link 0（versionCode 34/versionName 0.34.0）。
+- 真机：本次为纯 head 结构热修、不改 Java/权限/JS 逻辑；根代理构建签名 v34 APK 成功，仍需真机确认升级路径与页面显示（用户可用同签名覆盖安装 v34 或从旧版更新）。
 
 ## v33 改动（2026-12-31）：内嵌浏览器自动化（App 内 WebView 浏览面板）
 
@@ -1541,6 +1572,8 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - 发布：Release v32（tag `v32`）asset `qingzhou-v32.apk`；`update.json` 更新到 32 / 0.32.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 - 已签名 APK v33（内嵌浏览器自动化 / App 内 WebView 浏览面板）：`android/dist/qingzhou-v33.apk`，3,537,110 bytes，arm64-v8a，versionCode 33 / versionName 0.33.0；SHA-256 `84c2f88ade06915d8c7cb0df00f853d300d3452d7afbdce9e270ba517e458768`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,102,112 bytes，SHA-256 `c827c2d7709093686cf97ca05104c1eadc307f4f8d80780215cec323dc3aacdb`；不新增权限（11 项沿用 v32）；Rust 251 单测 / acceptance 686 项 / v27 UI 47 PASS / v31 MCP UI 47 PASS / v32 代码插件 UI 27 PASS / v33 浏览器 UI 24 PASS / Edge DOM 20 项 / Edge 390×844 视觉 6 项通过；复核修复敏感字段 text 泄露（browser_scripts.js + Rust 兜底）与统一 https-only（Android NSC 禁明文，Rust/Java/工具描述一致）。
 - 发布：Release v33（tag `v33`）asset `qingzhou-v33.apk`；`update.json` 更新到 33 / 0.33.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
+- 已签名 APK v34（热修：修复 v30–v33 index.html 裸 CSS 导致启动页显示原始 CSS）：`android/dist/qingzhou-v34.apk`，3,537,110 bytes，arm64-v8a，versionCode 34 / versionName 0.34.0；SHA-256 `87b8dcc36c7ca932ab7ff704389fad1bb0da9592b55fff806ddf42206e0f98d9`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,102,112 bytes，SHA-256 `078c33fe50696294cf5819966b6ad1b0a98c15bd229f32bada6b5e3f26ca5a0d`；不新增权限（11 项沿用）；Rust 251 单测 / acceptance 687 项 / UI harness 47+47+27+24 PASS / Edge 热修真实 core 页面 10 PASS / Edge DOM 20 / Edge 视觉 6 通过；修复仅将旧 804–814 行 11 条手机 CSS 移入 style（修复后 803–813 规则、814 </style>、815 </head>、816 <body>）；v30–v33 均受该 bug 影响，v34 已修复。
+- 发布：Release v34（tag `v34`）asset `qingzhou-v34.apk`；`update.json` 更新到 34 / 0.34.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

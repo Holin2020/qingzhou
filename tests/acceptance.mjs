@@ -1879,7 +1879,7 @@ function check(name, cond, detail) {
       const cfgB = await req("POST", "/api/config", { search_url: "https://v18-search.example/q={query}", reader_proxy: "https://v18-reader.example/", max_tool_rounds: 7, context_budget: 12345, auto_compact: false, memory_semantic_expand: false, approve_network: true, tools_enabled: true, reasoning_effort: "high", timezone: "UTC", system_prompt: "V18系统提示词" });
       const bk18 = await req("GET", "/api/backup");
       const bkDump = JSON.stringify(bk18);
-      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.33.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
+      check("v18 exported backup contains new data/settings and no secrets", bk18.format === "qingzhou-backup" && bk18.version === "0.34.0" && bk18.config.auto_compact === false && bk18.config.context_budget === 12345 && bk18.workspaces.some((w) => w.id === widB && w.prompt === "V18备份提示词") && bk18.workspace_files.some((f) => f.workspace_id === widB && f.name === "v18-bkp.txt" && f.content === "V18备份文件内容") && bk18.sessions.some((s) => s.id === sB.id && String(s.summary).includes("早期对话摘要") && s.messages.length === 4) && bk18.memory.some((m) => m.id === memB.id && m.keywords.includes("ziora") && m.resolution === "resolved") && bk18.todos.some((t) => t.text === "V18备份待办") && !bkDump.includes("sk-v18-keeep") && !bkDump.includes("sk-mock") && bk18.config.providers.every((p) => !("api_key" in p)), "len=" + bkDump.length);
       // Mutate current world: delete backup workspace, add dirty data, rotate keys/add unmatched provider.
       await req("DELETE", "/api/workspaces/" + widB + "?confirm=1");
       await req("POST", "/api/memory", { text: "V18导入前脏数据" });
@@ -2587,7 +2587,7 @@ function check(name, cond, detail) {
       const ui21 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
       const storeSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "store.rs"), "utf8");
       const serverSrc21 = fs.readFileSync(path.join(ROOT, "core", "src", "server.rs"), "utf8");
-      check("v33 version bumped to 0.33.0 / versionCode 33 across core+android", manifestSrc21.includes('android:versionCode="33"') && manifestSrc21.includes('android:versionName="0.33.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.33.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.lock"), "utf8").includes('version = "0.33.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 33"));
+      check("v34 version bumped to 0.34.0 / versionCode 34 across core+android", manifestSrc21.includes('android:versionCode="34"') && manifestSrc21.includes('android:versionName="0.34.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.toml"), "utf8").includes('version = "0.34.0"') && fs.readFileSync(path.join(ROOT, "core", "Cargo.lock"), "utf8").includes('version = "0.34.0"') && fs.readFileSync(path.join(ROOT, "core", "src", "lib.rs"), "utf8").includes("VERSION_CODE: u64 = 34"));
       const extSrc22 = fs.readFileSync(path.join(ROOT, "core", "src", "extensions.rs"), "utf8");
       check("v22 default update/registry sources point to Holin2020/qingzhou with jsDelivr mirrors and ghproxy prefixes", extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/extensions/registry.json") && extSrc22.includes("https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/extensions/registry.json") && extSrc22.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && extSrc22.includes("https://gh-proxy.com/") && extSrc22.includes("LEGACY_REGISTRY_URL") && extSrc22.includes("LEGACY_UPDATE_URL"));
       check("v22 store migrates only legacy placeholder sources and preserves customized URLs", storeSrc21.includes("sources_migrated_v22") && storeSrc21.includes("LEGACY_REGISTRY_URL") && storeSrc21.includes("LEGACY_UPDATE_URL") && storeSrc21.includes("config.registry_mirror_urls.is_empty()") && storeSrc21.includes("config.update_mirror_urls.is_empty()"));
@@ -2614,8 +2614,8 @@ function check(name, cond, detail) {
       let apkMode21 = "good";
       const makeManifest21 = (over = {}) => Object.assign({
         format: "qingzhou-update",
-        versionCode: 34,
-        versionName: "0.34.0-test",
+        versionCode: 35,
+        versionName: "0.35.0-test",
         apk_url: "",
         mirror_urls: [],
         sha256: goodSha21,
@@ -2675,7 +2675,7 @@ function check(name, cond, detail) {
 
         const cfgStart21 = await req("GET", "/api/config");
         const defaultPrefixes21 = Array.isArray(cfgStart21.update_mirror_prefixes) ? cfgStart21.update_mirror_prefixes.slice() : [];
-        check("v33 config exposes version 33 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 33 && cfgStart21.app_version_name === "0.33.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
+        check("v34 config exposes version 34 and GitHub default update source + jsDelivr mirrors + prefix defaults", cfgStart21.app_version_code === 34 && cfgStart21.app_version_name === "0.34.0" && cfgStart21.update_url === "https://raw.githubusercontent.com/Holin2020/qingzhou/main/update.json" && Array.isArray(cfgStart21.update_mirror_urls) && cfgStart21.update_mirror_urls.includes("https://cdn.jsdelivr.net/gh/Holin2020/qingzhou@main/update.json") && Array.isArray(cfgStart21.update_mirror_prefixes) && defaultPrefixes21.length >= 1, JSON.stringify({ code: cfgStart21.app_version_code, v: cfgStart21.app_version_name, update_url: cfgStart21.update_url, mirrors: cfgStart21.update_mirror_urls, prefixes: defaultPrefixes21 }));
         const stStart21 = await req("GET", "/api/update/status");
         check("v22 fresh startup is idle with new default source configured and does NOT auto-fetch update.json", stStart21.state === "idle" && stStart21.configured === true && stStart21.busy === false && String(stStart21.manifest_url).includes("Holin2020/qingzhou/main/update.json") && fixReqs21.length === 0, JSON.stringify({ state: stStart21.state, configured: stStart21.configured, url: stStart21.manifest_url, reqs: fixReqs21.slice() }));
         // Explicitly switch to the old placeholder to verify the unconfigured/retryable error path without network.
@@ -2698,14 +2698,14 @@ function check(name, cond, detail) {
         check("v21 status configured but still no fetch until explicit check", stCfg21.configured === true && stCfg21.state === "idle" && !JSON.stringify(stCfg21).includes(secTok21) && fixReqs21.length === 0, JSON.stringify({ state: stCfg21.state, configured: stCfg21.configured, reqs: fixReqs21.slice() }));
 
         const checked21 = await tryReq21("POST", "/api/update/check", {});
-        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 34 && checked21.data.manifest.versionName === "0.34.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
+        check("v21 explicit check fetches manifest and reports newer version available", checked21.status === 200 && checked21.data && checked21.data.state === "available" && checked21.data.manifest.versionCode === 35 && checked21.data.manifest.versionName === "0.35.0-test" && checked21.data.manifest.notes.includes("第二行") && fixReqs21.includes("/update.json") && checked21.data.state !== "downloading", JSON.stringify(checked21.data && { state: checked21.data.state, manifest: checked21.data.manifest, reqs: fixReqs21 }));
         check("v21 update status never echoes source token or raw APK query", !JSON.stringify(checked21.data).includes(secTok21) && !JSON.stringify(await req("GET", "/api/update/status")).includes(secTok21));
 
         const dlStart21 = await req("POST", "/api/update/download", {});
         check("v21 start download returns downloading state rather than blocking", dlStart21.state === "downloading" || dlStart21.state === "verifying" || dlStart21.state === "installable", "state=" + dlStart21.state);
         const dlDone21 = await waitUpdate21(["installable", "error", "verify_failed"], 10000);
-        const updFile21 = path.join(DATA, "updates", "update-34.apk");
-        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-34.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
+        const updFile21 = path.join(DATA, "updates", "update-35.apk");
+        check("v21 download falls back from 404 primary to mirror, then SHA-256 verifies installable", dlDone21.state === "installable" && dlDone21.attempt === 2 && dlDone21.file_name === "update-35.apk" && dlDone21.manifest.sha256 === goodSha21 && fs.existsSync(updFile21) && sha21(fs.readFileSync(updFile21)) === goodSha21 && fixReqs21.includes("/missing.apk") && fixReqs21.includes("/good.apk"), JSON.stringify({ state: dlDone21.state, attempt: dlDone21.attempt, error: dlDone21.error, reqs: fixReqs21 }));
         check("v21 downloaded file lives under app-owned updates directory and no part residue", fs.existsSync(updFile21) && fs.readdirSync(path.join(DATA, "updates")).filter((f) => f.endsWith(".part")).length === 0, JSON.stringify(fs.existsSync(path.join(DATA, "updates")) ? fs.readdirSync(path.join(DATA, "updates")) : []));
 
         const rejected21 = await req("POST", "/api/update/reject", { reason: "模拟签名证书不一致" });
@@ -2713,30 +2713,30 @@ function check(name, cond, detail) {
         const rejectAgain21 = await tryReq21("POST", "/api/update/reject", { reason: "x" });
         check("v21 reject endpoint refuses when nothing is awaiting verification", rejectAgain21.status === 400, String(rejectAgain21.status));
 
-        const badSha21 = makeManifest21({ versionCode: 34, versionName: "0.34.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
+        const badSha21 = makeManifest21({ versionCode: 35, versionName: "0.35.0-badsha", apk_url: fixBase21 + "/good.apk", sha256: "0".repeat(64) });
         const chkBad21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(badSha21) });
-        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 34, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
+        check("v21 local update.json text can be checked manually without network", chkBad21.state === "available" && chkBad21.source === "manual:local" && chkBad21.manifest.versionCode === 35, JSON.stringify({ state: chkBad21.state, source: chkBad21.source }));
         const reqsBeforeBadDl21 = fixReqs21.length;
         await req("POST", "/api/update/download", {});
         const badDone21 = await waitUpdate21(["verify_failed", "error", "installable"], 10000);
-        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-34.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
+        check("v21 SHA-256 mismatch fails closed as verify_failed and deletes APK", badDone21.state === "verify_failed" && String(badDone21.error).includes("SHA-256") && !badDone21.file_name && !fs.existsSync(path.join(DATA, "updates", "update-35.apk")) && fixReqs21.length > reqsBeforeBadDl21, JSON.stringify({ state: badDone21.state, error: badDone21.error }));
 
-        const sizeBad21 = makeManifest21({ versionCode: 35, versionName: "0.35.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
+        const sizeBad21 = makeManifest21({ versionCode: 36, versionName: "0.36.0-size", apk_url: fixBase21 + "/good.apk", size: apk21.length + 9 });
         await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sizeBad21) });
         await req("POST", "/api/update/download", {});
         const sizeDone21 = await waitUpdate21(["error", "verify_failed", "installable"], 10000);
-        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-35.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
+        check("v21 manifest size mismatch rejects download and cleans files", sizeDone21.state === "error" && String(sizeDone21.error).includes("下载失败") && !fs.existsSync(path.join(DATA, "updates", "update-36.apk")), JSON.stringify({ state: sizeDone21.state, error: sizeDone21.error }));
 
-        const sameVer21 = makeManifest21({ versionCode: 33, versionName: "0.33.0", apk_url: fixBase21 + "/good.apk" });
+        const sameVer21 = makeManifest21({ versionCode: 34, versionName: "0.34.0", apk_url: fixBase21 + "/good.apk" });
         const sameChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(sameVer21) });
         const sameDl21 = await tryReq21("POST", "/api/update/download", {});
         check("v21 same/older version is latest and cannot download or show install", sameChk21.state === "latest" && sameDl21.status === 400, JSON.stringify({ state: sameChk21.state, dl: sameDl21.status }));
         const olderVer21 = makeManifest21({ versionCode: 26, versionName: "0.26.0", apk_url: fixBase21 + "/good.apk" });
         const olderChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(olderVer21) });
         check("v21 older manifest code is also reported latest", olderChk21.state === "latest", olderChk21.state);
-        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 35, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
+        const badSchema21 = await tryReq21("POST", "/api/update/check", { manifest_text: JSON.stringify(Object.assign(makeManifest21({ versionCode: 36, apk_url: fixBase21 + "/good.apk" }), { format: "wrong" })) });
         check("v21 invalid manifest schema rejected", badSchema21.status === 400 && /format/.test(badSchema21.text), badSchema21.status + " " + badSchema21.text.slice(0, 120));
-        const highMin21 = makeManifest21({ versionCode: 36, versionName: "0.36.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
+        const highMin21 = makeManifest21({ versionCode: 37, versionName: "0.37.0", apk_url: fixBase21 + "/good.apk", min_version: "9.9.9" });
         const highMinChk21 = await req("POST", "/api/update/check", { manifest_text: JSON.stringify(highMin21) });
         check("v21 min_version above current app refuses update with clear error", highMinChk21.state === "error" && String(highMinChk21.error).includes("最低版本"), JSON.stringify({ state: highMinChk21.state, error: highMinChk21.error }));
         const cancelIdle21 = await tryReq21("POST", "/api/update/cancel", {});
@@ -4100,7 +4100,26 @@ function check(name, cond, detail) {
       check("v33 Rust browser module registers 10 tools, SSRF validation, snapshot refs, stale/timeout/cancel, bridge token auth, generic audit and browser_type redaction", browserSrc33.includes('pub const BROWSER_TOOLS') && browserSrc33.includes('"browser_open"') && browserSrc33.includes('"browser_snapshot"') && browserSrc33.includes('"browser_click"') && browserSrc33.includes('"browser_type"') && browserSrc33.includes('"browser_scroll"') && browserSrc33.includes('"browser_back"') && browserSrc33.includes('"browser_forward"') && browserSrc33.includes('"browser_screenshot"') && browserSrc33.includes('"browser_close"') && browserSrc33.includes('"browser_status"') && browserSrc33.includes("validate_public_url") && browserSrc33.includes("仅允许公网 https") && browserSrc33.includes("[敏感字段]") && browserSrc33.includes("陈旧 ref") && browserSrc33.includes("x-qz-bridge-token") && browserSrc33.includes("MAX_BROWSER_SCREENSHOT_BYTES") && browserSrc33.includes("include_str!(\"browser_scripts.js\")"), "browser.rs contract");
       check("v33 tools/approval/agent/store wiring: approve_network rule, click/type always Ask, full AutoAllow+audit, unattended deny all, browser_type redaction in sessions/API", toolsSrc33.includes("browser_needs_approval") && toolsSrc33.includes("browser_* 工具") && toolsSrc33.includes("仅允许 https") && toolsSrc33.includes("拒绝明文 http") && approvalSrc33.includes("浏览器工具参数不写入审计") && approvalSrc33.includes("浏览器工具已调用") && approvalSrc33.includes("name == \"browser_type\"") && agentSrc33.includes('c.function.name == "browser_type"') && agentSrc33.includes("定时任务无人值守，无法使用浏览器工具") && agentSrc33.includes("approval_target_summary") && storeSrc33.includes("name == \"browser_type\"") && browserJs33.includes("data-qz-ref") && browserJs33.includes("textOf(el, sens)") && browserJs33.includes("[敏感字段]") && browserJs33.includes("collectVisibleText") && browserJs33.includes("陈旧 ref"), "wiring contract");
       check("v33 Android BrowserActivity locks down WebView (no JS interface, file/content off, mixed content never, popups/downloads/permissions denied, top-level URL checks, clear browsing data, foreground-only bridge)", browserJava33.includes("setJavaScriptEnabled(true)") && browserJava33.includes("setAllowFileAccess(false)") && browserJava33.includes("setAllowContentAccess(false)") && browserJava33.includes("setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW)") && browserJava33.includes("setSupportMultipleWindows(false)") && browserJava33.includes("setJavaScriptCanOpenWindowsAutomatically(false)") && browserJava33.includes("setDownloadListener") && browserJava33.includes("onPermissionRequest") && browserJava33.includes("onCreateWindow") && browserJava33.includes("removeAllCookies") && browserJava33.includes("deleteAllData") && browserJava33.includes("WebViewDatabase") && browserJava33.includes("isAllowedTopLevel") && browserJava33.includes('!"https".equals(scheme)') && !browserJava33.includes('"http".equals(scheme)') && browserJava33.includes("resumed") && !browserJava33.includes("addJavascriptInterface"), "BrowserActivity contract");
-      check("v33 Manifest declares BrowserActivity exported=false without new dangerous permissions; QzPhoneBridge routes /browser/*; MainActivity tracks foreground; QzFiles exposes narrow openBrowser; UI adds browser panel entry", manifest33.includes('android:name=".BrowserActivity"') && manifest33.includes('android:exported="false"') && manifest33.includes('android:versionCode="33"') && !manifest33.includes("READ_EXTERNAL_STORAGE") && !manifest33.includes("WRITE_EXTERNAL_STORAGE") && !manifest33.includes("CAMERA") && !manifest33.includes("RECORD_AUDIO") && !manifest33.includes("ACCESS_FINE_LOCATION") && qzBridge33.includes("BrowserActivity.bridgeRoute") && mainJava33.includes("isForeground()") && qzFiles33.includes("public void openBrowser()") && uiSrc33.includes('id="popBrowser"') && uiSrc33.includes("QzFiles.openBrowser"), "Android/UI contract");
+      check("v33 Manifest declares BrowserActivity exported=false without new dangerous permissions; QzPhoneBridge routes /browser/*; MainActivity tracks foreground; QzFiles exposes narrow openBrowser; UI adds browser panel entry", manifest33.includes('android:name=".BrowserActivity"') && manifest33.includes('android:exported="false"') && manifest33.includes('android:versionCode="34"') && !manifest33.includes("READ_EXTERNAL_STORAGE") && !manifest33.includes("WRITE_EXTERNAL_STORAGE") && !manifest33.includes("CAMERA") && !manifest33.includes("RECORD_AUDIO") && !manifest33.includes("ACCESS_FINE_LOCATION") && qzBridge33.includes("BrowserActivity.bridgeRoute") && mainJava33.includes("isForeground()") && qzFiles33.includes("public void openBrowser()") && uiSrc33.includes('id="popBrowser"') && uiSrc33.includes("QzFiles.openBrowser"), "Android/UI contract");
+
+      // v34: HTML head structure hotfix regression (raw CSS leaked outside </style> in v30-v33)
+      const html34 = fs.readFileSync(path.join(ROOT, "core", "ui", "index.html"), "utf8");
+      const headM34 = html34.match(/<head[^>]*>([\s\S]*?)<\/head>/i);
+      let headOk34 = false, headWhy34 = "";
+      if (!headM34) headWhy34 = "missing head";
+      else {
+        const h34 = headM34[1].replace(/<!--[\s\S]*?-->/g, "");
+        const opens34 = (h34.match(/<style\b[^>]*>/gi) || []).length;
+        const closes34 = (h34.match(/<\/style>/gi) || []).length;
+        const sm34 = h34.match(/<style\b[^>]*>([\s\S]*?)<\/style>/i);
+        const afterStyle34 = (() => { const i = h34.search(/<\/style>/i); return i >= 0 ? h34.slice(i + 8) : h34; })();
+        const stripped34 = h34.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<title\b[^>]*>[\s\S]*?<\/title>/gi, "").replace(/<\/?(?:head|meta|link|title|style|script|base|noscript)\b[^>]*>/gi, "").trim();
+        const bodyStart34 = (html34.match(/<body[^>]*>([\s\S]{0,500})/i) || [])[1] || "";
+        const ok34 = opens34 === 1 && closes34 === 1 && (html34.match(/<style\b/gi) || []).length === 1 && (html34.match(/<\/style>/gi) || []).length === 1 && !!sm34 && sm34[1].trim().length > 1000 && !/[^\s]/.test(afterStyle34) && stripped34.length === 0 && !bodyStart34.includes("#phoneGroup .phone-status-grid{") && !bodyStart34.includes(".phone-banner{") && !/^\s*(#phoneGroup|\{|\.phone-banner|<\/style>)/.test(bodyStart34.trim()) && html34.includes("#phoneGroup .phone-status-grid{") && sm34[1].includes("#phoneGroup .phone-status-grid{") && sm34[1].includes(".phone-banner .btn{");
+        headOk34 = ok34;
+        if (!ok34) headWhy34 = JSON.stringify({ opens: opens34, closes: closes34, styleLen: sm34 ? sm34[1].length : 0, afterStyle: afterStyle34.slice(0, 160), stripped: stripped34.slice(0, 160), bodyStart: bodyStart34.slice(0, 160) });
+      }
+      check("v34 HTML head structure: single style contains v30 phone CSS, no bare text/CSS between </style> and </head> or at body start", headOk34, headWhy34);
 
       // static contracts
       const cpSrc32 = fs.readFileSync(path.join(ROOT, "core", "src", "codeplugin.rs"), "utf8");
