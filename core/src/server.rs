@@ -1,4 +1,4 @@
-use crate::agent::{run_chat_with, AgentCtx, RunRegistry, UiEvent};
+use crate::agent::{run_chat_with_reserved, AgentCtx, RunRegistry, UiEvent};
 use crate::store::Store;
 use axum::extract::{DefaultBodyLimit, Path as AxPath, Query, State};
 use axum::http::{header::{HeaderValue, CONTENT_TYPE, CACHE_CONTROL}, HeaderMap, StatusCode};
@@ -110,6 +110,7 @@ pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/api/state", get(api_state))
+        .route("/api/ui/active", get(api_ui_active_get).post(api_ui_active_set))
         .route("/api/context", get(api_context))
         .route("/api/upload", post(api_upload).layer(DefaultBodyLimit::max(28_000_000)))
         .route("/api/attachment", get(api_attachment))
@@ -208,6 +209,7 @@ async fn api_state(
         })).collect::<Vec<_>>(),
         "todos": state.store.todo_list(),
         "memory_count": state.store.memory_active_in(&state.store.active_workspace_id()).len(),
+        "ui_active_session": read_ui_active_state(&state).get("session_id").and_then(|v| v.as_str()).unwrap_or(""),
         "tools": crate::tools::all_tools().iter().map(|t| json!({
             "name": t.name,
             "effect": match t.effect { crate::tools::Effect::ReadOnly => "read", crate::tools::Effect::Mutating => "write" },
@@ -215,6 +217,82 @@ async fn api_state(
         })).collect::<Vec<_>>(),
     }))
     .into_response()
+}
+
+static UI_ACTIVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn ui_active_path(state: &AppState) -> std::path::PathBuf {
+    state.store.root().join("ui_active.json")
+}
+
+/// v39: shared active session/workspace for main WebView + overlay ball panel.
+/// Reads a small JSON pointer and validates it against the current active workspace/session.
+fn read_ui_active_state(state: &AppState) -> Value {
+    let ws = state.store.active_workspace_id();
+    let raw: Value = std::fs::read_to_string(ui_active_path(state)).ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+    let mut sid = raw.get("session_id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let mut title = String::new();
+    let mut message_count = 0usize;
+    let mut updated_at = 0u64;
+    let mut running = false;
+    if let Some(sess) = state.store.session(&sid) {
+        if sess.workspace_id == ws {
+            title = sess.title.clone();
+            message_count = sess.messages.len();
+            updated_at = sess.updated_at;
+            running = state.registry.is_running(&sid);
+        } else {
+            sid.clear();
+        }
+    } else {
+        sid.clear();
+    }
+    json!({
+        "ok": true,
+        "active_workspace": ws,
+        "active_session": sid,
+        "title": title,
+        "message_count": message_count,
+        "updated_at": updated_at,
+        "running": running
+    })
+}
+
+async fn api_ui_active_get(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    let _g = UI_ACTIVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    Json(read_ui_active_state(&state)).into_response()
+}
+
+async fn api_ui_active_set(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> Response {
+    auth!(state, headers, q);
+    let sid = match body.get("session_id").and_then(|v| v.as_str()) {
+        Some(s) if !s.trim().is_empty() => s.trim().to_string(),
+        _ => return err(StatusCode::BAD_REQUEST, "session_id is required"),
+    };
+    let Some(sess) = state.store.session(&sid) else { return err(StatusCode::NOT_FOUND, "session not found"); };
+    let ws = state.store.active_workspace_id();
+    if sess.workspace_id != ws {
+        return err(StatusCode::CONFLICT, "会话不属于当前工作区，请先切换工作区");
+    }
+    let _g = UI_ACTIVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = ui_active_path(&state);
+    let tmp = path.with_extension("json.tmp");
+    let data = json!({"session_id": sid, "workspace_id": ws, "updated_at": crate::store::now_ts()}).to_string();
+    if let Err(e) = std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, &path)) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, format!("保存共享会话状态失败：{}", e));
+    }
+    Json(read_ui_active_state(&state)).into_response()
 }
 
 fn to_axum_event(ev: &UiEvent) -> Event {
@@ -244,6 +322,12 @@ async fn api_chat(
         return err(StatusCode::BAD_REQUEST, "message too long");
     }
     let attachments = parse_attachments(&body);
+    // v39 review: reserve the per-session running slot atomically BEFORE returning SSE, so two
+    // concurrent requests can never both return 200 SSE; the loser always gets HTTP 409.
+    let cancel = match state.registry.start_if_idle(&session_id) {
+        Some(c) => c,
+        None => return err(StatusCode::CONFLICT, "该会话正在生成中，请等待完成或先停止后再发送"),
+    };
     let (tx, rx) = mpsc::unbounded_channel::<UiEvent>();
     let ctx = Arc::new(AgentCtx {
         store: state.store.clone(),
@@ -252,7 +336,7 @@ async fn api_chat(
     });
     let sid = session_id.clone();
     tokio::spawn(async move {
-        run_chat_with(ctx, sid, message, attachments, tx).await;
+        run_chat_with_reserved(ctx, sid, message, attachments, tx, cancel).await;
     });
     let stream = futures_util::stream::unfold(rx, |mut rx| async move {
         match rx.recv().await {
@@ -2372,4 +2456,87 @@ mod tests {
         assert_eq!(act_ok.status(), 200);
     }
 
+
+    #[tokio::test]
+    async fn v39_shared_active_session_and_chat_busy() {
+        let (st, _d) = make_state();
+        let port = serve(st.clone(), 0).await.unwrap();
+        let client = reqwest::Client::new();
+        let base = format!("http://127.0.0.1:{}", port);
+        let hdr = "secret-token";
+        let mk = |title: &str| { let c = client.clone(); let b = base.clone(); let t = title.to_string(); async move { c.post(format!("{}/api/sessions", b)).header("x-qz-token", hdr).json(&json!({"title": t})).send().await.unwrap().json::<Value>().await.unwrap()["id"].as_str().unwrap().to_string() } };
+        let s1 = mk("shared-one").await;
+        let s2 = mk("shared-two").await;
+        let a0: Value = client.get(format!("{}/api/ui/active", base)).header("x-qz-token", hdr).send().await.unwrap().json().await.unwrap();
+        assert_eq!(a0["active_session"], "", "no active pointer initially: {}", a0);
+        let set1: Value = client.post(format!("{}/api/ui/active", base)).header("x-qz-token", hdr).json(&json!({"session_id": s1})).send().await.unwrap().json().await.unwrap();
+        assert_eq!(set1["active_session"], s1);
+        let a1: Value = client.get(format!("{}/api/ui/active", base)).header("x-qz-token", hdr).send().await.unwrap().json().await.unwrap();
+        assert_eq!(a1["active_session"], s1);
+        assert_eq!(a1["message_count"], 0);
+        // No-token and unknown-session requests are rejected.
+        let noauth = client.get(format!("{}/api/ui/active", base)).send().await.unwrap();
+        assert_eq!(noauth.status(), 401);
+        let bad = client.post(format!("{}/api/ui/active", base)).header("x-qz-token", hdr).json(&json!({"session_id": "missing"})).send().await.unwrap();
+        assert_eq!(bad.status(), 404);
+        // A live run in the same session blocks a second chat request (per-session serialization).
+        let flag = st.registry.start(&s1);
+        let busy = client.post(format!("{}/api/chat", base)).header("x-qz-token", hdr).json(&json!({"session_id": s1, "message": "second concurrent send"})).send().await.unwrap();
+        assert_eq!(busy.status(), 409, "second chat in running session must return busy");
+        assert!(flag.load(std::sync::atomic::Ordering::SeqCst) == false);
+        st.registry.finish(&s1);
+        // Switching shared active session updates GET for the other page (main <-> overlay sync).
+        let set2: Value = client.post(format!("{}/api/ui/active", base)).header("x-qz-token", hdr).json(&json!({"session_id": s2})).send().await.unwrap().json().await.unwrap();
+        assert_eq!(set2["active_session"], s2);
+        let a2: Value = client.get(format!("{}/api/ui/active", base)).header("x-qz-token", hdr).send().await.unwrap().json().await.unwrap();
+        assert_eq!(a2["active_session"], s2);
+    }
+
+
+    #[tokio::test]
+    async fn v39_concurrent_chat_requests_reserve_atomically() {
+        use std::io::{Read, Write};
+        // A local slow OpenAI-compatible listener holds the winning turn open.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut sock = match stream { Ok(s) => s, Err(_) => break };
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 8192];
+                    let _ = sock.read(&mut buf);
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    let _ = sock.write_all(b"HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                });
+            }
+        });
+        let (st, _d) = make_state();
+        st.store.update_config(&json!({"base_url": format!("http://127.0.0.1:{}/v1", addr.port()), "model": "slow-test", "api_key": ""})).unwrap();
+        let port = serve(st.clone(), 0).await.unwrap();
+        let client = reqwest::Client::new();
+        let base = format!("http://127.0.0.1:{}", port);
+        let hdr = "secret-token";
+        let sid: String = client.post(format!("{}/api/sessions", base)).header("x-qz-token", hdr).json(&json!({"title": "concurrent atomic"})).send().await.unwrap().json::<Value>().await.unwrap()["id"].as_str().unwrap().to_string();
+        let mk = |msg: &str| {
+            let c = client.clone(); let b = base.clone(); let sid2 = sid.clone(); let m = msg.to_string();
+            async move { c.post(format!("{}/api/chat", b)).header("x-qz-token", hdr).json(&json!({"session_id": sid2, "message": m})).send().await.unwrap() }
+        };
+        let (r1, r2) = tokio::join!(mk("first concurrent turn"), mk("second concurrent turn"));
+        let s1 = r1.status();
+        let s2 = r2.status();
+        assert!((s1 == 200 && s2 == 409) || (s1 == 409 && s2 == 200), "exactly one concurrent chat must win, got {} / {}", s1, s2);
+        let busy_text = if s1 == 409 { r1.text().await.unwrap() } else { r2.text().await.unwrap() };
+        assert!(busy_text.contains("正在生成中"), "loser must get explicit busy error: {}", busy_text);
+        let _ = client.post(format!("{}/api/chat/cancel", base)).header("x-qz-token", hdr).json(&json!({"session_id": sid})).send().await.unwrap();
+        for _ in 0..120 {
+            if !st.registry.is_running(&sid) { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(!st.registry.is_running(&sid), "winning turn must finish/cancel cleanly");
+        let sess = st.store.session(&sid).unwrap();
+        let user_msgs: Vec<_> = sess.messages.iter().filter(|m| m.role == "user").collect();
+        assert_eq!(user_msgs.len(), 1, "losing request must never append a user message: {:?}", sess.messages);
+        // Pre-reserved cancel slot must be reachable by /api/chat/cancel and release after run.
+        assert!(st.registry.cancel(&sid) == false, "cancel after finish should report not running");
+    }
 }

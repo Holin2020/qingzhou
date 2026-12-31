@@ -1088,7 +1088,6 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
         <div class="phone-status-grid">
           <div class="phone-status-row"><span>无障碍服务</span><b id="phoneAccessibilityStatus">未检测</b></div>
           <div class="phone-status-row"><span>MediaProjection 截屏</span><b id="phoneProjectionStatus">未授权</b></div>
-          <div class="phone-status-row"><span>Shizuku（可选）</span><b id="phoneShizukuStatus">暂未接入</b></div>
           <div class="phone-status-row"><span>手机端桥接</span><b id="phoneBridgeStatus">未连接（仅 Android）</b></div>
         </div>
         <div class="phone-btn-row">
@@ -1103,26 +1102,18 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
         <div class="hintline">MediaProjection 仅按需单次截图（不持续录屏）；Android 14+ 每次 MediaProjection 截图都会重新弹出系统授权确认；Android 11+ 优先使用无障碍截图。密码/敏感字段永不返回值。</div>
         <label class="switch-row danger-row"><span class="switch-text"><span class="switch-title">允许自动操作屏幕（高风险）</span><span class="switch-sub">默认关闭，仅在「完全权限」模式下生效。开启后手机点击/输入/滑动等动作不再逐次确认并写入 audit.jsonl；高风险系统弹窗（安装/权限授予/支付/删除等）仍不会自动点击。建议先看审批卡再逐次允许。</span></span><input class="toggle danger" type="checkbox" id="cfgPhoneAuto" role="switch" aria-label="允许自动操作屏幕（高风险）" disabled></label>
         <div class="hintline" id="phoneHint">手机动作在谨慎/工作区自动模式逐次确认；完全权限默认仍需确认，只有打开高风险子开关才自动允许并审计。无人值守定时任务禁止所有 phone_* 工具。</div>
-        <div class="phone-pip-box" id="phonePipBox">
-          <label class="switch-row"><span class="switch-text"><span class="switch-title">画中画小窗（系统 PiP 跨 App 聊天）</span><span class="switch-sub">默认关闭。开启后离开轻舟/打开其他 App 会自动缩成 Android 系统画中画小窗，复用同一个主界面/WebView/当前会话，不再新起第二套会话或窗口。小窗内可直接点输入框打字（软键盘在画中画窗口外弹出）、发送走现有同一 SSE 流式回复；展开回全屏恢复完整界面。无需悬浮窗权限，无新增权限。旧版「悬浮小窗」已退役：升级时如曾开启旧悬浮窗，会自动迁移到此开关并关闭旧悬浮窗。</span></span><input class="toggle" type="checkbox" id="cfgPhonePip" role="switch" aria-label="画中画小窗（系统 PiP 跨 App 聊天）"></label>
+        <div class="phone-overlay-box" id="phoneOverlayBox">
+          <label class="switch-row"><span class="switch-text"><span class="switch-title">悬浮小窗 / 悬浮球（跨 App 聊天）</span><span class="switch-sub">默认关闭。开启前需授予系统「显示在其他应用上层」权限（SYSTEM_ALERT_WINDOW，特殊权限，不读取短信/通讯录/存储等）。开启后离开轻舟（按 Home/最近任务/切到其他 App）或模型打开其他 App 时，只出现轻舟 App 图标的悬浮球（不自动展开面板）；回到轻舟前台自动隐藏球（面板已展开时保留）。点一下悬浮球才展开紧凑聊天面板，可聚焦输入、系统输入法键盘输入、发送/停止并接收同一 SSE 流式回复；面板可拖标题栏移动、拖右上「⤢」调整大小并记忆，收起回球/关闭；与手机操控总开关独立，关闭手机操控仍可聊天；与主界面共享当前会话/工作区（不新起第二套会话）。PiP 已退场：不再自动进入/不提供主入口，旧 phone_pip_enabled=true 会迁移回本开关。</span></span><input class="toggle" type="checkbox" id="cfgPhoneOverlay" role="switch" aria-label="悬浮小窗/悬浮球（跨 App 聊天）"></label>
           <div class="phone-status-grid">
-            <div class="phone-status-row"><span>设备支持</span><b id="phonePipSupportedStatus">未检测</b></div>
-            <div class="phone-status-row"><span>小窗状态</span><b id="phonePipStatus">未开启</b></div>
-          </div>
-          <div class="hintline">开启后按 Home/最近任务或模型打开其他 App 时自动进入画中画（系统可能因 OEM 限制拒绝，进入前会 best-effort 尝试）；打开浏览器/设置/权限页等应用内界面不会误触发；旧悬浮球不再显示。读屏会排除轻舟自身界面/画中画节点，点击/输入/滑动若与画中画区域相交会被拒绝，手机截图会尽量遮住画中画区域或报错，避免误触/泄露。</div>
-        </div>
-        <div class="phone-pip-box" id="phoneShizukuBox">
-          <label class="switch-row"><span class="switch-text"><span class="switch-title">Shizuku 可选增强（默认关闭，仅截图兜底）</span><span class="switch-sub">默认关闭、零开销：关闭时不调用 SDK/不注册监听。不捆绑、不下载、不安装 Shizuku 本体；只内置官方客户端 SDK。开启后，当无障碍/MediaProjection 截图不可用时，若你已自行安装并启动 Shizuku 且完成授权，会通过 Shizuku 执行唯一固定命令 /system/bin/screencap -p 作为截图兜底，保存仍走工作区 4MB/PNG 校验；不提供任意 shell、不接受模型传入命令或参数。需要另外安装官方 Shizuku，并通过无线调试配对或电脑 ADB 启动（每次重启手机需重新激活）。</span></span><input class="toggle" type="checkbox" id="cfgPhoneShizuku" role="switch" aria-label="Shizuku 可选增强"></label>
-          <div class="phone-status-grid">
-            <div class="phone-status-row"><span>Shizuku 状态</span><b id="phoneShizukuBoxStatus">未启用</b></div>
-            <div class="phone-status-row"><span>服务版本</span><b id="phoneShizukuVersion">-</b></div>
+            <div class="phone-status-row"><span>悬浮窗权限</span><b id="phoneOverlayPermStatus">未检测</b></div>
+            <div class="phone-status-row"><span>小窗状态</span><b id="phoneOverlayStatus">未开启</b></div>
           </div>
           <div class="phone-btn-row">
-            <button class="btn" id="btnPhoneShizukuOpen" type="button">打开 Shizuku App</button>
-            <button class="btn" id="btnPhoneShizukuRequest" type="button">请求授权</button>
+            <button class="btn" id="btnPhoneOverlayPerm" type="button">去授权悬浮权限</button>
+            <button class="btn" id="btnPhoneOverlayOpen" type="button">打开小窗</button>
+            <button class="btn" id="btnPhoneOverlayClose" type="button">关闭悬浮小窗</button>
           </div>
-          <div class="hintline" id="phoneShizukuMsg"></div>
-          <div class="hintline">引导：① 从官方渠道自行安装 Shizuku（本应用不下载/不捆绑/不安装）；② 通过无线调试配对启动，或连接电脑用 ADB 启动 Shizuku；③ 每次手机重启后需重新激活 Shizuku；④ 回到这里点「请求授权」并在系统弹窗中允许。拒绝/未运行/服务被杀/binder 断开时会显示明确中文原因并刷新状态，旧无障碍/MediaProjection 截图仍可用。仅新增 Shizuku 客户端自定义签名权限，不新增危险权限。</div>
+          <div class="hintline">悬浮球默认使用轻舟自己的 App 图标（56dp 圆形背景，点击区域够大），可拖动并自动贴边；面板默认 280×380dp（小屏按屏幕缩小，可拖动/缩放并记忆）。收起回球时窗口不抢焦点（FLAG_NOT_FOCUSABLE）；展开面板时可聚焦输入、系统软键盘可弹出（adjustResize）；收起/重开不销毁 WebView，草稿与消息保留。模型每次 phone_snapshot/screenshot/动作前自动移除球和面板并等待合成器，结束后无论成功/失败/取消都恢复；悬浮工具 hide 失败/超时 fail-closed 中止操作，读屏排除全部轻舟自身窗口。</div>
         </div>
       </div>
 
@@ -1550,6 +1541,8 @@ const J = {"Content-Type": "application/json", "x-qz-token": TOKEN};
 const $ = (id) => document.getElementById(id);
 const chat = $("chat"), input = $("input"), emptyEl = $("empty");
 let sessionId = null, streaming = false;
+let lastActiveMsgCount = -1;
+let sharedApplying = false;
 let pending = [];   // attachments staged for the next send
 let workspaces = [];
 let activeWorkspaceId = "default";
@@ -2369,7 +2362,7 @@ async function loadSessions(){
   } catch(e){ setConn(false); throw e; }
 }
 /* render errors must not be reported as connection failures */
-async function openSession(id){
+async function openSession(id, opts){
   let d;
   try {
     d = await api("/api/sessions/" + encodeURIComponent(id));
@@ -2392,6 +2385,7 @@ async function openSession(id){
     renderHistory(msgs);
     if (msgs.length) showEmpty(false);
     pinChatBottom();
+    lastActiveMsgCount = msgs.length;
   } catch(e){
     showEmpty(false);
     renderError("界面渲染出错：" + e.message);
@@ -2399,13 +2393,50 @@ async function openSession(id){
   }
   try { await loadSessions(); } catch(e){ /* list refresh is not fatal */ }
   refreshContext();
+  if (!(opts && opts.fromShared)) {
+    try { await shareActiveSession(id); } catch(e){}
+  }
 }
 
-async function newSession(){
+async function newSession(opts){
   const d = await api("/api/sessions", {method: "POST", headers: J, body: JSON.stringify({title: ""})});
-  await openSession(d.id);
+  await openSession(d.id, opts);
   refreshContext();
 }
+
+/* ---------- v39 shared active session/workspace between main UI + overlay ball panel ---------- */
+async function shareActiveSession(id){
+  if (!id) return;
+  try { await api("/api/ui/active", {method:"POST", headers:J, body: JSON.stringify({session_id: id, workspace_id: activeWorkspaceId})}); } catch(e){}
+}
+async function refreshSharedActive(forceReload){
+  if (sharedApplying || streaming) return;
+  let act = null;
+  try { act = await api("/api/ui/active"); } catch(e){ return; }
+  if (!act || !act.active_session) return;
+  // Poll interval / focus may overlap; re-check after awaits.
+  if (sharedApplying || streaming) return;
+  sharedApplying = true;
+  try {
+    if (act.active_workspace && act.active_workspace !== activeWorkspaceId) {
+      try { await loadWorkspaces(); await loadConfig(); } catch(e){}
+    }
+    if (streaming) return;
+    if (act.active_session !== sessionId) {
+      try { await openSession(act.active_session, {fromShared:true}); } catch(e){ return; }
+      lastActiveMsgCount = (typeof act.message_count === "number") ? act.message_count : lastActiveMsgCount;
+    } else if (forceReload || (typeof act.message_count === "number" && act.message_count !== lastActiveMsgCount)) {
+      try { await openSession(act.active_session, {fromShared:true}); } catch(e){ return; }
+      lastActiveMsgCount = (typeof act.message_count === "number") ? act.message_count : lastActiveMsgCount;
+    }
+  } finally { sharedApplying = false; }
+}
+window.qzRefreshShared = function(){ try { refreshSharedActive(true); } catch(e){} };
+window.qzOverlayRequestClose = function(){ try { return savePhoneOverlay(false); } catch(e){ return Promise.resolve(); } };
+window.qzOverlayShown = function(){
+  try { refreshSharedActive(true); } catch(e){}
+  setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 200);
+};
 
 /* ---------- workspaces (v8) ---------- */
 function workspaceBusy(){ return !!streaming; }
@@ -2795,68 +2826,110 @@ function setStreaming(on){
   $("btnStop").hidden = !on;
 }
 
+let sendLock = null;
+let activeSendCtx = null;
+async function recoverBusySend(rec){
+  // v39 review: HTTP 409 or SSE busy error — drop this attempt's optimistic bubble, reload the
+  // authoritative history, and restore draft + attachments so the loser never duplicates or loses input.
+  try { if (rec && rec.bubble && rec.bubble.parentNode) rec.bubble.parentNode.remove(); } catch(e){}
+  try { if (sessionId) await openSession(sessionId, {fromShared:true}); } catch(e){}
+  try {
+    if (rec && rec.text && !input.value) { input.value = rec.text; input.style.height = "auto"; }
+    if (rec && rec.staged && rec.staged.length && (!pending || !pending.length)) { pending = rec.staged.slice(); renderChips(); }
+  } catch(e){}
+  showToast("该会话正在另一窗口生成中，已保留输入；请等待完成或先停止", "warn");
+}
 async function send(){
+  if (streaming || sendLock) return;
   const text = input.value.trim();
-  if ((!text && !pending.length) || streaming) return;
-  if (!sessionId) await newSession();
-  const staged = pending.slice();
-  pending = [];
-  renderChips();
-  input.value = ""; input.style.height = "auto";
-  currentSessionWorkspace = currentSessionWorkspace || activeWorkspaceId;
-  bubble("user", text || (staged.length ? "（附件）" : ""), staged.map(function(a){ return {kind: a.kind, name: a.name, mime: a.mime, size: a.size}; }), currentSessionWorkspace);
+  if (!text && !pending.length) return;
+  // v39 review: acquire the send lock and set streaming=true synchronously before ANY await.
+  // The lock carries a token so only the owner releases it / clears streaming in finally.
+  const myLock = { token: {}, text: text, staged: pending.slice(), bubble: null, busy: false };
+  sendLock = myLock;
+  activeSendCtx = myLock;
   setStreaming(true);
   let liveTurn = null;
   rc = null;
   answerGap = false;
-  const ensureTurn = function(){ if (!liveTurn) liveTurn = createAssistantTurn(""); return liveTurn; };
-  const ensureReply = function(){ return ensureTurn().answer; };
-  const ensureTrace = function(){
-    const tr = ensureTraceForTurn(ensureTurn());
-    activeTrace = tr;
-    return tr;
-  };
   try {
-    const resp = await fetch("/api/chat?" + qs({token: TOKEN}), {
-      method: "POST", headers: J,
-      body: JSON.stringify({
-        session_id: sessionId,
-        message: text,
-        attachments: staged.map(function(a){
-          return {kind: a.kind, name: a.name, mime: a.mime, size: a.size};
-        })
-      })
-    });
-    if (!resp.ok || !resp.body){
-      const t = await resp.text();
-      throw new Error(t || ("HTTP " + resp.status));
-    }
-    const reader = resp.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    for (;;){
-      const r = await reader.read();
-      if (r.done) break;
-      buf += dec.decode(r.value, {stream: true});
-      let idx;
-      while ((idx = buf.indexOf("\n\n")) >= 0){
-        const raw = buf.slice(0, idx); buf = buf.slice(idx + 2);
-        try { handleEvent(raw, ensureReply, ensureTrace); }
-        catch(e){ renderError("界面渲染出错：" + e.message); }
+    if (!sessionId) await newSession();
+    // v39: never send into a stale session if main/overlay switched the shared active session.
+    try {
+      const act = await api("/api/ui/active");
+      if (act && act.active_session && act.active_session !== sessionId) {
+        showToast("当前会话已切换，已刷新为共享会话；请确认后再发送", "warn");
+        await refreshSharedActive(true);
+        return;
       }
+    } catch(e){}
+    const staged = pending.slice();
+    myLock.staged = staged;
+    pending = [];
+    renderChips();
+    input.value = ""; input.style.height = "auto";
+    currentSessionWorkspace = currentSessionWorkspace || activeWorkspaceId;
+    myLock.bubble = bubble("user", text || (staged.length ? "（附件）" : ""), staged.map(function(a){ return {kind: a.kind, name: a.name, mime: a.mime, size: a.size}; }), currentSessionWorkspace);
+    const ensureTurn = function(){ if (!liveTurn) liveTurn = createAssistantTurn(""); return liveTurn; };
+    const ensureReply = function(){ return ensureTurn().answer; };
+    const ensureTrace = function(){
+      const tr = ensureTraceForTurn(ensureTurn());
+      activeTrace = tr;
+      return tr;
+    };
+    try {
+      const resp = await fetch("/api/chat?" + qs({token: TOKEN}), {
+        method: "POST", headers: J,
+        body: JSON.stringify({
+          session_id: sessionId,
+          message: text,
+          attachments: staged.map(function(a){
+            return {kind: a.kind, name: a.name, mime: a.mime, size: a.size};
+          })
+        })
+      });
+      if (!resp.ok || !resp.body){
+        const t = await resp.text();
+        throw new Error(t || ("HTTP " + resp.status));
+      }
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;){
+        const r = await reader.read();
+        if (r.done) break;
+        buf += dec.decode(r.value, {stream: true});
+        let idx;
+        while ((idx = buf.indexOf("\n\n")) >= 0){
+          const raw = buf.slice(0, idx); buf = buf.slice(idx + 2);
+          try { handleEvent(raw, ensureReply, ensureTrace); }
+          catch(e){ renderError("界面渲染出错：" + e.message); }
+        }
+      }
+    } catch(e){
+      const emsg = String(e && e.message || e);
+      if (/正在生成中/.test(emsg)) { myLock.busy = true; }
+      else renderError("出错了：" + emsg);
     }
   } catch(e){
-    renderError("出错了：" + e.message);
+    renderError("出错了：" + String(e && e.message || e));
   } finally {
-    closeTrace();
-    rc = null;
-    answerGap = false;
-    setStreaming(false);
-    try { await loadSessions(); } catch(e){}
-    refreshContext();
+    // Only this locked owner may recover/release; a stale/losing path must never clear another
+    // send's streaming state or lock.
+    if (sendLock === myLock) {
+      if (myLock.busy) { try { await recoverBusySend(myLock); } catch(e){} }
+      sendLock = null;
+      if (activeSendCtx === myLock) activeSendCtx = null;
+      closeTrace();
+      rc = null;
+      answerGap = false;
+      setStreaming(false);
+      try { await loadSessions(); } catch(e){}
+      refreshContext();
+      try { const a = await api("/api/ui/active"); if (a && a.active_session === sessionId) lastActiveMsgCount = (typeof a.message_count === "number") ? a.message_count : lastActiveMsgCount; } catch(e){}
+    }
   }
 }
-
 let rc = null;
 let answerGap = false;
 function handleEvent(raw, ensureReply, ensureTrace){
@@ -2937,8 +3010,10 @@ function handleEvent(raw, ensureReply, ensureTrace){
     if (activeTrace && activeTrace.turn && activeTrace.turn.answer.textContent.trim()) answerGap = true;
   }
   else if (name === "error"){
+    const emsg = String(p.message || "未知错误");
+    if (activeSendCtx && /正在生成中/.test(emsg)) { activeSendCtx.busy = true; return; }
     if (activeTrace) activeTrace.failed = true;
-    renderError("出错了：" + (p.message || "未知错误"));
+    renderError("出错了：" + emsg);
   }
   else if (name === "done"){ rc = null; scheduleChatFollow(); refreshContext(); refreshSummary(); }
 }
@@ -3416,8 +3491,7 @@ function renderPermMode(){
 }
 let phoneEnabled = false;
 let phoneAuto = false;
-let phonePip = false;
-let phoneShizuku = false;
+let phoneOverlay = false;
 let phoneStateData = null;
 const OVERLAY_MODE = (function(){ try { return new URLSearchParams(location.search || "").get("overlay") === "1"; } catch(e){ return false; } })();
 function initOverlayModeUi(){
@@ -3434,48 +3508,37 @@ window.qzSetPip = function(on){
   } catch(e) {}
 };
 function renderPhoneUi(cfg){
-  if (cfg) { phoneEnabled = !!cfg.phone_control_enabled; phoneAuto = !!cfg.phone_auto_operate; if (typeof cfg.phone_pip_enabled === "boolean") phonePip = !!cfg.phone_pip_enabled; if (typeof cfg.phone_overlay_enabled === "boolean" && cfg.phone_overlay_enabled === true) phonePip = true; if (typeof cfg.phone_shizuku_enabled === "boolean") phoneShizuku = !!cfg.phone_shizuku_enabled; }
+  if (cfg) { phoneEnabled = !!cfg.phone_control_enabled; phoneAuto = !!cfg.phone_auto_operate; if (typeof cfg.phone_overlay_enabled === "boolean") phoneOverlay = !!cfg.phone_overlay_enabled; }
   else if (phoneStateData) {
     if (typeof phoneStateData.phone_control_enabled === "boolean") { phoneEnabled = !!phoneStateData.phone_control_enabled; phoneAuto = !!phoneStateData.phone_auto_operate; }
-    if (typeof phoneStateData.phone_pip_enabled === "boolean") phonePip = !!phoneStateData.phone_pip_enabled;
-    if (typeof phoneStateData.phone_shizuku_enabled === "boolean") phoneShizuku = !!phoneStateData.phone_shizuku_enabled;
+    if (typeof phoneStateData.phone_overlay_enabled === "boolean") phoneOverlay = !!phoneStateData.phone_overlay_enabled;
   }
   const sw = $("cfgPhoneControl"); if (sw) sw.checked = phoneEnabled;
   const au = $("cfgPhoneAuto");
   if (au) { au.checked = phoneAuto && approvalMode === "full"; au.disabled = !phoneEnabled || approvalMode !== "full"; }
-  const sPip = phoneStateData || {};
-  const pipKnown = (typeof sPip.pip_supported === "boolean");
-  const pipSupported = pipKnown ? !!sPip.pip_supported : null;
-  const pp = $("cfgPhonePip");
-  if (pp) { pp.checked = phonePip && pipSupported !== false; pp.disabled = (pipSupported === false); }
-  if ($("phonePipSupportedStatus")) $("phonePipSupportedStatus").textContent = pipKnown ? (pipSupported ? "支持" : "不支持（设备无画中画）") : "仅 Android 可检测";
-  if ($("phonePipStatus")) {
+  const sOv = phoneStateData || {};
+  const ovSw = $("cfgPhoneOverlay");
+  if (ovSw) { ovSw.checked = phoneOverlay; ovSw.disabled = !(window.QzFiles && typeof window.QzFiles.setOverlayEnabled === "function"); }
+  const ovPermKnown = (typeof sOv.overlay_permission === "boolean");
+  const ovPerm = ovPermKnown ? !!sOv.overlay_permission : false;
+  if ($("phoneOverlayPermStatus")) $("phoneOverlayPermStatus").textContent = ovPermKnown ? (ovPerm ? "已授权" : "未授权（需去授权）") : "仅 Android 可检测";
+  if ($("phoneOverlayStatus")) {
     let txt = "未开启";
-    if (phonePip) {
-      if (pipSupported === false) txt = "设备不支持画中画";
-      else if (sPip.pip_active) txt = "画中画显示中";
-      else txt = "已开启（离开轻舟时自动进入画中画）";
+    if (phoneOverlay) {
+      if (ovPermKnown && !ovPerm) txt = "已开启（等待悬浮窗权限授权）";
+      else if (sOv.overlay_panel_open) txt = "小窗已展开（可输入；收起回球）" + (sOv.overlay_paused ? "（操作中暂时隐藏）" : "");
+      else if (sOv.overlay_visible) txt = "悬浮球显示中（离开轻舟自动显示）" + (sOv.overlay_paused ? "（操作中暂时隐藏）" : "");
+      else if (sOv.overlay_enabled) txt = "已开启（离开轻舟时显示悬浮球）";
+      else txt = "已开启（请在 Android App 中使用）";
     }
-    $("phonePipStatus").textContent = txt;
+    $("phoneOverlayStatus").textContent = txt;
   }
-  const sSh = phoneStateData || {};
-  const shBridge = !!(window.QzFiles && typeof window.QzFiles.setShizukuEnabled === "function");
-  const shz = $("cfgPhoneShizuku");
-  if (shz) { shz.checked = phoneShizuku; shz.disabled = !shBridge; }
-  const shState = sSh.shizuku_state || "disabled";
-  const shLabelMap = { disabled: "未启用", not_installed: "未安装", not_running: "已安装未运行", not_authorized: "未授权", authorized: "已授权", unavailable: "不可用" };
-  let shLabel;
-  if (!shBridge) shLabel = "仅 Android 可检测";
-  else if (typeof sSh.shizuku === "string" && sSh.shizuku.length > 0) shLabel = sSh.shizuku;
-  else shLabel = shLabelMap[shState] || "未启用";
-  if ($("phoneShizukuStatus")) $("phoneShizukuStatus").textContent = shLabel;
-  if ($("phoneShizukuBoxStatus")) $("phoneShizukuBoxStatus").textContent = shLabel;
-  if ($("phoneShizukuVersion")) $("phoneShizukuVersion").textContent = (sSh.shizuku_version && sSh.shizuku_version > 0) ? ("v" + sSh.shizuku_version) : "-";
-  if ($("phoneShizukuMsg")) $("phoneShizukuMsg").textContent = (shBridge && phoneShizuku) ? String(sSh.shizuku_message || (sSh.shizuku_state === "authorized" ? "Shizuku 已授权；仅在旧截图不可用时作为兜底。" : "")) : (shBridge ? "" : "Shizuku 仅在 Android App 内可用；本机不提供截图兜底。");
-  const shReq = $("btnPhoneShizukuRequest");
-  if (shReq) shReq.disabled = !shBridge || !phoneShizuku || shState !== "not_authorized";
-  const shOpen = $("btnPhoneShizukuOpen");
-  if (shOpen) shOpen.disabled = !shBridge;
+  const ovOpen = $("btnPhoneOverlayOpen");
+  if (ovOpen) ovOpen.disabled = !phoneOverlay || !(window.QzFiles && typeof window.QzFiles.openOverlayPanel === "function");
+  const ovClose = $("btnPhoneOverlayClose");
+  if (ovClose) ovClose.disabled = !phoneOverlay || !(window.QzFiles && typeof window.QzFiles.closeOverlayPanel === "function");
+  const ovPermBtn = $("btnPhoneOverlayPerm");
+  if (ovPermBtn) ovPermBtn.disabled = !(window.QzFiles && typeof window.QzFiles.requestOverlayPermission === "function");
   if ($("overlayPhoneStatus")) $("overlayPhoneStatus").textContent = phoneEnabled ? "手机操控：已开启" : "手机操控：已关闭";
   if ($("overlayStopPhone")) $("overlayStopPhone").disabled = !phoneEnabled;
   if ($("phoneBadge")) $("phoneBadge").textContent = phoneEnabled ? "已开启" : "默认关闭";
@@ -3510,45 +3573,24 @@ async function savePhoneControl(on){
     renderPhoneUi(null);
   }
 }
-function syncShizukuNativeFromConfig(cfg){
+function syncOverlayNativeFromConfig(cfg){
   try {
-    const on = !!(cfg && cfg.phone_shizuku_enabled);
-    phoneShizuku = on;
-    if (window.QzFiles && typeof window.QzFiles.setShizukuEnabled === "function") window.QzFiles.setShizukuEnabled(on);
+    const on = !!(cfg && cfg.phone_overlay_enabled);
+    phoneOverlay = on;
+    if (window.QzFiles && typeof window.QzFiles.setOverlayEnabled === "function") window.QzFiles.setOverlayEnabled(on);
   } catch(e) {}
 }
-function syncPipNativeFromConfig(cfg){
+async function savePhoneOverlay(on){
   try {
-    const on = !!(cfg && cfg.phone_pip_enabled);
-    phonePip = on;
-    if (window.QzFiles && typeof window.QzFiles.setPipEnabled === "function") window.QzFiles.setPipEnabled(on);
-  } catch(e) {}
-}
-async function savePhonePip(on){
-  try {
-    const c = await api("/api/config", {method:"POST", headers:J, body: JSON.stringify({phone_pip_enabled: !!on})});
-    phonePip = !!c.phone_pip_enabled;
-    if (window.QzFiles && typeof window.QzFiles.setPipEnabled === "function") window.QzFiles.setPipEnabled(phonePip);
-    else { try { if (window.location) window.location.href = "qingzhou://pip/state?enabled=" + (phonePip ? "1" : "0"); } catch(e){} }
+    const c = await api("/api/config", {method:"POST", headers:J, body: JSON.stringify({phone_overlay_enabled: !!on})});
+    phoneOverlay = !!c.phone_overlay_enabled;
+    if (window.QzFiles && typeof window.QzFiles.setOverlayEnabled === "function") window.QzFiles.setOverlayEnabled(phoneOverlay);
+    else if (on) showToast("悬浮小窗/悬浮球仅在 Android App 内可用", "warn");
     renderPhoneUi(null);
-    setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 700);
-    showToast(phonePip ? "画中画小窗已开启；离开轻舟时自动缩成系统画中画" : "画中画小窗已关闭", "ok");
+    setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 800);
+    showToast(phoneOverlay ? "悬浮小窗/悬浮球已开启；离开轻舟会显示悬浮球，点球展开小窗" : "悬浮小窗/悬浮球已关闭（已移除球与面板）", "ok");
   } catch(e) {
-    showToast("切换画中画小窗失败：" + e.message, "bad");
-    renderPhoneUi(null);
-  }
-}
-async function savePhoneShizuku(on){
-  try {
-    const c = await api("/api/config", {method:"POST", headers:J, body: JSON.stringify({phone_shizuku_enabled: !!on})});
-    phoneShizuku = !!c.phone_shizuku_enabled;
-    if (window.QzFiles && typeof window.QzFiles.setShizukuEnabled === "function") window.QzFiles.setShizukuEnabled(phoneShizuku);
-    else if (on) showToast("Shizuku 增强仅在 Android App 内可用", "warn");
-    renderPhoneUi(null);
-    setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 700);
-    showToast(phoneShizuku ? "Shizuku 增强已开启；请确认已安装并启动 Shizuku 后请求授权" : "Shizuku 增强已关闭（已解除监听，不保留后台调用）", "ok");
-  } catch(e) {
-    showToast("切换 Shizuku 增强失败：" + e.message, "bad");
+    showToast("切换悬浮小窗失败：" + e.message, "bad");
     renderPhoneUi(null);
   }
 }
@@ -3688,8 +3730,7 @@ async function loadConfig(){
   $("cfgTools").checked = !!c.tools_enabled;
   approvalMode = c.approval_mode || "cautious"; renderPermMode();
   renderPhoneUi(c);
-  syncPipNativeFromConfig(c);
-  syncShizukuNativeFromConfig(c);
+  syncOverlayNativeFromConfig(c);
   refreshPhoneState();
   if ($("cfgAutoMemory")) $("cfgAutoMemory").checked = !!c.auto_memory;
   if ($("cfgMemoryExpand")) $("cfgMemoryExpand").checked = c.memory_semantic_expand !== false;
@@ -4156,7 +4197,7 @@ async function reloadAfterBackupImport(res){
   sessionId = null; clearChat(); renderSessionSummary("", 0, 0); showEmpty(true); $("title").textContent = "轻舟";
   await loadWorkspaces();
   await loadConfig();
-  try { const cfgAfterImp = await api("/api/config"); syncPipNativeFromConfig(cfgAfterImp); syncShizukuNativeFromConfig(cfgAfterImp); renderPhoneUi(cfgAfterImp); } catch(e) {}
+  try { const cfgAfterImp = await api("/api/config"); syncOverlayNativeFromConfig(cfgAfterImp); renderPhoneUi(cfgAfterImp); } catch(e) {}
   await loadTodos(); await loadMemory(); await loadWorkspace(); await loadScheduler(); await loadNativeStatus();
   const d = await api("/api/sessions");
   if (d.sessions.length) await openSession(d.sessions[0].id); else await newSession();
@@ -6039,19 +6080,18 @@ if ($("cfgPhoneControl")) $("cfgPhoneControl").onchange = async function(){
   else renderPhoneUi(null);
 };
 if ($("cfgPhoneAuto")) $("cfgPhoneAuto").onchange = function(){ togglePhoneAuto($("cfgPhoneAuto").checked).catch(function(e){ showToast("切换高风险子开关失败：" + e.message, "bad"); }); };
-if ($("cfgPhonePip")) $("cfgPhonePip").onchange = function(){ savePhonePip($("cfgPhonePip").checked).catch(function(e){ showToast("切换画中画小窗失败：" + e.message, "bad"); }); };
-if ($("cfgPhoneShizuku")) $("cfgPhoneShizuku").onchange = function(){ savePhoneShizuku($("cfgPhoneShizuku").checked).catch(function(e){ showToast("切换 Shizuku 增强失败：" + e.message, "bad"); }); };
-if ($("btnPhoneShizukuOpen")) $("btnPhoneShizukuOpen").onclick = function(){
-  if (window.QzFiles && typeof window.QzFiles.openShizukuApp === "function") { window.QzFiles.openShizukuApp(); }
-  else showToast("Shizuku 仅在 Android App 内可用；请通过官方渠道自行安装官方 Shizuku", "warn");
+if ($("cfgPhoneOverlay")) $("cfgPhoneOverlay").onchange = function(){ savePhoneOverlay($("cfgPhoneOverlay").checked).catch(function(e){ showToast("切换悬浮小窗失败：" + e.message, "bad"); }); };
+if ($("btnPhoneOverlayPerm")) $("btnPhoneOverlayPerm").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.requestOverlayPermission === "function") { window.QzFiles.requestOverlayPermission(); setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 1200); }
+  else showToast("请在 Android 手机的「设置 → 显示在其他应用上层」中授权轻舟", "bad");
 };
-if ($("btnPhoneShizukuRequest")) $("btnPhoneShizukuRequest").onclick = function(){
-  if (!phoneShizuku) { showToast("请先开启 Shizuku 增强开关", "warn"); return; }
-  if (window.QzFiles && typeof window.QzFiles.requestShizukuPermission === "function") {
-    window.QzFiles.requestShizukuPermission();
-    showToast("已发起 Shizuku 授权请求，请在系统弹窗中允许；拒绝或服务未运行会显示原因", "ok");
-    setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 1200);
-  } else showToast("Shizuku 仅在 Android App 内可用", "warn");
+if ($("btnPhoneOverlayOpen")) $("btnPhoneOverlayOpen").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.openOverlayPanel === "function") { window.QzFiles.openOverlayPanel(); setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 900); }
+  else showToast("悬浮小窗仅在 Android App 内可用", "bad");
+};
+if ($("btnPhoneOverlayClose")) $("btnPhoneOverlayClose").onclick = function(){
+  if (window.QzFiles && typeof window.QzFiles.closeOverlayPanel === "function") window.QzFiles.closeOverlayPanel();
+  savePhoneOverlay(false).catch(function(e){ showToast("关闭悬浮小窗失败：" + e.message, "bad"); });
 };
 if ($("overlayStopPhone")) $("overlayStopPhone").onclick = function(){ savePhoneControl(false).catch(function(e){ showToast("停止操控失败：" + e.message, "bad"); }); };
 if ($("btnPhoneAccessibility")) $("btnPhoneAccessibility").onclick = function(){
@@ -6119,8 +6159,17 @@ window.addEventListener("resize", onViewportChange);
     return;
   }
   try {
-    if (d.sessions.length) await openSession(d.sessions[0].id);
-    else await newSession();
+    // v39: main + overlay share the server active session/workspace; only choose a first session
+    // when no shared active pointer exists (or it is stale).
+    let act = null;
+    try { act = await api("/api/ui/active"); } catch(e){}
+    if (act && act.active_session) {
+      try { await openSession(act.active_session, {fromShared:true}); } catch(e){}
+    }
+    if (!sessionId) {
+      if (d.sessions.length) await openSession(d.sessions[0].id);
+      else await newSession();
+    }
   } catch(e){
     const msg = String(e && e.message || e);
     if (msg.indexOf("CONN:") === 0){
@@ -6135,9 +6184,10 @@ window.addEventListener("resize", onViewportChange);
   try { await loadNativeStatus(); await loadScheduler(); } catch(e){}
   try { await refreshPhoneState(); } catch(e){}
   try {
-    window.addEventListener("focus", function(){ refreshPhoneState(); });
-    document.addEventListener("visibilitychange", function(){ if (!document.hidden) refreshPhoneState(); });
+    window.addEventListener("focus", function(){ refreshPhoneState(); try { refreshSharedActive(true); } catch(e){} });
+    document.addEventListener("visibilitychange", function(){ if (!document.hidden) { refreshPhoneState(); try { refreshSharedActive(true); } catch(e){} } });
   } catch(e){}
+  try { setInterval(function(){ if (!document.hidden && !streaming && !sharedApplying) refreshSharedActive(false); }, 1500); } catch(e){}
 })();
 </script>
 </body>

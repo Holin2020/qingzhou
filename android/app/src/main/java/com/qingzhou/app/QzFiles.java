@@ -54,7 +54,7 @@ public final class QzFiles {
     @JavascriptInterface
     public void setOverlayEnabled(final boolean on) {
         act.runOnUiThread(new Runnable() { @Override public void run() {
-            try { Toast.makeText(act, "旧悬浮小窗已退役，请在设置→对话→手机操控中开启系统画中画小窗", Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
+            try { QzOverlay.setEnabled(act, on); } catch (Throwable ignored) {}
         } });
     }
 
@@ -68,14 +68,14 @@ public final class QzFiles {
     @JavascriptInterface
     public void openOverlayPanel() {
         act.runOnUiThread(new Runnable() { @Override public void run() {
-            try { Toast.makeText(act, "旧悬浮小窗已退役，请开启系统画中画小窗", Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
+            try { QzOverlay.openPanel(act); } catch (Throwable ignored) {}
         } });
     }
 
     @JavascriptInterface
     public void closeOverlayPanel() {
         act.runOnUiThread(new Runnable() { @Override public void run() {
-            try { QzOverlay.disable(act); } catch (Throwable ignored) {}
+            try { QzOverlay.closePanel(act); } catch (Throwable ignored) {}
         } });
     }
 
@@ -84,30 +84,6 @@ public final class QzFiles {
     public void setPipEnabled(final boolean on) {
         act.runOnUiThread(new Runnable() { @Override public void run() {
             try { if (act instanceof MainActivity) ((MainActivity) act).setPipEnabledFromUi(on); } catch (Throwable ignored) {}
-        } });
-    }
-
-    /** v38: lazy Shizuku preference sync; false removes SDK listeners without loading SDK when never enabled. */
-    @JavascriptInterface
-    public void setShizukuEnabled(final boolean on) {
-        act.runOnUiThread(new Runnable() { @Override public void run() {
-            try { QzShizuku.setEnabled(act.getApplicationContext(), on); } catch (Throwable ignored) {}
-        } });
-    }
-
-    /** v38: narrow Shizuku authorization request (official SDK requestPermission, main thread). */
-    @JavascriptInterface
-    public void requestShizukuPermission() {
-        act.runOnUiThread(new Runnable() { @Override public void run() {
-            try { QzShizuku.requestPermissionFromUi(act, QzShizuku.isEnabled()); } catch (Throwable ignored) {}
-        } });
-    }
-
-    /** v38: open user-installed Shizuku app; never downloads/installs/bundles it. */
-    @JavascriptInterface
-    public void openShizukuApp() {
-        act.runOnUiThread(new Runnable() { @Override public void run() {
-            try { QzShizuku.openShizukuApp(act); } catch (Throwable ignored) {}
         } });
     }
 

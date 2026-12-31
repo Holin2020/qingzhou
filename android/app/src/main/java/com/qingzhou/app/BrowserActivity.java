@@ -56,6 +56,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        try { MainActivity.suppressPipForInternalNavigation(); } catch (Throwable ignored) {}
         buildUi();
     }
 
@@ -169,6 +170,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        try { QzOverlay.onAppForeground(this); } catch (Throwable ignored) {}
         try {
             if (session == null) session = BrowserSession.ensure(this);
             else { BrowserSession cur = BrowserSession.get(); if (cur != null) session = cur; }
@@ -186,6 +188,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onPause() {
         if (session != null) session.onUiPause(this);
+        try { QzOverlay.onAppBackground(this); } catch (Throwable ignored) {}
         super.onPause();
     }
 

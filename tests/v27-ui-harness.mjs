@@ -348,7 +348,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
       if (!r.ok) throw new Error(t || ("HTTP " + r.status));
       return t ? JSON.parse(t) : null;
     };
-    assert(!!byId.cfgPhoneControl && !byId.cfgPhoneControl.checked && !!byId.cfgPhoneAuto && byId.cfgPhoneAuto.disabled && byId.phoneBanner.hidden && html.includes("手机操控（Android）") && html.includes("模型将能看到手机屏幕内容并模拟操作；屏幕内容会发给当前云端模型 Provider") && html.includes("允许自动操作屏幕（高风险）") && html.includes("Shizuku（可选）") && html.includes("暂未接入"), "v30 phone settings section exists with master default off, danger sub-switch disabled and banner hidden");
+    assert(!!byId.cfgPhoneControl && !byId.cfgPhoneControl.checked && !!byId.cfgPhoneAuto && byId.cfgPhoneAuto.disabled && byId.phoneBanner.hidden && html.includes("手机操控（Android）") && html.includes("模型将能看到手机屏幕内容并模拟操作；屏幕内容会发给当前云端模型 Provider") && html.includes("允许自动操作屏幕（高风险）") && !html.includes("Shizuku") && html.includes("悬浮小窗 / 悬浮球"), "v30 phone settings section exists with master default off, danger sub-switch disabled and banner hidden");
     let qzPhoneCalls = [];
     ctx.QzFiles = {
       openAccessibilitySettings: function(){ qzPhoneCalls.push("accessibility"); },
@@ -376,7 +376,7 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
     cPhone30 = await ctx.__api.api("/api/config");
     assert(cPhone30.phone_control_enabled === true && byId.cfgPhoneControl.checked && !byId.phoneBanner.hidden && byId.phoneBadge.textContent.includes("已开启"), "v30 confirming enables phone control and shows active banner/badge");
     assert(html.includes("轻舟正在操控手机") && html.includes("停止操控") && !!byId.btnPhoneStopBanner && !byId.phoneBanner.hidden, "v30 active phone banner shows 轻舟正在操控手机 with stop button");
-    assert(byId.phoneAccessibilityStatus.textContent.length > 0 && (byId.phoneShizukuStatus.textContent.includes("未启用") || byId.phoneShizukuStatus.textContent.includes("仅 Android")), "v30 phone status rows render accessibility/projection/Shizuku states");
+    assert(byId.phoneAccessibilityStatus.textContent.length > 0 && byId.phoneBridgeStatus.textContent.length > 0 && !/shizuku/i.test(html), "v30 phone status rows render accessibility/bridge states (Shizuku removed in v39)");
     // danger sub-switch is enabled only in full mode and off by default
     assert(byId.cfgPhoneAuto.disabled && !byId.cfgPhoneAuto.checked, "v30 dangerous auto-operate sub-switch stays disabled outside full mode");
     await apiPost30("/api/config", { approval_mode: "full", confirm_full: true });

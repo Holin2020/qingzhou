@@ -108,16 +108,8 @@ public class MainActivity extends Activity {
             a.updatePipParams();
         }
     }
-    /** Best-effort: called by QzPhoneBridge before launching an external app when PiP is enabled. */
-    static void enterPipBeforeExternalLaunch(Context ctx) {
-        final MainActivity a = currentActivity;
-        if (a == null || !a.pipEnabled || !a.pipSupported || a.pipActive || a.web == null) return;
-        final CountDownLatch latch = new CountDownLatch(1);
-        a.runOnUiThread(new Runnable() { @Override public void run() {
-            try { a.tryEnterPip(true); } catch (Throwable ignored) {} finally { latch.countDown(); }
-        } });
-        try { latch.await(600, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
-    }
+    /** v39: PiP auto-entry is retired; overlay ball/panel is the primary cross-app chat. */
+    static void enterPipBeforeExternalLaunch(Context ctx) { /* no-op */ }
 
     private interface Callback { void onReady(int port, String token); void onError(String message); }
 
@@ -133,7 +125,6 @@ public class MainActivity extends Activity {
         // the process with an old prefs=true must not auto-enter PiP before confirmation.
         pipEnabled = false;
         try { getSharedPreferences(PIP_PREFS, MODE_PRIVATE).edit().putBoolean("enabled", false).apply(); } catch (Throwable ignored) {}
-        try { QzOverlay.disable(this); } catch (Throwable ignored) {}
         handleLaunchIntent(getIntent());
         TextView status = new TextView(this);
         status.setText("正在启动本地核心…");
@@ -252,8 +243,10 @@ public class MainActivity extends Activity {
         foreground = true;
         currentActivity = this;
         suppressPip = false;
+        try { QzOverlay.onAppForeground(this); } catch (Throwable ignored) {}
         updatePipParams();
         deliverPipStateToWeb();
+        refreshSharedSessionInWeb();
         if (corePort > 0 && coreToken != null) refreshPipConfigFromCore(corePort, coreToken);
     }
 
@@ -277,10 +270,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        // Legacy (< Android 12) path; Android 12+ uses setAutoEnterEnabled in updatePipParams().
-        if (Build.VERSION.SDK_INT < 31 && pipEnabled && pipSupported && !pipActive && !suppressPip && web != null && !isFinishing()) {
-            tryEnterPip(false);
-        }
+        // v39: no automatic PiP entry; overlay ball appears via onPause/onAppBackground.
+    }
+
+    private void refreshSharedSessionInWeb() {
+        try {
+            if (web != null) web.evaluateJavascript("(function(){try{if(window.qzRefreshShared)window.qzRefreshShared();}catch(e){}})()", null);
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -313,7 +309,8 @@ public class MainActivity extends Activity {
         try {
             PictureInPictureParams.Builder b = pipBuilder();
             if (Build.VERSION.SDK_INT >= 31) {
-                b.setAutoEnterEnabled(pipEnabled && pipSupported && !pipActive && !suppressPip && web != null);
+                // v39: PiP is retired; never auto-enter. Kept only as harmless legacy API state.
+                b.setAutoEnterEnabled(false);
                 b.setSeamlessResizeEnabled(true);
             }
             setPictureInPictureParams(b.build());
@@ -395,6 +392,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         foreground = false;
+        // v39 review: do NOT reuse PiP's suppressPip for the overlay background decision. Internal
+        // navigation (browser/settings/permission/file chooser) may keep suppressPip=true, but
+        // overlay onAppForeground from our own Activities hides the ball again; system Settings
+        // (SYSTEM_ALERT_WINDOW grant) followed directly by Home must still surface the ball.
+        try { QzOverlay.onAppBackground(this); } catch (Throwable ignored) {}
         super.onPause();
     }
 

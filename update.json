@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 38,
-  "versionName": "0.38.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v38/qingzhou-v38.apk",
+  "versionCode": 39,
+  "versionName": "0.39.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v39/qingzhou-v39.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v38/qingzhou-v38.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v38/qingzhou-v38.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v39/qingzhou-v39.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v39/qingzhou-v39.apk"
   ],
-  "sha256": "019eb7066ef9ce0b14b5e5e04a7a8bb09bcebc191fdd6cc262e5e109c42c3635",
-  "size": 3643606,
-  "notes": "轻舟 v38 已签名更新（0.38.0 / versionCode 38）\n- Shizuku 轻量可选增强（默认关闭，仅截图兜底）：只内置官方客户端 SDK 13.1.5（api/provider/aidl/shared 4 个 jar 共 59,562 字节），不包含/不下载/不捆绑/不安装 Shizuku 本体或服务；不新增 Service/FGS/进程/轮询线程，关闭时不调用 SDK、不注册监听；仅必要 ShizukuProvider 声明与自定义签名级权限 moe.shizuku.manager.permission.API_V23（非危险权限）。\n- 设置→手机操控显示 Shizuku 状态（未启用/未安装/已安装未运行/未授权/已授权/不可用）及版本；按钮打开 Shizuku App（未安装仅提示官方渠道，不自动下载）、显示安装/无线调试或 ADB 启动及每次重启需重新激活的引导、请求授权；关闭开关移除监听并清状态；备份导入强制关闭；新增 phone_shizuku_enabled 默认 false。\n- 仅做固定白名单 screencap 兜底：phone_screenshot 原无障碍/MediaProjection 路径优先；仅原路径失败且 Shizuku 已启用并授权时，通过 Shizuku 新进程执行固定命令 /system/bin/screencap -p（无 shell/-c/用户可控命令/参数），超时 15s 中止，stdout 4MB 上限，临时 PNG 校验后读取并清理，仍走 4MB/PNG/工作区路径校验；PiP 活动时同步刷新 bounds 并黑块遮罩（真实屏幕尺寸）；失败/未授权给组合中文错误且不写文件；不暴露 shell/root，不改变审批/审计/高风险规则。\n- 同包名同签名（52c35c6f…936761）覆盖升级，versionCode 38 / versionName 0.38.0；APK 3,643,606 bytes（较 v37 +32,768 bytes，≤150KB）；权限 13 项（仅新增 Shizuku 自定义签名级权限，无新危险权限）。\n- 验证：Rust 272 单测 / acceptance 755 项 / UI 47+47+27+24+58+70+82+97 / Edge 13+8+11+5+10+20+6 通过；真机 Shizuku 安装/无线调试或 ADB 激活/重启重激活/授权弹窗/binder 死亡/screencap 输出与 OEM 差异/PiP 遮罩需安装确认。\n- 已知限制：Shizuku 仅可选截图兜底，不提供任意 shell、Root 或更多能力；默认关闭；用户需自行安装并激活 Shizuku；无 Shizuku 时无障碍+MediaProjection 路径照常。",
+  "sha256": "2cbc9a01cc5c8e87d9b370dc78680e174bef2cc78819ecde3a21612d3bfa69ac",
+  "size": 3619030,
+  "notes": "轻舟 v39 已签名更新（0.39.0 / versionCode 39）\n- PiP 退场：用户真机反馈 v37 系统 PiP 缩成挤压不可操作小窗，不再推荐/默认自动进入；移除 PiP 主入口，自动进 PiP 全部停用（setAutoEnterEnabled=false/enterPip no-op）；旧 phone_pip_enabled=true 升级迁移为 phone_overlay_enabled=true 且 pip=false，备份导入强制关闭 PiP/overlay。\n- 恢复并改进自制悬浮球 + 紧凑聊天小窗（默认关，独立于手机操控总开关）：SYSTEM_ALERT_WINDOW（权限仍 12）引导；开启后离开轻舟/Home/切 App/phone_open_app 自动只显示悬浮球（不自动展开），回前台自动隐藏（面板开着保留）；悬浮球 56dp 圆形轻舟 App 图标（非文字/emoji），可拖动/贴边/记忆；点球展开 280×380dp 紧凑面板（可拖动/缩放/记忆，220×260 最小，屏宽高上限），可收起回球/关闭；面板 WebView 可聚焦输入、系统输入法可弹出（ADJUST_RESIZE+IME insets+visualViewport 兜底），收起不销毁保草稿；读屏/截屏/动作前隐藏球窗（fail-closed，finally 恢复）并过滤所有自身包节点。\n- 主界面↔小窗共享当前会话/工作区：服务端 /api/ui/active 共享指针（校验/原子写），两页面 boot 读共享指针不再各挑 sessions[0]；切换会话/工作区双端跟随，1.5s 轮询+focus/visibility/qzOverlayShown 刷新；/api/chat 原子 start_if_idle 预占，并发/慢流返回 409，前端保留草稿/移除乐观气泡/重载权威历史，快速双击也只发一次；主/小窗消息只存一次不丢不重。\n- 彻底移除 Shizuku（用户要求：未安装 Shizuku 时用不了）：删除 QzShizuku/QzShizukuProvider/4 个 SDK jar、Manifest provider/权限/queries package、UI 设置/JS、Rust 配置/兜底/测试；权限 13→12，无 Shizuku 残留。\n- 复核修复：send() await 前同步上锁+服务端返回 SSE 前原子预占（SSE error 忙也恢复草稿/历史）；权限授予后直接从系统设置按 Home 悬浮球通过 watchdog 出现；面板关闭等待核心 /api/config 确认 2xx 后才销毁（失败保留面板）；旧悬浮窗 56dp 图标/尺寸/焦点。\n- 轻量：APK 3,619,030 bytes（较 v38 减少 24,576 bytes）；同包名同签名（52c35c6f…936761）覆盖升级，versionCode 39 / 0.39.0；权限 12 项（SYSTEM_ALERT_WINDOW 保留，其余同 v37 前，无 Shizuku 自定义权限）。\n- 验证：Rust 272 单测 / acceptance 753 项 / UI DOM harness + v27 47 + v31 47 + v32 27 + v33 24 + v35 62 + v36 74 + v37/v38 DONE + v39 overlay DOM harness / Edge v39 14 + v35 11 + v36 5 全部通过；javac 129 classes/aapt2 通过。\n- 真机待确认：SYSTEM_ALERT_WINDOW 授权流程/Android12+ 覆盖层与 FGS 限制；自动出球/回前台隐藏/面板保留；图标观感/拖动贴边/尺寸记忆；输入法聚焦/软键盘遮挡；主↔小窗同步时延/流式刷新；读屏排除/截图无球窗/点击不误触；OEM 后台限制/通知保活。",
   "published_at": "2026-12-31",
   "min_version": "0.20.0"
 }

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.qingzhou.app"
-    android:versionCode="38"
-    android:versionName="0.38.0">
+    android:versionCode="39"
+    android:versionName="0.39.0">
 
     <!-- Network + notifications/background scheduling (v12+) + launcher icon (v13). No storage, accessibility, contacts or telephony. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -20,8 +20,6 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- v35: floating chat overlay uses the special overlay permission (user-granted via system settings; not a runtime dangerous permission). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- v38: optional Shizuku client custom signature permission (from provider AAR; NOT an Android dangerous permission). -->
-    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <!-- v36 P0: Android 11+ package visibility for phone_open_app launcher resolution. -->
     <queries>
@@ -29,7 +27,6 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
     <application
@@ -40,16 +37,6 @@
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-
-        <!-- v38: optional Shizuku client provider (from provider AAR; no Shizuku app/service bundled). -->
-        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
-        <provider
-            android:name=".QzShizukuProvider"
-            android:authorities="com.qingzhou.app.shizuku"
-            android:multiprocess="false"
-            android:enabled="true"
-            android:exported="true"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <activity
             android:name=".MainActivity"

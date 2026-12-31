@@ -177,6 +177,16 @@ impl RunRegistry {
         flag
     }
 
+    /// v39: atomic per-session serialization for shared main/overlay pages. Returns None if a
+    /// run is already active for this session (busy) instead of cancelling/replacing it.
+    pub fn start_if_idle(&self, session_id: &str) -> Option<Arc<AtomicBool>> {
+        let mut g = self.cancels.lock().unwrap();
+        if g.contains_key(session_id) { return None; }
+        let flag = Arc::new(AtomicBool::new(false));
+        g.insert(session_id.to_string(), flag.clone());
+        Some(flag)
+    }
+
     pub fn finish(&self, session_id: &str) {
         self.cancels.lock().unwrap().remove(session_id);
     }
@@ -602,6 +612,20 @@ pub async fn run_chat_with(
     run_chat_with_mode(ctx, session_id, user_text, attachments, tx, false).await
 }
 
+/// v39 review: run a chat turn whose per-session cancel slot was already atomically reserved by
+/// the HTTP handler via RunRegistry::start_if_idle (guarantees the second concurrent request
+/// gets HTTP 409 before SSE instead of racing the check/start). The runner owns finishing the slot.
+pub async fn run_chat_with_reserved(
+    ctx: Arc<AgentCtx>,
+    session_id: String,
+    user_text: String,
+    attachments: Vec<crate::store::Attachment>,
+    tx: mpsc::UnboundedSender<UiEvent>,
+    cancel: Arc<AtomicBool>,
+) -> ChatOutcome {
+    run_chat_after_start(ctx, session_id, user_text, attachments, tx, cancel, false).await
+}
+
 async fn run_chat_with_mode(
     ctx: Arc<AgentCtx>,
     session_id: String,
@@ -610,7 +634,27 @@ async fn run_chat_with_mode(
     tx: mpsc::UnboundedSender<UiEvent>,
     read_only: bool,
 ) -> ChatOutcome {
-    let cancel = ctx.registry.start(&session_id);
+    let cancel = match ctx.registry.start_if_idle(&session_id) {
+        Some(c) => c,
+        None => {
+            let msg = "该会话正在生成中，请等待完成或先停止后再发送".to_string();
+            send(&tx, UiEvent::Error(msg.clone()));
+            send(&tx, UiEvent::Done);
+            return ChatOutcome { cancelled: false, error: Some(msg) };
+        }
+    };
+    run_chat_after_start(ctx, session_id, user_text, attachments, tx, cancel, read_only).await
+}
+
+async fn run_chat_after_start(
+    ctx: Arc<AgentCtx>,
+    session_id: String,
+    user_text: String,
+    attachments: Vec<crate::store::Attachment>,
+    tx: mpsc::UnboundedSender<UiEvent>,
+    cancel: Arc<AtomicBool>,
+    read_only: bool,
+) -> ChatOutcome {
     let result = run_chat_inner(&ctx, &session_id, &user_text, &attachments, &tx, &cancel, read_only).await;
     ctx.registry.finish(&session_id);
     match result {

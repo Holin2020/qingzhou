@@ -250,9 +250,6 @@ public final class QzPhoneBridge {
         if ("POST".equals(method) && "/overlay/hide".equals(path)) return QzOverlay.bridgeHide(app);
         if ("POST".equals(method) && "/overlay/restore".equals(path)) return QzOverlay.bridgeRestore(app);
         if ("POST".equals(method) && "/overlay/status".equals(path)) return QzOverlay.status(app);
-        if (path != null && path.startsWith("/shizuku/")) {
-            return QzShizuku.route(app, path, body);
-        }
         if (path != null && path.startsWith("/browser/")) {
             return BrowserActivity.bridgeRoute(app, path, body);
         }
@@ -283,9 +280,6 @@ public final class QzPhoneBridge {
         o.put("media_projection_active", QzScreenCapture.isActive());
         o.put("media_projection_per_capture", true);
         o.put("media_projection_error", QzScreenCapture.lastError());
-        o.put("shizuku_available", false);
-        o.put("shizuku_running", false);
-        o.put("shizuku_authorized", false);
         o.put("foreground_package", QzAccessibilityService.getLastPackage());
         o.put("foreground_activity", QzAccessibilityService.getLastActivity());
         o.put("window_title", QzAccessibilityService.getLastTitle());
@@ -468,7 +462,6 @@ public final class QzPhoneBridge {
         if (launch == null) return jsonError("应用没有可启动的界面或尚未安装：" + target);
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
-            MainActivity.enterPipBeforeExternalLaunch(app);
             app.startActivity(launch);
         } catch (Throwable t) {
             return jsonError("打开应用失败（系统可能限制后台启动）：" + QzAccessibilityService.safeMsg(t));

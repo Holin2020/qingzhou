@@ -22,8 +22,9 @@
 - v34 起为 **热修复版本（0.34.0 / versionCode 34）**：修复 v30 起遗留的 index.html 头部结构 bug——v30 追加手机操控 CSS 时把 11 条规则写在了 </style> 之后、</head> 之前，浏览器把原始 CSS 当正文显示，升级 v30–v33 会整页显示 CSS、App 不可用。v34 把 #phoneGroup .phone-status-grid 到 .phone-banner .btn 全部移回 <style>…</style> 内（修复后 </style> 在 814 行、</head> 在 815 行）；不改变功能逻辑/权限/主题/JS。新增 HTML head 结构静态校验与 Edge 390×844 真实 core 页面回归。详见下文「v34」。
 - v35 起包含 **手机操控高风险误判修复（P0）**、**审批允许/拒绝按钮固定可见（P0-2）** 与 **悬浮聊天小窗**：com.qingzhou.app 自身界面（主界面/悬浮小窗/BrowserActivity）绝不作为高风险拦截对象；普通 App 只拦明确危险确认场景（安装/支付/清除数据/权限授予的短语+确认按钮或对话框结构），不再因单个「权限/授权/授予/安装/删除/支付」字误报；phone_open_app 只校验目标包名/应用名，不检查当前屏幕。审批「允许/拒绝」操作区移出可滚动 .step-detail，作为审批 step 内同级固定区域，长参数不再把按钮顶到滚动区底部。新增悬浮小窗（默认关，系统「显示在其他应用上层」特殊权限；独立于手机操控总开关；复用现有核心会话/API，无 QzFiles/JS 接口；每次 phone_snapshot/screenshot/动作前自动隐藏并在 finally 恢复；快照排除轻舟自身小窗节点）。复核又加固：审批在长 trace 的 .steps 滚动容器中自动滚到底显示按钮；安装确认短语允许确定/确认/继续按钮；phone_open_app(app_name) 先经 Android resolve_app 解析包名再由 Rust 拒绝敏感系统包；悬浮小窗隐藏失败/超时对所有 phone 工具 fail-closed（仍 finally restore），agent 隐藏期间 sync/show 不会提前恢复。详见下文「v35」。
 - v36 起新增 **download_file 下载能力**与 **浏览器重做（地址栏/最近浏览历史/后台保活/受控手动下载）**：download_file 仅公网 https，SSRF+逐跳 DNS 固定，流式保存二进制到当前工作区 downloads/<安全文件名>（默认上限 20MB/硬上限 50MB，重名自动加后缀不覆盖，返回路径/字节/MIME/SHA-256，不自动打开/执行/安装，内容不写会话/审计）；谨慎每次确认、auto 按 approve_network 规则、full 自动允许写审计、定时任务禁用；提交改为原子 no-replace（Linux/Android hard_link、Windows MoveFileExW 不覆盖、CSPRNG 128 位 create_new 临时文件），修复检查后创建同名文件的 TOCTOU。浏览器顶栏新增可编辑地址栏（https/域名/自动补 https/搜索词）、前进后退/刷新停止/进度/标题/历史/清除/关闭；最近浏览历史 ≤20 条存 app 私有 SharedPreferences（过滤敏感 query，不写日志），输入选项气泡显示「继续上次浏览」；后台用 BrowserForegroundService 保活并显示「轻舟正在使用浏览器」通知（查看/停止），切后台/回聊天仍可 snapshot/click/type/scroll/历史操作，后台截图明确报错不保存空白；手动下载经 App 自有 Rust 核心 loopback `/api/browser-download`（token+127.0.0.1；与 download_file 同套 https/SSRF/逐跳重定向重校验/DNS 全地址校验+pin/无代理/流式硬上限 200MB/临时文件清理/原子不覆盖，目标严格限定 App 专属外部 Download 目录），不再使用 Android DownloadManager，无新增权限；详见下文「v36」。
-- v37 起以 **Android 系统画中画（PiP）为主方案** 重做跨 App 聊天小窗，并退役旧悬浮小窗：设置→对话→手机操控新增「画中画小窗（系统 PiP 跨 App 聊天）」（`phone_pip_enabled`，默认关；无 PiP 设备禁用并显示原因）；开启后按 Home/最近任务或 phone_open_app 打开其他 App 时自动进入 9:16 系统 PiP（Android 12+ `setAutoEnterEnabled`，旧版本 `onUserLeaveHint`），复用同一个 MainActivity/WebView/会话/SSE，不再有第二 WebView/会话不同步；PiP 内输入框可打字（软键盘在窗口外）并发送，展开回全屏恢复完整 UI；浏览器/设置/权限页等应用内 Activity 不误触发 PiP。旧 `phone_overlay_enabled=true` 升级自动迁移为 `phone_pip_enabled=true` 并强制关闭旧 overlay；旧悬浮窗 UI 入口移除、QzOverlay 不再 sync/自动显示（文件保留用于 fail-closed hide/restore 安全回归），备份导入强制两者 false。读屏排除所有轻舟自身包/PiP 节点并优先选非自身目标 App，只有自身窗口时明确报无目标；手势/点击/输入若与 PiP 区域相交拒绝并提示先收起/展开 PiP；截图对 PiP 区域画黑矩形遮罩并返回「已遮罩画中画区域」，无法取得区域时报错不返回带小窗截图。`phone_open_app` 应用名匹配增强（NFKC 全半角/trim/空白/大小写/精确优先，多候选返回候选包名列表且不启动），打开外部 App 前 best-effort 进入 PiP，保留解析后敏感包拦截。Manifest 仅加 PiP 属性/configChanges，无新增权限（仍 12 项）。详见下文「v37」。v37 复核修复：own_only 空包名与 root==null 未知窗口均 fail-closed 拒绝全部坐标/输入/按键/等待动作；PiP bounds 在每次 status/snapshot/截图前主线程同步重算并用真实屏幕尺寸换算遮罩；PiP 有效但 bounds 无效时动作 fail-closed；MainActivity onCreate 不再信任旧 SharedPreferences，核心确认后才启用 PiP，导入/配置重载立即同步原生。
-- v38 起新增 **Shizuku 轻量可选增强（默认关闭，仅截图兜底）**：只内置官方客户端 SDK 13.1.5（api/provider 及其 aidl/shared 类，android/libs 共 4 个 jar 59,562 字节；不包含也不下载/捆绑/安装 Shizuku 本体或服务）。配置 phone_shizuku_enabled 默认 false，备份导入强制 false；关闭时不调用 SDK/不注册监听、无 Service/轮询/常驻线程（仅必要 ContentProvider 声明由系统实例化）。设置→手机操控显示 Shizuku 状态（未启用/未安装/已安装未运行/未授权/已授权/不可用），提供打开 Shizuku App、官方 SDK 请求授权与无线调试/ADB/重启需重新激活引导；拒绝/服务死亡/binder 断开有中文提示并刷新。开启且已授权时，仅当无障碍/MediaProjection 截图不可用才走核心 /shizuku/screencap 兜底：Java 通过 Shizuku 服务新建进程执行唯一固定 argv /system/bin/screencap -p（无 shell、无用户参数、不暴露给模型），流式读取上限 4MB、写 app 私有 cache 临时文件后读回校验 PNG/4MB（finally 删除），PiP 活动时用刷新 bounds 与真实屏幕尺寸画黑块遮罩；失败保留原错误并明确 Shizuku 原因，主路径成功不调用 Shizuku；手机操控总开关关闭时不执行。Rust phone_status 与 /api/phone/state 返回 shizuku 状态扁平字段（无 token）。无新增危险权限（仅合并 provider 自定义签名权限 moe.shizuku.manager.permission.API_V23，uses-permission 12→13）；dex 增量实测 53,136 字节，低于 150KB 限额；Shizuku 官方包名 moe.shizuku.privileged.api（由 SDK 常量 ShizukuProvider.MANAGER_APPLICATION_ID 取得）。详见下文「v38」。
+- v37（**v39 已退场实测不可用**）曾以 Android 系统 PiP 为主方案并退役旧悬浮小窗：设置→对话→手机操控新增「画中画小窗（系统 PiP 跨 App 聊天）」（`phone_pip_enabled`，默认关；无 PiP 设备禁用并显示原因）；开启后按 Home/最近任务或 phone_open_app 打开其他 App 时自动进入 9:16 系统 PiP（Android 12+ `setAutoEnterEnabled`，旧版本 `onUserLeaveHint`），复用同一个 MainActivity/WebView/会话/SSE，不再有第二 WebView/会话不同步；PiP 内输入框可打字（软键盘在窗口外）并发送，展开回全屏恢复完整 UI；浏览器/设置/权限页等应用内 Activity 不误触发 PiP。旧 `phone_overlay_enabled=true` 升级自动迁移为 `phone_pip_enabled=true` 并强制关闭旧 overlay；旧悬浮窗 UI 入口移除、QzOverlay 不再 sync/自动显示（文件保留用于 fail-closed hide/restore 安全回归），备份导入强制两者 false。读屏排除所有轻舟自身包/PiP 节点并优先选非自身目标 App，只有自身窗口时明确报无目标；手势/点击/输入若与 PiP 区域相交拒绝并提示先收起/展开 PiP；截图对 PiP 区域画黑矩形遮罩并返回「已遮罩画中画区域」，无法取得区域时报错不返回带小窗截图。`phone_open_app` 应用名匹配增强（NFKC 全半角/trim/空白/大小写/精确优先，多候选返回候选包名列表且不启动），打开外部 App 前 best-effort 进入 PiP，保留解析后敏感包拦截。Manifest 仅加 PiP 属性/configChanges，无新增权限（仍 12 项）。详见下文「v37」。v37 复核修复：own_only 空包名与 root==null 未知窗口均 fail-closed 拒绝全部坐标/输入/按键/等待动作；PiP bounds 在每次 status/snapshot/截图前主线程同步重算并用真实屏幕尺寸换算遮罩；PiP 有效但 bounds 无效时动作 fail-closed；MainActivity onCreate 不再信任旧 SharedPreferences，核心确认后才启用 PiP，导入/配置重载立即同步原生。
+- v38 曾新增 **Shizuku 轻量可选增强（默认关闭，仅截图兜底）**（**v39 已按用户反馈彻底移除**，不再包含 SDK/Provider/权限/设置）：只内置官方客户端 SDK 13.1.5（api/provider 及其 aidl/shared 类，android/libs 共 4 个 jar 59,562 字节；不包含也不下载/捆绑/安装 Shizuku 本体或服务）。配置 phone_shizuku_enabled 默认 false，备份导入强制 false；关闭时不调用 SDK/不注册监听、无 Service/轮询/常驻线程（仅必要 ContentProvider 声明由系统实例化）。设置→手机操控显示 Shizuku 状态（未启用/未安装/已安装未运行/未授权/已授权/不可用），提供打开 Shizuku App、官方 SDK 请求授权与无线调试/ADB/重启需重新激活引导；拒绝/服务死亡/binder 断开有中文提示并刷新。开启且已授权时，仅当无障碍/MediaProjection 截图不可用才走核心 /shizuku/screencap 兜底：Java 通过 Shizuku 服务新建进程执行唯一固定 argv /system/bin/screencap -p（无 shell、无用户参数、不暴露给模型），流式读取上限 4MB、写 app 私有 cache 临时文件后读回校验 PNG/4MB（finally 删除），PiP 活动时用刷新 bounds 与真实屏幕尺寸画黑块遮罩；失败保留原错误并明确 Shizuku 原因，主路径成功不调用 Shizuku；手机操控总开关关闭时不执行。Rust phone_status 与 /api/phone/state 返回 shizuku 状态扁平字段（无 token）。无新增危险权限（仅合并 provider 自定义签名权限 moe.shizuku.manager.permission.API_V23，uses-permission 12→13）；dex 增量实测 53,136 字节，低于 150KB 限额；Shizuku 官方包名 moe.shizuku.privileged.api（由 SDK 常量 ShizukuProvider.MANAGER_APPLICATION_ID 取得）。详见下文「v38」。
+- v39 起 **PiP 退场，恢复并改进「悬浮球 + 紧凑聊天面板」为跨 App 聊天主方案**：用户真机反馈 v37 PiP 被压成不可操作的小窗（系统 OEM freeform 无公共 API 可强制进入），v39 取消 PiP 主入口/自动进入/外启前 enterPip，仅保留实验性代码且默认关闭；升级迁移 phone_pip_enabled=true → phone_overlay_enabled=true 并强制 pip=false，备份导入强制两者关闭。设置→对话→手机操控恢复独立总开关「悬浮小窗 / 悬浮球（跨 App 聊天）」（phone_overlay_enabled 默认关，需用户授予 SYSTEM_ALERT_WINDOW；关闭手机操控总开关仍可聊天）；开启后离开轻舟或模型打开其他 App 只出现 56dp 圆形轻舟 App 图标悬浮球（ImageView + R.mipmap.ic_launcher，可拖动贴边记忆位置），不自动展开；回到轻舟前台自动隐球（面板已开则保留）；点球才展开紧凑面板（默认 280×380dp，可拖动/缩放并记忆，可收起回球/关闭）。球 FLAG_NOT_FOCUSABLE，面板可聚焦 + ADJUST_RESIZE + IME insets 监听，WebView 收起不销毁保留草稿/消息。主界面与悬浮页通过服务端 /api/ui/active 共享当前会话/工作区（持久化 ui_active.json、校验工作区、1.5s 轮询+focus/visibility/面板打开刷新），同一会话并发发送由后端串行注册表返回 409 忙，前端保留草稿并移除乐观气泡不重复不丢消息。每次 snapshot/screenshot/动作前自动移除球+面板并 fail-closed，finally 恢复，读屏排除全部 com.qingzhou.app 窗口。同版按用户要求**彻底移除 Shizuku**（UI/Java QzShizuku+Provider/SDK jars/Manifest provider/API_V23/query/Rust 配置与截图兜底/构建脚本 SDK libs），权限 13→12。详见下文「v39」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 任务收尾清理（长期规范）
@@ -67,7 +68,7 @@
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v38 更新清单（指向 GitHub Release 的 qingzhou-v38.apk；SHA-256/大小已随签名 APK 核对）
+    update.json            v39 更新清单（指向 GitHub Release 的 qingzhou-v39.apk；SHA-256/大小已随签名 APK 核对）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -81,7 +82,7 @@
 
 ## 测试
 
-    cd core && cargo test                      # 272 个单测（v38）
+    cd core && cargo test                      # 272 个单测（v39）
     node tests/acceptance.mjs                  # 端到端验收 755 项（v38；用假模型 + 本地 mock 手机/浏览器/MCP/扩展注册表，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
     node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27–v30 权限模式 / Office / 手机操控设置 UI 专项（47 PASS）
@@ -306,7 +307,7 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
 
 ### E. 测试（实际）
 
-- cd core && cargo test --offline：272 passed / 0 failed（v37 270 项全保留/旧状态断言更新 + v38 2 项：Shizuku 配置默认/开关/状态四态且关闭零桥调用、未授权/主路径成功/总开关关闭不调用 Shizuku；启用+授权主路径失败时固定 /shizuku/screencap 兜底保存 PNG 与组合错误）。
+- cd core && cargo test --offline：272 passed / 0 failed（v39：旧单测按 PiP 退场/Shizuku 移除更新 + v39 新增配置迁移/共享会话/并发原子预占等；原 v38 Shizuku 2 项已移除）：Shizuku 配置默认/开关/状态四态且关闭零桥调用、未授权/主路径成功/总开关关闭不调用 Shizuku；启用+授权主路径失败时固定 /shizuku/screencap 兜底保存 PNG 与组合错误）。
 - node tests/acceptance.mjs：755/755 passed（v37 739 项全保留/版本权限夹具更新 + v38 16 项：默认未启用零 /shizuku 调用、非布尔拒绝、四状态映射、启用+授权主失败兜底成功保存 PNG、关闭零调用保留原错误、启用未授权组合错误、主开关关闭拒绝且零调用、Manifest provider/API_V23/权限 13 无危险权限/版本 38、QzShizuku 固定 argv 无 Runtime/ProcessBuilder/监听/超时/清理/PiP 遮罩、包名 ShizukuProvider.MANAGER_APPLICATION_ID 与 QzShizukuProvider 禁用自动 Sui 静态断言、Java/Rust 集成、UI 契约、4 个 jar 共 59,562 字节与 build 脚本/版本）。
 - UI：t/run-ui-harness-v38.mjs -> ui-dom HARNESS DONE；v27 47、v31 47、v32 27、v33 24、v35 58、v36 70、v37 82、新增 v38 专项 97 PASS（v37 82 回归 + Shizuku 元素/四状态/无桥降级/请求授权/打开 App/开关同步/静态契约 15 项）。
 - Edge：t/v38-shizuku-edge.mjs 13 passed / 0 failed（390×844 Shizuku 未安装/已安装未运行/未授权/已授权四态、请求授权按钮启用/禁用、打开 App、无 QzFiles 降级禁用提示、浅色/夜航设置截图无溢出无裸 CSS、开关持久化并同步原生、无 console error）；截图 tests/artifacts/v38-shizuku/shizuku-settings-{light,night}.png。回归：t/v37-pip-edge 8、t/v35-overlay-edge 11、t/v36-browser-edge 5、t/v34-css-hotfix-edge 10、t/v33-browser-dom 20、t/v33-browser-visual 6 全过。
@@ -1845,3 +1846,59 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - v21 钉住的签名证书比较使用 PackageManager 的当前安装包签名集合，不处理签名轮换 lineage（本应用未启用证书轮换）；如未来更换 keystore 需先设计迁移。
 - v21 更新状态/错误中不显示来源完整 URL（含 token）；保存后的更新源字段会脱敏为不带 query/fragment 的显示值，如果重新保存带 token 的 URL 需要重新填写完整本地配置。
 - v22 默认公共源依赖 GitHub raw/Releases 与 jsDelivr/ghproxy 等外部网络；本机网络对 github.com:443 可能间歇超时，raw/release 连接与 CDN DNS 在部分环境会失败，失败时按候选回退或手动改用可达源。旧版占位默认只在 `Store::open` 时迁移一次；已经自定义过的 URL/mirror 列表（包括空数组）永远不覆盖。
+
+
+## v39 改动（2026-12-31）：PiP 退场 → 恢复并改进悬浮球+紧凑小窗；彻底移除 Shizuku
+
+版本 0.39.0 / versionCode 39；根代理已构建并签名 `android/dist/qingzhou-v39.apk`（3,619,030 bytes，较 v38 减少 24,576 bytes；SHA-256 `2cbc9a01cc5c8e87d9b370dc78680e174bef2cc78819ecde3a21612d3bfa69ac`），`update.json` 已更新到 v39 / 0.39.0；保留 v1–v38 dist APK 与全部备份。
+
+### A. PiP 降级与迁移
+- 根因：v37 依赖 OEM 对第三方 App 的系统 PiP/freeform 行为，目标真机实测缩成挤压不可操作小窗，无公共 API 可强制进入；不继续推 PiP。
+- UI：移除「画中画小窗（系统 PiP 跨 App 聊天）」开关/状态/引导主入口，不再将 PiP 作为默认或自动方案。
+- MainActivity：pipEnabled 默认 false；所有 setAutoEnterEnabled 调用固定 false；enterPipBeforeExternalLaunch 改为 no-op（QzPhoneBridge 不再调用）；保留 PiP 实验性代码与 bounds 遮罩（仅内部状态，默认不触发），UI 不提供入口。
+- 迁移：读取旧配置 phone_pip_enabled=true → phone_overlay_enabled=true 且 phone_pip_enabled=false；POST phone_pip_enabled=true 兼容迁移到 overlay=true/pip=false；phone_overlay_enabled=true 保持 pip=false；备份导入强制 phone_overlay_enabled=false 与 phone_pip_enabled=false。
+
+### B. 悬浮球 + 紧凑聊天面板（QzOverlay 恢复改进）
+- 配置与权限：phone_overlay_enabled 默认 false，独立于 phone_control_enabled；开启前引导 SYSTEM_ALERT_WINDOW（仍保留声明；不再有 Shizuku 权限，总权限 12）。QzOverlay/QzFiles(setOverlayEnabled/requestOverlayPermission/openOverlayPanel/closeOverlayPanel)/QzPhoneBridge(/overlay/hide|restore|status) 恢复并接入。关闭开关或面板「关闭」移除球/面板；「收起」回球；「关闭」同时通过 window.qzOverlayRequestClose 写回 phone_overlay_enabled=false。
+- 自动行为：MainActivity.onPause / BrowserActivity.onPause 调 QzOverlay.onAppBackground（或 phone_open_app 使轻舟退后台）→ 仅显示悬浮球，绝不自动展开面板；MainActivity.onResume/BrowserActivity.onResume 调 onAppForeground → 自动隐藏球（用户面板已开则保留）；开启开关时在轻舟前台不弹球，提示确认（Toast + UI toast）。
+- 悬浮球：56dp 圆形白色背景 + 轻舟 launcher 图标（ImageView + R.mipmap.ic_launcher，非文字/字母/emoji/通用按钮），可拖动、松手贴左/右边缘并记忆 KEY_X/KEY_Y；点击（未拖动）才展开面板。
+- 面板尺寸：默认 280×380dp（小于 v35 336×470）；最小 220×260dp；最大宽 min(380dp, 屏宽-16dp)、高 min(560dp, 屏高×78%)；标题栏拖动移动、右上「缩放」拖动改大小，位置/尺寸 KEY_PX/PY/PW/PH 记忆并在恢复时 clamp。
+- 键盘/焦点：球窗口 FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_NO_LIMITS；面板窗口不加 NOT_FOCUSABLE，使用 FLAG_LAYOUT_IN_SCREEN | FLAG_NOT_TOUCH_MODAL | FLAG_HARDWARE_ACCELERATED，softInputMode=SOFT_INPUT_ADJUST_RESIZE；root 注册 OnApplyWindowInsetsListener，API30+ 取 WindowInsets.Type.ime().bottom、旧版 getSystemWindowInsetBottom() 设置底部 padding；WebView focusableInTouchMode，收起时 panelWeb.onPause()、展开 onResume() 且不 reload/不销毁，保留输入草稿/消息。UI 继续使用 visualViewport --kb 兜底保持输入框可见。
+- 读屏/截屏/动作排除：沿用 v35 agentHideCount / bridgeHide / bridgeRestore；bridgeHide 在 main 线程 removeViewImmediate 球+面板并等待 1.5s，移除异常返回 fail-closed 错误，成功再等 120ms 合成器；bridgeRestore 恢复原状态（面板优先）；Rust 每次 snapshot/screenshot/tap/long_press/swipe/input/key/wait/open_app 前 hide、失败中止且不执行动作/截图，finally restore 无论成功/失败/取消；QzAccessibilityService 过滤所有 com.qingzhou.app 自身节点/窗口（主界面、球、面板、BrowserActivity、PiP）。
+
+### C. 主界面 ↔ 悬浮小窗会话同步
+- 新增服务端共享指针文件 <data>/ui_active.json 与接口：GET /api/ui/active 返回 {ok, active_workspace, active_session, title, message_count, updated_at, running}；POST /api/ui/active {session_id} 校验会话属于当前 active workspace 后原子写临时文件+rename，返回最新状态；GET /api/state 同时带 ui_active_session。
+- UI：boot 先读 /api/ui/active，有 active_session 就直接 openSession(fromShared:true)，不再各自挑 sessions[0]；只有无指针/失效时才选首个/新建并 shareActiveSession 写回。主界面 openSession/newSession 会 POST 共享指针；小窗页面（同一 index.html?token=…&overlay=1）使用同一逻辑。每 1.5s 轮询（隐藏/streaming/sharedApplying 时跳过）+ focus/visibility + QzOverlay 面板打开/重开调 window.qzOverlayShown() 强制刷新；发现 active_session 或 active_workspace 变化会重新加载工作区/配置并打开同一会话；message_count 变化或 focus 强制时 reload 当前会话消息/列表，完成发送后也刷新。
+- 并发：后端 Registry 新增 start_if_idle（已有运行则 None）与 is_running；/api/chat 在进入流前已有运行返回 409「该会话正在生成中，请等待完成或先停止后再发送」，run_chat_with_mode 也用原子 start_if_idle 兜底（请求窗口竞态也不会取消旧 turn）；前端收到忙提示保留草稿、移除乐观用户气泡并 reload 权威历史；同一会话轮询下不重复/不丢消息。
+- 紧凑 overlay 页面（overlay=1）：body.overlay-mode 隐藏 header/sessions/settings/overlay 入口等，仅保留 overlayBar（当前会话标题/手机操控状态/停止操控）+ chat + 输入/发送/停止；无 QzFiles JS 接口，URL 仅允许当前 loopback origin+token。
+
+### D. Shizuku 彻底移除（用户新要求）
+- 用户反馈“Shizuku 没下载的时候完全用不了，在新版里面去掉”。v39 删除 QzShizuku.java、QzShizukuProvider.java、android/libs 4 个 SDK jar 与空目录；Manifest 删除 provider、V3_SUPPORT meta、<queries> package、moe.shizuku.manager.permission.API_V23 权限（uses-permission 12 项）；QzFiles 删除 setShizukuEnabled/requestShizukuPermission/openShizukuApp；QzPhoneBridge 删除 /shizuku/* 路由与 shizuku_* 状态；UI 删除 Shizuku 设置框/状态行/引导/JS；Rust 删除 phone_shizuku_enabled 配置字段（旧配置未知字段忽略）、状态/读取、/shizuku/screencap 兜底与相关 mock/测试；build-apk.ps1 不再包含 android/libs SDK classpath/d8 输入。v38 dist APK 与 README v38 历史记录保留。
+
+### E. 测试与验证（本机静态/本机运行，无真机）
+- cargo test --offline：**272 passed / 0 failed**（含 v39 配置默认/迁移 pip→overlay/备份禁用/overlay 状态、共享会话 API 与 chat busy、v39 复核新增“两并发 /api/chat 恰好一个 200/一个 409 且 loser 不写用户消息”原子预占测试等；v38 Shizuku 单测已随功能移除）。
+- node tests/acceptance.mjs：**753/753 passed**（v39：共享 active API 主↔小窗切换/消息只存一次、慢流并发 409 不重复、PiP 迁移与默认关闭、overlay 静态/Java 断言；v35–v38 回归按 PiP 退场/Shizuku 移除调整；权限夹具 39/40）。
+- t/run-ui-harness-v39.mjs：ui-dom-harness DONE、v27 47、v31 47、v32 27、v33 24、v35 62、v36 74、v37 DONE、v38 DONE（改为断言 Shizuku 已移除）、新增 v39 overlay DOM harness DONE；全部 exit=0。
+- Edge：v35-overlay-edge 11/11（审批布局 + v39 overlay 设置/主题）、v36-browser-edge 5/5、新增 v39-overlay-edge **14/14**（390 浅色/夜航无溢出/单 style/无 console error；overlay=1 紧凑页；双页面同 core+mock：主→小窗切会话、小窗→主消息刷新、主→小窗消息跟随、并发慢流 409 草稿保留/无重复/停止恢复、快速双击 send() 仅一条用户消息/一次流、慢 /api/config 700ms 下核心确认 false 后才 setOverlayEnabled(false)、无 QzFiles）。v37 PiP / v38 Shizuku 专用 Edge 脚本随功能退场/移除已删除，由 v39 覆盖与 harness/acceptance 静态断言替代。
+- Android：aapt2 compile=0 / link=0（versionCode 39 / 0.39.0）；javac 0 错误、本项目 129 classes（无 Shizuku SDK；新增匿名回调/线程类 2 个）；无 android/libs；Manifest uses-permission=12（含 SYSTEM_ALERT_WINDOW，无危险新增）；内联 JS 语法通过。
+
+### F. 真机待确认（本机无 Android 真机/模拟器）
+- SYSTEM_ALERT_WINDOW 授权流程与 Android 12+ 启动前台服务/覆盖层限制；开启开关后轻舟前台不弹球/提示是否自然。
+- Home/最近任务/切其他 App/phone_open_app 时自动仅出球（不自动展开）、回轻舟前台隐球、面板开着时保留面板；OEM 后台限制/通知保活（CoreService 沿用 v35，无新权限）。
+- 悬浮球 56dp 图标清晰/圆形背景观感、点击区域、拖动跟手、贴边与位置记忆；面板 280×380dp 紧凑可读、拖动标题栏/缩放与尺寸记忆在小屏/折叠屏的 clamp。
+- 面板输入框真正获得焦点、系统输入法弹出、ADJUST_RESIZE + IME insets 是否遮挡输入框（不同 OEM 可能需额外 offset 调整）、收起/重开保草稿/消息。
+- 主界面与悬浮面板跨 App 会话/工作区同步时延（1.5s 轮询+focus 刷新）与消息流式期间刷新；后端 409 忙提示与草稿保留。
+- 读屏排除/MediaProjection/无障碍截图不含球窗、坐标点击不误触、hide 失败/超时 fail-closed、finally 恢复；无 Shizuku 后旧截图失败文案与无障碍/MediaProjection 主路径。
+
+### G. 收尾
+- 根代理已构建并签名 v39 APK，更新 update.json 并发布 Release v39；保留 v1–v38 dist APK 与 .backup 备份；测试收尾清理记录见根代理回报。
+
+
+### H. v39 发布前只读复核修复（3 高优）
+- **send() 双击/多入口并发 + 服务端原子预占**：UI 新增全局 sendLock/activeSendCtx 令牌，在任何 await 前同步 `if (streaming || sendLock) return; sendLock = myLock; activeSendCtx = myLock; setStreaming(true);`；finally 仅 `if (sendLock === myLock)` 的持有者恢复状态/释放锁。新增 recoverBusySend：HTTP 409 与 SSE error("正在生成中") 同一路径，移除本次乐观气泡、reload 权威历史、恢复草稿与附件（不丢/不重复）。handleEvent error 检测 activeSendCtx 正忙则标记 busy 并 return，不再直接 renderError。服务端 /api/chat 在返回 SSE 前调用 RunRegistry::start_if_idle 原子预占，失败直接 HTTP 409；预占的 cancel flag 传给 run_chat_with_reserved（agent.rs run_chat_after_start），请求窗口竞态下第二请求也不会取消/覆盖 winner 或收到 200 SSE。新增 Rust 并发请求单测 + Edge 快速双击与慢流冲突测试。
+- **设置授予悬浮权限后直接按 Home 不出球**：MainActivity.onPause 不再用 PiP suppressPip 跳过 QzOverlay.onAppBackground，始终通知；QzOverlay.onAppBackground 在已启用/无权限时启动 120s/600ms 的 permissionWatch（带 generation 代次，回前台/关闭即失效），用户在系统设置授予 SYSTEM_ALERT_WINDOW 后直接按 Home 或仍在设置页时一旦权限就绪即仅显示球；回轻舟 onResume 隐藏。BrowserActivity 等自身页面 onResume 仍 onAppForeground 隐藏；PiP suppressPip 只影响 PiP。
+- **面板关闭等待核心确认**：QzOverlay close 按钮不再 evaluateJavascript + 180ms postDelayed 强拆；改为 closePanelAfterCoreConfirm：从 announce.txt 读取当前 port/token，在后台线程以 x-qz-token POST http://127.0.0.1:<port>/api/config?token=…，body {"phone_overlay_enabled":false}（连接 2.5s/读取 5s 超时），仅 2xx 响应后在主线程 disableInternal(app) 移除球/面板并销毁 WebView；失败/超时保持面板与核心 true 并 Toast「关闭悬浮小窗失败：核心配置未保存，面板保留」，closingPanel 防重复。Edge 新增慢 /api/config（700ms）下 savePhoneOverlay(false) 需等核心确认后才调用 native setOverlayEnabled(false) 的模拟测试。
+- 本轮复核后测试：cargo 272、acceptance 753/753、UI harness（v39 增加复核断言）全过、Edge v39 14/14、v35 11/11、v36 5/5；Android javac 0、129 classes；根代理已构建签名 v39 APK（同证书 v2/v3 true，权限 12 项，无 android/libs）。
+
+- **v39 上线记录**：`android/dist/qingzhou-v39.apk`，3,619,030 bytes，arm64-v8a，versionCode 39 / versionName 0.39.0；SHA-256 `2cbc9a01cc5c8e87d9b370dc78680e174bef2cc78819ecde3a21612d3bfa69ac`；同证书 52c35c6f…936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,221,184 bytes，SHA-256 `50876f139a3cd49c62ed4b6cc87ee74f49efaa76166ad94fc8d68c7dadc6b935`；uses-permission 12；改动：PiP 默认不自动进入并迁移旧配置到 overlay；恢复并改进自制悬浮球（56dp 轻舟图标）+280×380 紧凑面板、自动仅出球/回前台隐藏/可输入/可拖动缩放；主界面与小窗共享 active session（/api/ui/active，忙时 409/草稿恢复/不重复）；读屏/截屏/动作排除及 hide fail-closed；彻底移除 Shizuku（无 SDK/libs/provider/权限/UI/配置）；复核修复 send 双击并发/原子预占、权限授予后直接 Home 出球、面板关闭等待核心确认。测试 Rust 272 / acceptance 753 / UI 多套 / Edge v39 14 等全过；真机需确认 SYSTEM_ALERT_WINDOW 授权/自动球/键盘/会话同步/读屏排除等。
+- **发布 v39**：Release v39（tag `v39`）asset `qingzhou-v39.apk` 已上传并核对；`update.json` 39/0.39.0。

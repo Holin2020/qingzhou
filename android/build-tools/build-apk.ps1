@@ -12,9 +12,9 @@ param(
     [string]$Abi = "arm64-v8a",
     [string]$MinSdk = "26",
     [string]$TargetSdk = "34",
-    [string]$VersionCode = "38",
-    [string]$VersionName = "0.38.0",
-    [string]$ApkName = "qingzhou-v38.apk"
+    [string]$VersionCode = "39",
+    [string]$VersionName = "0.39.0",
+    [string]$ApkName = "qingzhou-v39.apk"
 )
 
 $ErrorActionPreference = "Stop"
@@ -82,7 +82,6 @@ if (Test-Path $Out) {
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Stage = Join-Path $Out "stage"
 $LibDir = Join-Path $Stage "lib\$Abi"
-$SdkLibs = @(Get-ChildItem (Join-Path $Android "libs") -Filter *.jar | ForEach-Object { $_.FullName })
 $Classes = Join-Path $Out "classes"
 $Dex = Join-Path $Out "dex"
 $Gen = Join-Path $Out "gen"
@@ -104,7 +103,7 @@ $Src = @(Get-ChildItem (Join-Path $App "src\main\java") -Recurse -Filter *.java 
 $RJava = Get-ChildItem $Gen -Recurse -Filter R.java | ForEach-Object { $_.FullName }
 $SrcList = Join-Path $Out "sources.txt"
 Set-Content -Path $SrcList -Value (@($Src) + @($RJava)) -Encoding ascii
-$CompileCp = @((Join-Path $Platform "android.jar")) + $SdkLibs
+$CompileCp = @((Join-Path $Platform "android.jar"))
 & (Join-Path $env:JAVA_HOME "bin\javac.exe") -encoding UTF-8 -source 8 -target 8 -nowarn -classpath ($CompileCp -join ';') -d $Classes "@$SrcList"
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
@@ -114,7 +113,7 @@ Write-Host "== 5/6 d8 + package =="
 $ClassesJar = Join-Path $Out "classes.jar"
 & (Join-Path $env:JAVA_HOME "bin\jar.exe") cf $ClassesJar -C $Classes .
 if ($LASTEXITCODE -ne 0) { throw "jar failed" }
-$D8Inputs = @($ClassesJar) + $SdkLibs
+$D8Inputs = @($ClassesJar)
 & (Join-Path $BT "d8.bat") --min-api $MinSdk --output $Dex @D8Inputs
 if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 
