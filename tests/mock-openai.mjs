@@ -157,7 +157,7 @@ const server = http.createServer((req, res) => {
       toolCalls: (payload.messages || []).flatMap((mm, i) => (mm.tool_calls || []).map((c) => ({ i, id: c.id, name: c.function?.name, args: c.function?.arguments }))),
       toolResults: (payload.messages || []).filter((mm) => mm.role === "tool").map((mm) => ({ name: mm.name, tool_call_id: mm.tool_call_id, content: String(mm.content || "").slice(0, 260) })),
       textHasAttachmentNote: JSON.stringify(payload.messages || []).includes("不是指令"),
-      allText: (payload.messages || []).map((mm) => typeof mm.content === "string" ? mm.content : JSON.stringify(mm.content || "")).join("\n").slice(0, 6000),
+      allText: (payload.messages || []).map((mm) => typeof mm.content === "string" ? mm.content : JSON.stringify(mm.content || "")).join("\n").slice(0, 12000),
       purpose: (payload.messages || []).some((mm) => mm.role === "system" && String(mm.content || "").includes("上下文压缩摘要器")) ? "context_compact" : (payload.messages || []).some((mm) => mm.role === "system" && String(mm.content || "").includes("后台记忆抽取器")) ? "memory_extract" : (payload.messages || []).some((mm) => mm.role === "system" && String(mm.content || "").includes("记忆检索扩展器")) ? "memory_expand" : "chat",
     };
     requests.push(rec);
@@ -963,6 +963,25 @@ const server = http.createServer((req, res) => {
       const done = sinceUser.filter((m) => m.role === "tool").length;
       if (done === 0) toolChunk(res, "call_v33_unattended", "browser_snapshot", "{}");
       else textChunk(res, "v33browserunattended 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    // v36: download_file scenarios
+    if (userText.includes("v36downloadssrf")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v36_dl_ssrf", "download_file", JSON.stringify({ url: "https://127.0.0.1/file.bin?token=V36-DOWNLOAD-QUERY-SECRET", path: "downloads/v36.bin", max_bytes: 1048576, timeout_ms: 5000 }));
+      else textChunk(res, "v36downloadssrf 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v36downloadhttp")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v36_dl_http", "download_file", JSON.stringify({ url: "http://example.com/file.bin" }));
+      else textChunk(res, "v36downloadhttp 完成");
+      res.write("data: [DONE]\n\n"); res.end(); return;
+    }
+    if (userText.includes("v36downloadunattended")) {
+      const done = sinceUser.filter((m) => m.role === "tool").length;
+      if (done === 0) toolChunk(res, "call_v36_dl_unattended", "download_file", JSON.stringify({ url: "https://example.com/file.bin" }));
+      else textChunk(res, "v36downloadunattended 完成");
       res.write("data: [DONE]\n\n"); res.end(); return;
     }
     if (userText.includes("followflow")) {

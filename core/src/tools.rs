@@ -523,6 +523,18 @@ pub fn all_tools() -> Vec<ToolSpec> {
             network: false,
         },
         ToolSpec {
+            name: "download_file",
+            description: "v36 下载文件：把公网 https URL 的二进制内容流式下载到当前工作区（图片/PDF/压缩包/安装包等；不做文本限制），返回相对路径/字节数/MIME/SHA-256；不自动打开、执行或安装，下载内容不写入会话/审计。仅公网 https；SSRF+逐跳 DNS 固定校验；自动禁止 http/file/回环/私网/本地域名/重定向到非 https；默认上限 20MB、硬上限 50MB；默认保存 downloads/<安全文件名>，重名自动加 -1/-2 后缀不覆盖；可传当前工作区内 path。谨慎模式每次需确认（展示脱敏 URL/目标路径/大小上限）；工作区自动模式在 approve_network 关闭时自动允许、开启时确认；完全权限自动允许并写审计（仅哈希/通用摘要）；无人值守定时任务禁用。",
+            parameters: params(json!({
+                "url": {"type": "string", "description": "要下载的公网 https URL（≤2000 字符；拒绝明文 http/回环/私网/本地域名/userinfo）"},
+                "path": {"type": "string", "description": "可选：当前工作区内相对文件路径（严格路径校验，不能覆盖已有文件；默认 downloads/<文件名>）"},
+                "max_bytes": {"type": "integer", "description": "可选：大小上限字节（1–52428800；默认 20971520 = 20MB，硬上限 50MB）"},
+                "timeout_ms": {"type": "integer", "description": "可选：下载超时毫秒（5000–120000，默认 30000）"}
+            }), &["url"]),
+            effect: Effect::Mutating,
+            network: true,
+        },
+        ToolSpec {
             name: "fetch_url",
             description: "Fetch a public http(s) page and return its text content (HTML stripped).",
             parameters: params(json!({"url": {"type":"string"}}), &["url"]),
@@ -2432,6 +2444,12 @@ pub async fn run_tool_in_agent(
         "phone_wait" => crate::phone::phone_wait(store, workspace_id, args).await,
         "phone_screenshot" => crate::phone::phone_screenshot(store, workspace_id, args).await,
         "phone_open_app" => crate::phone::phone_open_app(store, workspace_id, args).await,
+        "download_file" => {
+            if unattended {
+                return Err("定时任务无人值守，无法使用下载工具 download_file（需要写入工作区与联网）。".into());
+            }
+            crate::download::download_file(store, workspace_id, args, cancel).await
+        }
 
         "workspace_list" => {
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");

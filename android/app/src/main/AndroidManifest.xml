@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.qingzhou.app"
-    android:versionCode="35"
-    android:versionName="0.35.0">
+    android:versionCode="36"
+    android:versionName="0.36.0">
 
     <!-- Network + notifications/background scheduling (v12+) + launcher icon (v13). No storage, accessibility, contacts or telephony. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -20,6 +20,14 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- v35: floating chat overlay uses the special overlay permission (user-granted via system settings; not a runtime dangerous permission). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- v36 P0: Android 11+ package visibility for phone_open_app launcher resolution. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -49,6 +57,16 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTop" />
+        <service
+            android:name=".BrowserForegroundService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Active in-app browser session kept alive for background page snapshots/actions with a visible notification and stop action" />
+        </service>
+
         <service
             android:name=".CoreService"
             android:exported="false"

@@ -21,6 +21,7 @@
 - v33 起新增 **内嵌浏览器自动化（类 ego-lite 的 App 内浏览面板）**：设置/输入选项里可打开「浏览面板」，由独立 BrowserActivity + WebView 显示网页；模型可通过 browser_open / browser_snapshot / browser_click / browser_type / browser_scroll / browser_back / browser_forward / browser_screenshot / browser_close / browser_status 驱动（快照返回可交互元素 ref、密码只显示 [已隐藏]、陈旧 ref 报错；截图存工作区 PNG 可用 view_image 查看）。WebView 无任何 JavaScript 接口、禁止 file/content/混合内容/弹窗/下载/权限请求；browser_open 等复用 SSRF 校验且统一仅允许公网 https（拒绝明文 http），Java 顶层导航再做一层 https-only + 私网字面 IP 检查；只在 App 前台且浏览面板可见时工作；click/type 在谨慎/工作区自动模式逐次确认，完全权限自动允许并写审计；无人值守定时任务禁用全部 browser_*；browser_type 输入明文不落 sessions.json/API/审计/结果。详见下文「v33」。
 - v34 起为 **热修复版本（0.34.0 / versionCode 34）**：修复 v30 起遗留的 index.html 头部结构 bug——v30 追加手机操控 CSS 时把 11 条规则写在了 </style> 之后、</head> 之前，浏览器把原始 CSS 当正文显示，升级 v30–v33 会整页显示 CSS、App 不可用。v34 把 #phoneGroup .phone-status-grid 到 .phone-banner .btn 全部移回 <style>…</style> 内（修复后 </style> 在 814 行、</head> 在 815 行）；不改变功能逻辑/权限/主题/JS。新增 HTML head 结构静态校验与 Edge 390×844 真实 core 页面回归。详见下文「v34」。
 - v35 起包含 **手机操控高风险误判修复（P0）**、**审批允许/拒绝按钮固定可见（P0-2）** 与 **悬浮聊天小窗**：com.qingzhou.app 自身界面（主界面/悬浮小窗/BrowserActivity）绝不作为高风险拦截对象；普通 App 只拦明确危险确认场景（安装/支付/清除数据/权限授予的短语+确认按钮或对话框结构），不再因单个「权限/授权/授予/安装/删除/支付」字误报；phone_open_app 只校验目标包名/应用名，不检查当前屏幕。审批「允许/拒绝」操作区移出可滚动 .step-detail，作为审批 step 内同级固定区域，长参数不再把按钮顶到滚动区底部。新增悬浮小窗（默认关，系统「显示在其他应用上层」特殊权限；独立于手机操控总开关；复用现有核心会话/API，无 QzFiles/JS 接口；每次 phone_snapshot/screenshot/动作前自动隐藏并在 finally 恢复；快照排除轻舟自身小窗节点）。复核又加固：审批在长 trace 的 .steps 滚动容器中自动滚到底显示按钮；安装确认短语允许确定/确认/继续按钮；phone_open_app(app_name) 先经 Android resolve_app 解析包名再由 Rust 拒绝敏感系统包；悬浮小窗隐藏失败/超时对所有 phone 工具 fail-closed（仍 finally restore），agent 隐藏期间 sync/show 不会提前恢复。详见下文「v35」。
+- v36 起新增 **download_file 下载能力**与 **浏览器重做（地址栏/最近浏览历史/后台保活/受控手动下载）**：download_file 仅公网 https，SSRF+逐跳 DNS 固定，流式保存二进制到当前工作区 downloads/<安全文件名>（默认上限 20MB/硬上限 50MB，重名自动加后缀不覆盖，返回路径/字节/MIME/SHA-256，不自动打开/执行/安装，内容不写会话/审计）；谨慎每次确认、auto 按 approve_network 规则、full 自动允许写审计、定时任务禁用；提交改为原子 no-replace（Linux/Android hard_link、Windows MoveFileExW 不覆盖、CSPRNG 128 位 create_new 临时文件），修复检查后创建同名文件的 TOCTOU。浏览器顶栏新增可编辑地址栏（https/域名/自动补 https/搜索词）、前进后退/刷新停止/进度/标题/历史/清除/关闭；最近浏览历史 ≤20 条存 app 私有 SharedPreferences（过滤敏感 query，不写日志），输入选项气泡显示「继续上次浏览」；后台用 BrowserForegroundService 保活并显示「轻舟正在使用浏览器」通知（查看/停止），切后台/回聊天仍可 snapshot/click/type/scroll/历史操作，后台截图明确报错不保存空白；手动下载经 App 自有 Rust 核心 loopback `/api/browser-download`（token+127.0.0.1；与 download_file 同套 https/SSRF/逐跳重定向重校验/DNS 全地址校验+pin/无代理/流式硬上限 200MB/临时文件清理/原子不覆盖，目标严格限定 App 专属外部 Download 目录），不再使用 Android DownloadManager，无新增权限；详见下文「v36」。
 - 配置（Base URL / 模型 / API Key）存在 App 数据目录，跨 APK 覆盖升级保留，**不硬编码、不打进资源**
 
 ## 目录
@@ -41,6 +42,7 @@
       src/codeplugin.rs    v32 JS 代码插件：严格 manifest/权限、QuickJS 每调用独立沙箱、host.fetch/workspace 白名单、安装/注册表/审批接入
       src/browser.rs       v33 内嵌浏览器：browser_* 工具、SSRF/ref 生命周期/审批分类/回环桥接/截图落盘/历史脱敏
       src/browser_scripts.js  v33 页面 DOM 快照/点击/输入/滚动脚本（与 Edge DOM harness 共用同一份源码）
+      src/download.rs      v36 download_file：HTTPS-only/SSRF/逐跳 DNS 固定/流式限额/临时文件清理/文件名与 MIME/审批与审计
       vendor/rquickjs-sys/ v28 打补丁的 rquickjs-sys 0.15.0（补 aarch64-linux-android 预生成绑定，免 libclang）
       src/server.rs        本机回环 HTTP + SSE 服务与 token 鉴权；v27 /api/workspace/files、/api/workspace/download、/api/audit
       ui/index.html        内置单文件 UI（编译期嵌入）
@@ -49,10 +51,11 @@
                            v33 新增 BrowserActivity（独立 WebView 浏览面板、安全设置、清除数据、/browser/* 桥接）
                            v30 新增 QzAccessibilityService / QzPhoneBridge / QzScreenCapture（无障碍+回环桥+MediaProjection）
                            v35 新增 QzOverlay（悬浮球/紧凑聊天小窗、自动隐藏/恢复、无障碍自身排除）与 res/values/ids.xml
+                           v36 新增 BrowserSession（进程级浏览器会话/后台保活/地址栏校验/截图限制）、BrowserForegroundService（通知 查看/停止）、BrowserHistory（最近 20 条安全历史）、QzDownload（经核心 loopback 受控下载，不使用系统 DownloadManager）
       build-tools/build-apk.ps1   构建脚本
     extensions-src/        官方示例扩展源（技能 + HTTP 插件）
     extensions/            已签名公开扩展发布目录（registry.json / registry.json.sig / 示例 ZIP）
-    update.json            v35 更新清单（指向 GitHub Release 的 qingzhou-v35.apk；SHA-256/大小已随签名 APK 核对）
+    update.json            v36 更新清单（指向 GitHub Release 的 qingzhou-v36.apk；SHA-256/大小已随签名 APK 核对）
     tools/extensions/      扩展打包 + Ed25519 签名 + 注册表发布脚本与文档
     dist/                  本地示例构建产物（不提交；公开仓库使用 extensions/）
     tests/                 假模型服务器 + 端到端验收脚本 + 日志 + 扩展夹具
@@ -66,15 +69,17 @@
 
 ## 测试
 
-    cd core && cargo test                      # 254 个单测（v35）
-    node tests/acceptance.mjs                  # 端到端验收 708 项（v35；用假模型 + 本地 mock 手机/浏览器/MCP/扩展注册表，不碰真 key）
+    cd core && cargo test                      # 260 个单测（v36）
+    node tests/acceptance.mjs                  # 端到端验收 720 项（v36；用假模型 + 本地 mock 手机/浏览器/MCP/扩展注册表，不碰真 key）
     node tests/ui-dom-harness.mjs core/ui/index.html <运行中的URL>   # UI 脚本冒烟（含扩展中心、v22 更新交互、v23 smart-follow、v24 本地插件与 v25/v26 记忆仿真）
     node tests/v27-ui-harness.mjs core/ui/index.html <运行中的URL>   # v27–v30 权限模式 / Office / 手机操控设置 UI 专项（47 PASS）
     node tests/v31-mcp-ui-harness.mjs core/ui/index.html <运行中的URL>  # v31 MCP 设置管理/授权/脱敏 UI 专项（47 PASS）
     node tests/v32-code-ui-harness.mjs core/ui/index.html <运行中的URL> # v32 代码插件区/权限确认/启停/删除/历史脱敏 UI 专项（27 PASS）
     node tests/v33-browser-ui-harness.mjs core/ui/index.html <运行中的URL> # v33 浏览面板入口/历史脱敏/Android 静态契约 UI 专项（24 PASS）
     node tests/v35-ui-harness.mjs core/ui/index.html <运行中的URL> # v35 悬浮小窗/审批按钮结构/高风险/Android 静态契约 UI 专项（58 PASS）
-    node t/run-ui-harness-v35.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 + v35 UI harness（v35）
+    node tests/v36-browser-download-ui-harness.mjs core/ui/index.html <运行中的URL> # v36 浏览器历史入口/下载脱敏/地址栏/后台服务/下载静态契约 UI 专项（70 PASS）
+    node t/run-ui-harness-v36.mjs             # 一键起 mock+debug core 跑 ui-dom + v27 + v31 + v32 + v33 + v35 + v36 UI harness（v36）
+    node t/v36-browser-edge.mjs               # Edge 390×844 浏览器继续上次/历史入口视觉/溢出/无 console error（5 PASS；截图 tests/artifacts/v36-browser/）
     node t/v35-overlay-edge.mjs               # Edge 390×844 审批长参数/长 trace 自动滚动按钮可见/悬浮设置/overlay=1 紧凑聊天/主题/无溢出（11 PASS；截图 tests/artifacts/v35-overlay/）
     node t/v34-css-hotfix-edge.mjs            # v34 CSS 回归：Edge 390×844 打开 core 实际页面校验无裸 CSS/样式生效/主题/手机设置（10 PASS）
     node t/v33-browser-dom.mjs                # Edge headless 真实 DOM 执行 browser_scripts.js（快照/ref/点击/输入/滚动/敏感字段，20 PASS）
@@ -240,6 +245,66 @@ v7 设置中心另加断言：四页签顺序与可见性、固定头/尾与可�
    Android 返回键离开前先确认；切换页签不丢当前正在编辑的值；保存成功后清除对应状态。
 7. **版本**：versionCode 7 / versionName 0.7.0，同一签名重建；后端 API 与数据结构不变。
 
+
+## v36 改动（2026-12-31）：download_file 下载能力 + 浏览器重做（地址栏/历史/后台保活/受控下载）
+
+版本 0.36.0 / versionCode 36；根代理已构建并签名 `android/dist/qingzhou-v36.apk`（3,602,646 bytes，SHA-256 `171cd4c82667610cf4a67e09ff163a0c8df860847279cd25ee7299a525a469e1`），`update.json` 已更新到 v36 / 0.36.0；保留 android/dist v1–v35 APK；tests 版本夹具 36/37；v34 单 style/无裸 CSS 与 v35 高风险/审批按钮/悬浮小窗全部回归通过。无新增权限（Manifest 仍 12 个 uses-permission）。顺带修复真机 P0：AndroidManifest 新增 `<queries>` 声明 MAIN+LAUNCHER intent（Android 11+ 包可见性，phone_open_app 解析其它 App 启动器所需；未使用 QUERY_ALL_PACKAGES，权限计数仍 12；保留包名直传与 resolve_app 敏感包校验，app_name 精确优先/大小写不敏感/trim；真机仍需确认）。
+
+### A. download_file（核心工具）
+
+- 工具名 download_file(url, path?, max_bytes?, timeout_ms?)：url 必填（公网 https，≤2000 字符）；path 可选（当前工作区内相对文件路径；默认 downloads/<文件名>）；max_bytes 可选 1–52428800 字节（默认 20971520 = 20MB，硬上限 50MB）；timeout_ms 可选 5000–120000 毫秒（默认 30000）。返回相对路径/字节数/MIME 嗅探/SHA-256/来源域名；不自动打开、执行或安装，下载内容不写会话、不写审计、不进工具结果正文。
+- URL/SSRF：validate_download_url 先复用 tools::validate_public_url 再强制 scheme=https，拒绝 userinfo、明文 http/file/content、回环/私网/链路本地/多播/文档段/本地域名/metadata 等；每一跳重定向都重新校验并重新 resolve_and_check + choose_pinned_addr（reqwest resolve pin 到已验证 IP，防 DNS rebinding），最多 5 跳；reqwest redirect none、no_proxy、不自动带 Cookie/Authorization，仅 User-Agent qingzhou/VERSION；连接/读取超时按 timeout_ms；chat stop 取消标志在每跳和每个 chunk 检查。
+- 流式保存（v36 复核修复）：临时文件为同目录 `.qzdl-<128-bit CSPRNG hex>.part`（ring SystemRandom 16 字节，OpenOptions `create_new(true)`，Unix 0600），累计超限（chunked/未知长度同样按字节硬计数）或取消/网络错误立即中止并由 TempGuard Drop 删除未提交临时文件。Content-Length 已知且超限可提前拒绝，未知长度由流式计数兜底；0 字节视为失败并清理。
+- 原子不覆盖提交（v36 复核修复）：删除原「exists 检查 + rename」的 TOCTOU。`commit_no_replace` 在 Linux/Android 用 `std::fs::hard_link(tmp, target)`（目标已存在则失败返回冲突；成功后删除 tmp），Windows 用 `MoveFileExW` 不传 REPLACE_EXISTING（失败再退 hard_link）；不支持硬链接的文件系统退化为 `create_new(true)` 独占建目标+复制（仍绝不覆盖已有文件，仅该退化路径内容发布非原子）。提交遇并发同名冲突时循环重试 `-1/-2…` 后缀（最多 500 次），返回的路径就是实际提交路径；失败/超限/取消不破坏已有文件。新增 DNS 私网/混合地址拒绝、重定向到私网/http/userinfo 拒绝、chunked 超限清理、预创建目标与并发提交唯一胜者等回归单测。
+- 文件名清洗：优先 Content-Disposition filename*（RFC5987/percent decode）或 filename，其次 URL path；去路径、控制字符、<>:"/\|?* 替换 _、去首部点/尾部点空格、Windows 保留名（CON/PRN/AUX/NUL/COM1-9/LPT1-9）加 _ 前缀、截断 140 字，空则 download.bin。MIME：Content-Type 非 octet-stream 优先，否则按魔数识别 PNG/JPEG/GIF/WebP/PDF/ZIP/GZIP/7Z/RAR/ELF，最后 application/octet-stream。
+- 路径安全：默认 downloads/<name>；显式 path 拒绝绝对路径、盘符、反斜杠、NUL、尾部 /，统一 resolve_ws_strict 防穿越/绝对路径/符号链接；目标为目录拒绝。
+- 审批/权限矩阵：download_file 是网络+写工作区工具（Effect::Mutating/network=true）。谨慎模式每次 Ask（审批卡显示脱敏 URL（查询串/片段隐藏）、文件名/目标路径、大小上限；不泄露敏感 query）；工作区自动模式：approve_network 关闭 -> 自动允许并写审计，approve_network 开启 -> 每次 Ask；完全权限自动允许并写审计（与既有网络/写规则一致）；无人值守定时任务在 agent 与 tools 双层拒绝。审批参数脱敏：approval::redact_args_for_display 对 download_file 隐藏 URL 查询串/片段与敏感键；agent 保存 sessions 前同样脱敏、Store::open 迁移清洗、GET session 防御性脱敏、UI redactHistoryArgs 同样处理。audit.jsonl 的 args_summary 固定「下载工具参数不写入审计（URL 查询串/文件名不写入；SHA-256 见 args_sha256）」，result_summary 固定「下载工具已调用（下载内容、URL 与文件名不写入审计）」，只留哈希/元数据。
+- 测试：Rust 单测 6 项（https/SSRF URL 校验、文件名/Content-Disposition 清洗、MIME 魔数、目标路径/重名/穿越、流式大小上限/取消/临时文件清理/保留已有文件、取消先于网络）；acceptance 覆盖 cautious Ask 拒绝不下载且审批参数脱敏、批准后 loopback SSRF 拒绝且无文件、full 自动允许+audit 仅通用摘要/哈希无 URL query、http 拒绝、auto 模式 approve_network off 不询问/on 询问、unattended 拒绝、sessions/API 不含 query secret。已知限制：本地 acceptance 无法用真 https mock 成功下载，成功保存路径由内部流式/文件名/路径/MIME 单测覆盖，真机/公网下载需实际联网确认。
+
+### B. 手动浏览器下载（经核心 loopback /api/browser-download，不使用 DownloadManager）
+
+- 复核修复：不再把页面 URL 交给 Android 系统 DownloadManager（其会独立 DNS 解析并自动跟随重定向，且未知长度/chunked 无硬上限，绕过 SSRF 与大小上限）。现在 BrowserSession 的 DownloadListener → QzDownload.start：本地先做 https/公网字面量/isAllowedTopLevel/已知 Content-Length>200MB 快速校验；通过后在后台线程读取 App 私有 announce.txt 的 port/token，POST `http://127.0.0.1:<port>/api/browser-download`（无代理 Proxy.NO_PROXY、禁止跟随重定向、x-qz-token 请求头，读超时 135s），请求体 {url, dest_dir, max_bytes: 209715200, timeout_ms: 120000}；不再有任何 DownloadManager/enqueue 代码。
+- 核心端点 /api/browser-download（server.rs）：仅 loopback+token 鉴权（auth! 与同源检查，无 token 返回 401），不注册为模型工具，不绕过 download_file 的审批/审计；模型仍只能通过 download_file 审批下载，browser_click 触发下载链接仍走 click 审批。
+- 核心 download_browser_file：复用同一 download_https_to —— 仅公网 https；初始与每一跳重定向都用 validate_download_url/resolve_redirect_url 重校验并重新 resolve_and_check + choose_pinned_addr（DNS 全地址校验、任一私网/回环/链路本地/多播/文档段/本地域名即拒绝；reqwest.resolve 固定已验证 IP 防 rebinding）；redirect none、no_proxy、不自动带 Cookie/Authorization；最多 5 跳；流式字节硬上限 200MB（Content-Length 已知预检；chunked/未知长度在 write_stream_limited 每 chunk 累计，超限立即中止并清理临时文件）；CSPRNG 128-bit create_new 临时文件同目录清理；原子 no-replace 提交（Linux/Android hard_link，Windows MoveFileExW；硬链接不支持时独占建目标复制不覆盖）；同名自动 -1/-2… 后缀不覆盖；返回 filename/bytes/sha256/mime/host（不返回文件内容，不写会话/审计）。
+- 目标目录服务端强校验：dest_dir 必须是绝对路径、无 .. /空段/反斜杠，且末段严格为 `Android/data/com.qingzhou.app/files/Download`（App 专属外部 Download 目录）；在 Linux/Android 上 canonicalize 后再次校验后缀，拒绝符号链接逃逸；不允许任意路径写。Java 用 getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) 传入，无需存储权限、无新增权限。
+- 结果提示：start 立即 Toast「已开始下载：<filename>（轻舟核心安全下载到 App 下载目录，完成后通知；最大 200MB）」；后台完成后发通知渠道 qz_download（ID 1003）「下载完成：<filename>」+「已保存到 App 下载目录（字节/SHA-256 前 16 位）」，并 Toast 文件名/字节/保存位置；失败/超限/非 https/无权限/核心未就绪/私网重定向等发「轻舟下载失败」通知+Toast 中文原因（错误不含 URL 查询串）；点通知回到 BrowserActivity。不自动打开/执行/安装文件。
+- 已知限制：需要核心服务与 announce.txt 有效（未启动/重启中提示核心服务未就绪）；下载在后台线程执行，App 进程被杀/强制停止会中断进行中的下载（核心正常错误会清理临时文件，进程被强杀可能遗留 .qzdl-*.part）；不支持断点续传；不转发 WebView 的 Cookie/Authorization，登录态资源下载可能 403/需公开链接；单文件硬上限 200MB；文件保存到 App 专属外部 Download 目录，卸载 App 会随之清理；完成通知依赖 POST_NOTIFICATIONS 授权（拒绝时仍 Toast/标题错误）。Android 真机上的 loopback 下载、通知、长下载、断网/取消、目录访问仍需确认。
+
+### C. 浏览器界面重做（BrowserActivity）
+
+- 顶栏两行、390 宽无横向溢出：第一行 ◀ 后退 / ▶ 前进 / 刷新·停止（加载中显示「停止」，否则「刷新」）/ 可编辑地址栏 EditText（显示当前 URL，聚焦可编辑，IME_ACTION_GO/回车前往）/「前往」；第二行页面标题/提示、ProgressBar + 百分比、历史 / 清除 / 关闭。所有按钮最小触控目标 44dp；浅色/系统暗色自动配色（按 UI_MODE_NIGHT 选择栏/文字/输入框颜色）。
+- 地址栏输入：BrowserSession.normalizeAddressInput — 仅 https 公网；http:// 明确拒绝；无 scheme 的域名自动补 https://；含空格/非域名（搜索词）走 https://www.bing.com/search?q=<encoded>；含其它 scheme 拒绝；校验公网 https（禁止回环/私网/本地域名/凭据）；非法/私网/http 中文 Toast/标题提示且不导航。历史按钮弹出最近浏览列表（最多 20 条，标题+URL），点击导航；清除按钮确认后清除 Cookie/缓存/历史/表单/站点存储和最近浏览历史；关闭按钮销毁会话、停止前台服务并关闭 Activity。
+- WebView 安全设置保持 v33/v36 约定（实现在 BrowserSession）：JS 开但无任何 addJavascriptInterface，不暴露 QzFiles/API Key/配置；file/content/文件 URL 访问关闭；MIXED_CONTENT_NEVER_ALLOW；弹窗/权限请求/定位/文件选择拒绝；DownloadListener 走受控 QzDownload；顶层仅 https 公网，子 frame 非 https 阻止；JS alert/confirm/prompt 自动提示关闭；release 禁用 WebView 调试。
+
+### D. 历史持久化与继续浏览
+
+- BrowserHistory.java：app-private SharedPreferences（qz_browser_history），最多 20 条（url/title/ts），只在页面完成且为公网 https 时记录；safeUrl 去 fragment，过滤敏感 query 参数（名称含 token/key/pass/secret/auth/session/cookie/credential，或 code/sign），不写日志；清除浏览数据同时清历史。
+- 输入选项气泡：现有「浏览面板」入口保留；打开气泡时 refreshBrowserHistoryHint 通过 QzFiles.getBrowserHistory() 读取最近记录，把副标题更新为「继续上次：<标题>」，并显示「继续上次浏览」行（标题·URL，≤90 字截断），点击调用 QzFiles.openBrowser；无历史时恢复默认副标题并隐藏该行。QzFiles.getBrowserHistory 仅返回安全 URL/标题 JSON，不暴露 token/配置。
+- 保留当前 URL/标题/BackForwardList 在进程内会话；进程被系统杀掉后重新打开：新建 BrowserSession 时若当前为空白且 SharedPreferences 有最近 URL，自动加载并 Toast「已恢复上次浏览：<标题>」；也可从气泡「继续上次浏览」或 BrowserActivity 历史列表手动打开。关闭浏览器/重启 App 后历史仍保留直到清除数据或清 App 数据。
+
+### E. 后台保活/切 App 找回/通知/截图限制
+
+- 架构：BrowserSession 为进程级单例持有 WebView/状态/BackForwardList，不再绑定 Activity 可见性；BrowserActivity 只负责显示与在 onResume attach WebView、onDestroy detach（不销毁 WebView）。BrowserForegroundService 仅在有浏览器会话时启动前台服务（复用已有 FOREGROUND_SERVICE / FOREGROUND_SERVICE_SPECIAL_USE 权限，Manifest 新增 service exported=false foregroundServiceType="specialUse" + subtype 说明；无新权限），常驻通知「轻舟正在使用浏览器」+ 当前标题/域名 +「查看」（PendingIntent 合法启动/召回 BrowserActivity，NEW_TASK|SINGLE_TOP|REORDER_TO_FRONT）与「停止」（ACTION_STOP -> BrowserSession.destroyFromService 销毁 WebView/会话并移除通知，普通聊天不受影响）。服务 START_NOT_STICKY，仅浏览器会话存在期间运行，关闭/停止后结束。
+- 后台行为：用户 Home/切 App/返回键回聊天（Activity finish 但 session 保留）后，WebView/页面状态/历史保留；Rust browser_snapshot/browser_click/browser_type/browser_scroll/browser_back/browser_forward 通过 /browser/eval 等桥接继续作用于同一 WebView，不再依赖 Activity resumed；browser_open 在已有后台会话时可直接导航，无会话时仍要求 App 前台才启动新会话/Activity。通知「查看」或气泡「继续上次浏览」/历史可重新 attach 当前 WebView 或恢复最近 URL。
+- 截图限制：browser_screenshot 仅当 BrowserActivity 前台可见、WebView attached 且宽高>0 时 draw；后台/未附加时返回明确错误「浏览面板不在前台显示，无法截图（后台保活仅支持快照/点击/输入/滚动/历史；请回到浏览面板后再截图）」且不保存文件；绘制后若采样全透明/全黑（可能后台/系统限制）也返回错误不保存空白；缩放/4MB/PNG 校验沿用 v33。
+- 安全边界：后台会话仍无 JS 接口、不暴露 QzFiles/App 配置/API Key；页面仅能访问当前公网 https 顶层；通知/历史不含敏感 query/token；停止/关闭清理 WebView 与通知；不新增常驻服务，不耗电在无会话时。
+- 真机待确认：地址栏输入/软键盘/回车、搜索词 Bing 可达性、浅色/暗色主题栏可读性、历史恢复/最近列表、通知「查看/停止」与 Android 12+ PendingIntent/后台启动、切 App/锁屏/返回键/旋转/系统回收 Activity 时 WebView attach/detach 稳定性、后台 evaluateJavascript 可用性（不同 OEM WebView 可能暂停/限制）、后台截图错误表现、手动浏览器下载经核心 loopback 的完成/失败通知、App 专属 Download 目录访问与文件可见性、200MB 上限与 chunked 大文件超限、断网/核心重启 announce 变更、后台下载线程与进程被杀中断、进程被杀后最近 URL 恢复、无 Cookie 下载登录态等，均需真机确认。
+
+### F. v36 P0 顺带修复：Android 11+ phone_open_app 包可见性
+
+- 现象：phone_open_app(app_name) 在 Android 11+ 报「未找到匹配的应用」，原因是未声明 `<queries>`，系统包可见性过滤导致 queryIntentActivities(MAIN/LAUNCHER) 与 getLaunchIntentForPackage 看不到其他应用（v35 的 resolve_app 解析流程本身保留）。
+- 修复：AndroidManifest.xml 在 application 前新增 `<queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>`；不申请 QUERY_ALL_PACKAGES，不新增 uses-permission（仍 12 项）；保留 package 直传路径与 resolve_app 解析后的敏感系统包拦截，app_name 匹配保持精确优先、大小写不敏感、trim。
+- 测试：acceptance 与 v36 UI harness 新增静态契约（Manifest `<queries>` MAIN+LAUNCHER、无 QUERY_ALL_PACKAGES、权限计数 12）；真机应用名解析/打开仍需确认。
+
+### F2. 测试（实际）
+
+- cd core && cargo test --offline：264 passed / 0 failed（v35 254 项全保留 + v36 download 10 项：URL/SSRF、重定向到私网/http/userinfo 拒绝 + DNS 解析到私网/混合地址拒绝、文件名/CD、MIME、目标路径/重名/穿越、浏览器目标目录严格校验、CSPRNG create_new 临时名 + chunked 未知长度超限清理、预创建目标与并发提交唯一胜者的原子不覆盖、流式限额/取消/临时清理、取消先于网络）。
+- node tests/acceptance.mjs：720/720 passed（v35 708 项全保留 + v36 12 项（含 P0 `<queries>` 静态契约与 /api/browser-download 无 token 401/非法目标目录 400）：cautious download Ask/脱敏/拒绝不下载、批准后 SSRF 拒绝无文件且 session 无 query secret、full auto_approved+audit 通用摘要/哈希、http 拒绝、auto+approve_network off/on 规则、unattended 拒绝、v36 download 静态契约、浏览器 UI 地址栏/历史/重写静态契约、后台服务/通知/截图限制/核心 loopback 受控下载（无 DownloadManager）/原子不覆盖静态契约/清单权限 12 项）。v27/v31/v32/v33/v34/v35 全部回归通过（v33 静态契约已更新为检查 BrowserSession + BrowserActivity）。
+- UI：t/run-ui-harness-v36.mjs -> ui-dom HARNESS DONE；v27 47 PASS；v31 47 PASS；v32 27 PASS；v33 24 PASS；v35 58 PASS；新增 tests/v36-browser-download-ui-harness.mjs 70 PASS（v35 58 项全部 + v36 历史提示/继续上次行/无历史恢复默认/download_file 历史脱敏/BrowserActivity 地址栏历史按钮/BrowserSession 后台安全/通知服务/BrowserHistory/QzDownload/Manifest 版本 36 权限数 12/download Rust 契约）。
+- Edge 390×844：t/v36-browser-edge.mjs 5 passed / 0 failed（QzFiles.getBrowserHistory stub，输入选项气泡显示「继续上次：上次浏览页面」与「继续上次浏览」行，390 宽无溢出/无裸 CSS，浅色/夜航截图，点击调用 openBrowser 并关闭气泡，无 console error）；截图 tests/artifacts/v36-browser/browser-history-popup-light.png、browser-history-popup-night.png。
+- 回归：t/v35-overlay-edge.mjs 11 passed；t/v34-css-hotfix-edge.mjs 10 passed；t/v33-browser-dom.mjs 20 passed；t/v33-browser-visual.mjs 6 passed。
+- 内联 JS：提取唯一 <script> node --check 通过；Android：aapt2 compile/link 通过（versionCode 36/0.36.0），javac 0 错误、114 classes（含 BrowserSession/BrowserForegroundService/BrowserHistory/QzDownload/R）。
+- 版本：Cargo/lock 0.36.0、lib VERSION_CODE=36、Manifest 36/0.36.0、build-apk.ps1 默认 VersionCode 36/VersionName 0.36.0/ApkName qingzhou-v36.apk；tests 夹具 36/37；根代理已构建并签名 `android/dist/qingzhou-v36.apk`（3,602,646 bytes，SHA-256 `171cd4c82667610cf4a67e09ff163a0c8df860847279cd25ee7299a525a469e1`），`update.json` 更新到 36 / 0.36.0；tests/logs 已从 before-v36 恢复。
 
 ## v35 改动（2026-12-31）：手机高风险误判修复 + 审批按钮固定可见 + 悬浮聊天小窗
 
@@ -1627,6 +1692,8 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 - 发布：Release v34（tag `v34`）asset `qingzhou-v34.apk`；`update.json` 更新到 34 / 0.34.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 - 已签名 APK v35（手机操控高风险误判修复 + 审批按钮固定可见 + 悬浮聊天小窗）：`android/dist/qingzhou-v35.apk`，3,561,686 bytes，arm64-v8a，versionCode 35 / versionName 0.35.0；SHA-256 `146952c52657d20ee9253cae25a0a610a25efe81e2b3aa1294045885a07554b9`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,141,048 bytes，SHA-256 `4ae19c66dd5551e6fd742da9261f468f0eb3ca14ab7ae2a2a264c8463cef11d0`；权限 12 项（新增 SYSTEM_ALERT_WINDOW 特殊权限，其余沿用）；Rust 254 单测 / acceptance 708 项 / v27 UI 47 / v31 MCP UI 47 / v32 代码插件 UI 27 / v33 浏览器 UI 24 / v35 UI 58 PASS / Edge 热修 10 / Edge 悬浮窗+长 trace 审批 11 / Edge DOM 20 / Edge 视觉 6 通过。
 - 发布：Release v35（tag `v35`）asset `qingzhou-v35.apk`；`update.json` 更新到 35 / 0.35.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
+- 已签名 APK v36（浏览器重做 + 下载能力 + phone_open_app `<queries>` 修复）：`android/dist/qingzhou-v36.apk`，3,602,646 bytes，arm64-v8a，versionCode 36 / versionName 0.36.0；SHA-256 `171cd4c82667610cf4a67e09ff163a0c8df860847279cd25ee7299a525a469e1`；同证书 52c35c6fb69a0c0783f5db583a7c67857ac3ab35bd2f0d572a1f22af48936761，v2/v3 true；包内 `lib/arm64-v8a/libqingzhou.so` 6,195,128 bytes，SHA-256 `1e005932dbee479589742b2060af14dd5c257e5d709d585635380856eaffcfdd`；不新增权限（仍 12 项）；Rust 264 单测 / acceptance 720 项 / UI v27 47 / v31 47 / v32 27 / v33 24 / v35 58 / v36 70 PASS / Edge v36 5 / v35 11 / v34 10 / DOM 20 / 视觉 6 通过。
+- 发布：Release v36（tag `v36`）asset `qingzhou-v36.apk`；`update.json` 更新到 36 / 0.36.0 并随 `main` 发布（SHA-256 与 Release 资产核对一致）。
 
 ## 星星 v23（同款滚动修复 + trace 折叠，2026-12-26）
 

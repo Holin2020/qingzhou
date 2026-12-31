@@ -12,6 +12,7 @@ pub mod office;
 pub mod memory_search;
 pub mod phone;
 pub mod browser;
+pub mod download;
 pub mod upload;
 pub mod scheduler;
 pub mod server;
@@ -31,7 +32,7 @@ pub const UI_HTML: &str = include_str!("../ui/index.html");
 /// Version reported in the User-Agent header.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Android versionCode of this build (manual update manifest compares against this).
-pub const VERSION_CODE: u64 = 35;
+pub const VERSION_CODE: u64 = 36;
 
 /// Standard base64 with padding (for data: URLs).
 pub fn base64_encode(input: &[u8]) -> String {

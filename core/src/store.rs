@@ -764,7 +764,7 @@ pub fn redact_sensitive_tool_calls(messages: &mut Vec<Message>) -> bool {
         if let Some(calls) = m.tool_calls.as_mut() {
             for c in calls.iter_mut() {
                 let name = c.function.name.clone();
-                if name == "phone_input" || name == "browser_type" || name.starts_with("code__") || name.starts_with("mcp__") || name.starts_with("browser_") {
+                if name == "phone_input" || name == "browser_type" || name == "download_file" || name.starts_with("code__") || name.starts_with("mcp__") || name.starts_with("browser_") {
                     let next = crate::approval::redact_args_for_display(&name, &c.function.arguments);
                     if next != c.function.arguments {
                         c.function.arguments = next;

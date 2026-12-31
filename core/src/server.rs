@@ -121,6 +121,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/config", get(api_config_get).post(api_config_post))
         .route("/api/phone/state", get(api_phone_state))
         .route("/api/phone/stop", post(api_phone_stop))
+        .route("/api/browser-download", post(api_browser_download))
         .route("/api/config/test", post(api_config_test))
         .route("/api/models", post(api_models))
         .route("/api/sessions", get(api_sessions).post(api_session_new))
@@ -595,6 +596,31 @@ async fn api_phone_stop(
 ) -> Response {
     auth!(state, headers, q);
     match crate::phone::stop_phone_control(&state.store).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+// ---------------- v36 manual browser download (loopback+token only; Android DownloadListener; not a model tool) ----------------
+
+async fn api_browser_download(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> Response {
+    auth!(state, headers, q);
+    let url = match body.get("url").and_then(|v| v.as_str()) {
+        Some(u) if !u.trim().is_empty() => u,
+        _ => return err(StatusCode::BAD_REQUEST, "缺少 url"),
+    };
+    let dest_dir = match body.get("dest_dir").and_then(|v| v.as_str()) {
+        Some(d) if !d.trim().is_empty() => d,
+        _ => return err(StatusCode::BAD_REQUEST, "缺少 dest_dir（App 专属 Download 目录）"),
+    };
+    let max_bytes = body.get("max_bytes").and_then(|v| v.as_u64());
+    let timeout_ms = body.get("timeout_ms").and_then(|v| v.as_u64());
+    match crate::download::download_browser_file(url, dest_dir, max_bytes, timeout_ms).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }

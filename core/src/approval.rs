@@ -89,6 +89,19 @@ pub fn decide_for_call(store: &Store, mode: &str, name: &str, approve_network: b
         }
         return Decision::Ask;
     }
+    if name == "download_file" {
+        // v36: download = network + workspace write. Cautious asks every time; auto allows
+        // workspace write but still asks when approve_network is on; full auto-allows + audit.
+        let mode = normalize_mode(mode).unwrap_or_else(|| MODE_CAUTIOUS.to_string());
+        return match mode.as_str() {
+            MODE_FULL => Decision::AutoAllow { mode, label: format!("自动允许（模式：{}）", mode_label(MODE_FULL)) },
+            MODE_AUTO => {
+                if approve_network { Decision::Ask }
+                else { Decision::AutoAllow { mode: mode.clone(), label: format!("自动允许（模式：{}）", mode_label(&mode)) } }
+            }
+            _ => Decision::Ask,
+        };
+    }
     if name != "code_run" {
         return decide(store, mode, name, approve_network);
     }
@@ -155,6 +168,9 @@ fn args_summary_for_tool(tool: &str, args_raw: &str) -> String {
     if tool.starts_with("browser_") {
         return "{\"note\":\"浏览器工具参数不写入审计（页面内容/输入文字/截图不写入；SHA-256 见 args_sha256）\"}".to_string();
     }
+    if tool == "download_file" {
+        return "{\"note\":\"下载工具参数不写入审计（URL 查询串/文件名不写入；SHA-256 见 args_sha256）\"}".to_string();
+    }
     if tool == "phone_input" {
         let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
         if let Some(o) = v.as_object() {
@@ -202,6 +218,9 @@ fn result_brief_for_tool(tool: &str, out: &str) -> String {
     if tool.starts_with("browser_") {
         return "浏览器工具已调用（页面内容、输入文字与截图不写入审计）".to_string();
     }
+    if tool == "download_file" {
+        return "下载工具已调用（下载内容、URL 与文件名不写入审计）".to_string();
+    }
     if tool == "code_run" {
         return "code_run 已执行（脚本输出、文件内容与网络响应不写入审计）".to_string();
     }
@@ -213,6 +232,26 @@ fn result_brief_for_tool(tool: &str, out: &str) -> String {
 
 /// v30: redact phone_input text before showing tool args in UI trace/approval cards.
 pub fn redact_args_for_display(name: &str, args_raw: &str) -> String {
+    if name == "download_file" {
+        // v36: never expose URL query/fragment or sensitive keys in trace/history.
+        let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
+        return match v {
+            Value::Object(_) => {
+                let mut red = summarize_value(&v, 0);
+                if let Value::Object(m) = &mut red {
+                    if let Some(Value::String(u)) = m.get_mut("url") {
+                        let base = u.split('#').next().unwrap_or(u.as_str()).to_string();
+                        *u = match base.split_once('?') {
+                            Some((b, _)) => format!("{}?[查询参数已隐藏]", b),
+                            None => base,
+                        };
+                    }
+                }
+                serde_json::to_string(&red).unwrap_or_else(|_| "{\"error\":\"[参数已隐藏]\"}".to_string())
+            }
+            _ => "{\"error\":\"[参数不是合法 JSON 对象，已隐藏]\"}".to_string(),
+        };
+    }
     if name == "browser_type" {
         // v33: typed text is never shown/stored; keep ref/submit and only the character count.
         let v: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);

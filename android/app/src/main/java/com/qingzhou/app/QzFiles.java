@@ -44,6 +44,12 @@ public final class QzFiles {
     }
 
     /** v30: narrow phone-control helpers. No arbitrary intents/URLs or token access are exposed. */
+    /** v36: recent browser history (sanitized https URLs/titles only; max 20; no tokens). */
+    @JavascriptInterface
+    public String getBrowserHistory() {
+        try { return BrowserHistory.list(act).toString(); } catch (Throwable t) { return "[]"; }
+    }
+
     /** v35: narrow floating-overlay controls. No URL/token/JS bridge exposed. */
     @JavascriptInterface
     public void setOverlayEnabled(final boolean on) {
