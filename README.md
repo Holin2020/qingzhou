@@ -1935,7 +1935,7 @@ v21 起已实现**手动、可验证、系统确认**的应用内更新；安全
 
 ### E. 真机/待确认与边界
 - 真机 Android WebView 的 AudioContext/音频输出、静音键/媒体音量、后台/锁屏播放与悬浮窗小窗中朗读（本次在桌面 Edge headless 验证合成与 UI，无真机音频输出验证；合成 PCM 已由 Node 实测非静音）。
-- 用户已确认发布 v40；扩展包与 registry 本地已签名，等待 lead 推送 extensions/ 并发布 GitHub Release v40；v40 APK 已由 lead 构建签名（android/dist/qingzhou-v40.apk，3,684,566 bytes，SHA-256 bb050ef1ac4ccfa43cedb855065f6f1deacd7974eb3bd031dece0b84ae7cc186，v2/v3 校验通过，证书 52c35c6f…936761），update.json 已更新为 v40。
+- **v40 已发布（2027-01-02）**：用户确认后，lead 已推送 main commit `b506fda964b26ff0b54adc29d0c57f2e814639ca`（含 extensions/registry.json、registry.json.sig、official-tts-lvdou-1.0.0.zip 与 update.json），并创建 GitHub Release v40（tag v40，target b506fda9；release id 506723461；asset qingzhou-v40.apk id 984996657，3,684,566 bytes，SHA-256 `bb050ef1ac4ccfa43cedb855065f6f1deacd7974eb3bd031dece0b84ae7cc186`，已从 Release 重新下载核对一致）。v40 APK 由 lead 用既有签名环境构建签名（android/dist/qingzhou-v40.apk，v2/v3 校验通过，证书 52c35c6f…936761）；update.json 已更新为 v40 并与 Release 资产 digest 一致。
 - 许可合规：绿豆模型/拼音模型仅非商业（BZNSYP/CSMSC）；pypinyin MIT；不得商用、不得声称标贝授权；源/模型固定上游 commit 385eb2d0e4ef8729466e5b89a149e0821aef1f89。
 - v8.1 原版及 tts-lab 研究完全不触碰；未来接入星星最小模型时新增引擎适配器/语音包，v8.1 由 tts-lab 保留作对照。
 
