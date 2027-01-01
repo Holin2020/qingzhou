@@ -623,6 +623,8 @@ input,textarea,select,[contenteditable="true"]{user-select:text;-webkit-user-sel
 .msg.me .msg-actions{justify-content:flex-end}
 .msg-copy{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:12px;line-height:1.2;white-space:nowrap;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .msg-copy:active{background:var(--panel2);color:var(--text)}
+.msg-speak{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.msg-speak:active{background:var(--panel2);color:var(--text)}
 @media(hover:hover){.msg-copy:hover{background:var(--panel2);color:var(--text);border-color:var(--line)}}
 header{gap:6px;min-width:0;flex-wrap:nowrap}
 .brand{flex:1 1 0;min-width:0;gap:7px}
@@ -1322,6 +1324,18 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
         <div class="btn-row"><button class="btn" id="btnInstallCodeZip" type="button">从本地 .zip 安装代码插件</button><input id="extCodeFile" type="file" accept=".zip,application/zip" hidden></div>
         <div id="extCodePluginList" class="ext-list"></div>
       </div>
+      <div class="group" id="groupTts">
+        <div class="group-head"><span class="group-title">离线 TTS 语音包</span><span class="group-note">官方可选 · 完全离线</span></div>
+        <div class="hintline">可选官方离线语音扩展：语音模型随扩展本地安装，合成完全在本机完成、无需联网或云 TTS。当前先提供「绿豆 TTS」（作者 di404，源码 MIT；语音/拼音模型基于标贝 BZNSYP(CSMSC) 语料，仅限非商业使用，不得商用或声称标贝授权）。仅接受官方 Ed25519 签名注册表条目；本地导入/任意模型路径一律拒绝。扩展页可安装、启用/禁用、设为当前、卸载与试听；聊天消息上的「朗读」会用当前语音包离线朗读。</div>
+        <div id="extTtsList" class="ext-list"></div>
+        <div class="ext-card" id="ttsTryCard">
+          <div class="ext-title">试听 / 朗读（离线）</div>
+          <div class="field"><label for="ttsTestText">测试文本</label><textarea id="ttsTestText" rows="2" autocomplete="off">早上好，今天天气真不错。</textarea></div>
+          <div class="btn-row"><button class="btn primary" id="btnTtsSpeak" type="button" disabled>试听（离线合成）</button><button class="btn" id="btnTtsStop" type="button" disabled>停止</button></div>
+          <div class="status" id="ttsTestMsg" role="status"></div>
+          <div class="hintline" id="ttsActiveInfo">尚未安装启用的离线 TTS 语音包。可在上方「检查扩展更新」后安装官方绿豆 TTS。</div>
+        </div>
+      </div>
       <div class="group" id="groupMcp">
         <div class="group-head"><span class="group-title">MCP 服务器</span><span class="group-note">Streamable HTTP · 手动刷新</span></div>
         <div class="hintline">远程 HTTP MCP（JSON-RPC 2.0，协议版本 2025-06-18）。默认只允许 https；http（如局域网/本机测试）必须显式勾选「允许不安全 HTTP」并确认明文风险。令牌/自定义请求头值只保存在本机 App 配置：GET API 与界面不回显、不进审计/日志/工具结果、不随备份导出；编辑时留空表示保持不变。只有点击「测试连接」或「刷新工具」才会联网，不自动轮询。刷新后工具以 <code>mcp__&lt;server&gt;__&lt;tool&gt;</code> 暴露（名称清理为 [a-zA-Z0-9_-]，冲突或超长时追加稳定 hash，最长 64 字符；最多 20 个服务器、每服务器 50 个工具、总计 100 个，超出截断并提示）。谨慎/工作区自动模式每次调用 MCP 工具都需你确认；完全权限可自动允许并写审计；无人值守定时任务禁止所有 mcp__* 工具。</div>
@@ -1533,6 +1547,7 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+<script src="/tts-engine.js"></script>
 <script>
 "use strict";
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
@@ -1792,7 +1807,15 @@ function addMessageCopyButton(wrap, textProvider){
     let text = ""; try { text = typeof textProvider === "function" ? textProvider() : textProvider; } catch(e){ text = ""; }
     return copyMessageText(text);
   };
-  actions.appendChild(btn); wrap.appendChild(actions);
+  const speakBtn = document.createElement("button");
+  speakBtn.type = "button"; speakBtn.className = "msg-speak"; speakBtn.textContent = "朗读";
+  speakBtn.setAttribute("aria-label", "朗读这条消息"); speakBtn.title = "用离线 TTS 语音包朗读";
+  speakBtn.onclick = function(ev){
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    let text = ""; try { text = typeof textProvider === "function" ? textProvider() : textProvider; } catch(e){ text = ""; }
+    ttsSpeakFromUi(String(text || "")).catch(function(e){ showToast("朗读失败：" + (e && e.message || e), "bad"); });
+  };
+  actions.appendChild(btn); actions.appendChild(speakBtn); wrap.appendChild(actions);
   return btn;
 }
 function selectionMessageRoot(node){
@@ -4709,6 +4732,7 @@ async function loadExtensions(){
   try {
     extData = await api("/api/extensions");
     renderExtensions();
+    loadTtsStatus().catch(function(){});
     loadMcpServers().catch(function(){});
     return extData;
   } catch(e){ setStatus($("extRegistryMsg"), "bad", "读取本机扩展失败：" + e.message); throw e; }
@@ -4741,10 +4765,261 @@ function renderExtensions(){
     if (!(extData.code_plugins || []).length) cp.appendChild(extEl("div", "hintline", "还没有代码插件。本地 ZIP 导入一律标「本地/未验证」；也可在注册表检查中安装带 Ed25519 签名的官方代码插件。"));
     else extData.code_plugins.forEach(function(p){ cp.appendChild(renderCodePluginCard(p)); });
   }
+  renderTtsExtensions();
   syncRegistryWithExtData();
   if (extRegistry && extRegistry.entries) renderRegistryEntries();
 }
 
+/* ---------- v40 official optional offline TTS voice packs (lvdou-wasm-v1) ---------- */
+let ttsStatus = null;
+let ttsAudioCtx = null;
+let ttsSource = null;
+let ttsSynthRunning = false;
+let ttsActiveRuns = new Set();
+let ttsQueueTail = Promise.resolve();
+let ttsCacheKey = "";
+let ttsActiveSynthCount = 0;
+
+async function loadTtsStatus(){
+  let next = null;
+  try { next = await api("/api/tts/status"); } catch(e){ next = null; }
+  const key = next && next.active ? [next.active.id, next.active.current_rev || "", next.active.sha256 || "", next.active.engine || ""].join("@") : "";
+  if (key !== ttsCacheKey){
+    ttsCacheKey = key;
+    try { if (window.LvdouTtsEngine && typeof window.LvdouTtsEngine.clear === "function") window.LvdouTtsEngine.clear(); } catch(e){}
+    if (ttsActiveRuns.size || ttsSource) ttsStopPlayback();
+  }
+  ttsStatus = next;
+  renderTtsTestUi();
+  if (extData) renderTtsExtensions();
+}
+function ttsActiveRec(){ return ttsStatus && ttsStatus.active ? ttsStatus.active : null; }
+function ttsEngineUrls(active){
+  const urls = {};
+  const assets = (active && active.assets) || {};
+  const rev = (active && (active.current_rev || active.sha256)) || "";
+  Object.keys(assets).forEach(function(k){
+    urls[k] = "/api/tts/asset?" + qs({token: TOKEN, id: active.id, file: assets[k], rev: rev});
+  });
+  return urls;
+}
+function ttsBusy(){ return ttsSynthRunning || ttsActiveRuns.size > 0; }
+function renderTtsTestUi(){
+  const active = ttsActiveRec();
+  const info = $("ttsActiveInfo"), sp = $("btnTtsSpeak"), st = $("btnTtsStop");
+  if (sp) sp.disabled = !active || ttsBusy();
+  if (st) st.disabled = !(ttsSource || ttsBusy());
+  if (info){
+    if (!active){
+      info.textContent = "尚未安装启用的离线 TTS 语音包。可在上方「检查扩展更新」后安装官方绿豆 TTS。";
+    } else {
+      info.textContent = "当前语音：" + active.name + " v" + active.version + " · 作者：" + (active.author || "—") + " · 引擎：" + active.engine + " · 许可：" + (active.license || "—") + (active.noncommercial ? " · 仅限非商业使用（BZNSYP/CSMSC 语料，不得商用）" : "") + " · 单次合成上限 " + ((window.LvdouTtsEngine && window.LvdouTtsEngine.MAX_SYNTH_SECONDS) || 45) + " 秒";
+    }
+  }
+}
+function renderTtsExtensions(){
+  const box = $("extTtsList"); if (!box) return;
+  box.textContent = "";
+  const list = (extData && extData.tts) || [];
+  if (!list.length){
+    box.appendChild(extEl("div", "hintline", "还没有离线 TTS 语音包。点击上方「检查扩展更新」，安装官方「绿豆 TTS（离线中文语音）」后即可试听；模型随扩展安装、完全离线，仅接受官方 Ed25519 签名条目。"));
+    renderTtsTestUi();
+    return;
+  }
+  list.forEach(function(t){
+    const card = extEl("div", "ext-card" + (t.enabled ? "" : " disabled"));
+    const main = extEl("div", "ext-main");
+    main.appendChild(extEl("div", "ext-title", t.name + " · v" + t.version));
+    main.appendChild(extEl("div", "ext-id", t.id + " · " + t.source_label + " · 作者 " + (t.author || "—") + " · 引擎 " + (t.engine || "—")));
+    card.appendChild(main);
+    const tags = extEl("div", "ext-tags");
+    tags.appendChild(extTag(t.enabled ? "已启用" : "已停用", t.enabled ? "official" : "off"));
+    if (t.active) tags.appendChild(extTag("当前语音", "official"));
+    if (t.official) tags.appendChild(extTag("Ed25519 官方", "official"));
+    if (t.noncommercial) tags.appendChild(extTag("仅限非商业（BZNSYP）", "local"));
+    tags.appendChild(extTag(t.voice || "绿豆", ""));
+    card.appendChild(tags);
+    card.appendChild(extEl("div", "ext-desc", t.description || ""));
+    card.appendChild(extEl("div", "ext-meta", "作者：" + (t.author || "—") + " · 来源：" + (t.source_repo || "—") + (t.source_commit ? (" @" + String(t.source_commit).slice(0, 12)) : "") + " · 主页：" + (t.homepage || "—")));
+    card.appendChild(extEl("div", "ext-meta", "许可：" + (t.license || "—") + " · 模型许可：" + (t.model_license || "—")));
+    card.appendChild(extEl("div", "ext-meta", "模型/引擎资产：" + (t.files || []).length + " 个文件 · 采样率 " + (t.sample_rate || 24000) + " Hz · 当前版本 rev " + String(t.current_rev || "—").slice(0, 18) + " · 离线（无网络权限）" + (t.updated_at ? (" · 更新 " + extDate(t.updated_at)) : "")));
+    if (t.noncommercial) card.appendChild(extEl("div", "hintline", "非商业限制：绿豆语音模型与拼音模型基于标贝 BZNSYP(CSMSC) 语料训练/构建，仅限非商业使用/修改/再分发；保留 MODEL_LICENSE.md 与来源声明；不得商用，不代表标贝授权。"));
+    const hist = (t.history || []);
+    if (hist.length){
+      const hb = extEl("div", "ext-history");
+      hb.appendChild(extEl("div", "ext-meta", "版本历史（仅保留最近 " + ((window.LvdouTtsEngine && window.LvdouTtsEngine.KEEP_TTS_REVISIONS) || 3) + " 个真实版本可回滚；更早仅记录）"));
+      hist.slice().reverse().forEach(function(h){
+        const row = extEl("div", "ext-history-row");
+        row.appendChild(extEl("span", "", "v" + (h.version || "?") + " · " + extDate(h.created_at) + (h.current ? " · 当前" : "")));
+        if (h.rollback_available) row.appendChild(extButton("回滚到此版本", "", function(){ rollbackTts(t.id, h.rev, h.version); }));
+        hb.appendChild(row);
+      });
+      card.appendChild(hb);
+    }
+    const actions = extEl("div", "ext-actions");
+    if (!t.active && t.enabled) actions.appendChild(extButton("设为当前语音", "", function(){ setActiveTts(t.id); }));
+    actions.appendChild(extButton(t.enabled ? "停用" : "启用", "", function(){ toggleTtsExt(t.id, !t.enabled); }));
+    actions.appendChild(extButton("删除", "danger", function(){ deleteTtsExt(t.id, t.name); }));
+    card.appendChild(actions);
+    box.appendChild(card);
+  });
+  renderTtsTestUi();
+}
+async function toggleTtsExt(id, enabled){
+  try {
+    await api("/api/extensions/tts/" + encodeURIComponent(id) + "/toggle", { method: "POST", headers: J, body: JSON.stringify({ enabled: !!enabled }) });
+    showToast(enabled ? "离线 TTS 语音包已启用" : "离线 TTS 语音包已停用", "ok");
+    await loadExtensions();
+  } catch(e){ showToast("切换 TTS 语音包失败：" + e.message, "bad"); }
+}
+async function setActiveTts(id){
+  try {
+    ttsStatus = await api("/api/tts/active", { method: "POST", headers: J, body: JSON.stringify({ id: id }) });
+    renderTtsTestUi();
+    if (extData) await loadExtensions();
+    showToast("已设为当前离线语音", "ok");
+  } catch(e){ showToast("设置当前语音失败：" + e.message, "bad"); }
+}
+async function rollbackTts(id, rev, version){
+  const ok = await uiConfirm({ title: "回滚离线 TTS 语音包？", message: "将当前语音回滚到版本 " + (version || rev) + "（使用该版本已保存的本地文件；不联网）。回滚后可继续切换到其它保留版本。", confirmText: "回滚", danger: false });
+  if (!ok) return;
+  try {
+    const res = await api("/api/extensions/tts/" + encodeURIComponent(id) + "/rollback?confirm=1", { method: "POST", headers: J, body: JSON.stringify({ rev: rev, confirm: true }) });
+    showToast("已回滚到 v" + (res.version || version || rev), "ok");
+    await loadExtensions();
+  } catch(e){ showToast("回滚 TTS 语音包失败：" + e.message, "bad"); }
+}
+async function deleteTtsExt(id, name){
+  const ok = await uiConfirm({ title: "删除离线 TTS 语音包？", message: "删除「" + (name || id) + "」会移除本机模型、WASM、版本目录与许可文件；之后可重新从官方注册表安装。若文件被占用，会保留并回滚，稍后可重试。", confirmText: "删除", danger: true });
+  if (!ok) return;
+  try { await api("/api/extensions/tts/" + encodeURIComponent(id) + "?confirm=1", { method: "DELETE", headers: J }); showToast("已删除离线 TTS 语音包", "ok"); await loadExtensions(); }
+  catch(e){ showToast("删除 TTS 语音包失败：" + e.message, "bad"); }
+}
+function ttsStopAudioSource(){
+  try { if (ttsSource){ ttsSource.onended = null; ttsSource.stop(); } } catch(e){}
+  ttsSource = null;
+}
+function ttsStopPlayback(){
+  // Cancel all in-flight/queued synthesis runs and stop current audio; do NOT clear synthRunning here —
+  // the owning ttsSpeakText finally block releases busy only after the engine unwinds.
+  ttsActiveRuns.forEach(function(r){ r.cancelled = true; });
+  ttsStopAudioSource();
+  renderTtsTestUi();
+}
+function ttsPlaybackError(msg, duration){
+  const e = new Error(msg || "音频播放失败");
+  e.ttsPhase = "playback";
+  if (duration) e.ttsDuration = duration;
+  return e;
+}
+async function ttsSynthesize(text, run){
+  const active = ttsActiveRec();
+  if (!active) throw new Error("未安装启用的离线 TTS 语音包，请到设置→扩展安装并启用");
+  if (!window.LvdouTtsEngine) throw new Error("内置离线 TTS 引擎未加载（请确认轻舟版本支持离线 TTS）");
+  if (active.engine !== "lvdou-wasm-v1") throw new Error("不支持的离线 TTS 引擎：" + active.engine);
+  const clean = String(text || "").trim();
+  if (!clean) throw new Error("请输入要朗读的文字");
+  if (clean.length > 2000) throw new Error("单次朗读文字过长（最多 2000 字）");
+  const urls = ttsEngineUrls(active);
+  const engine = window.LvdouTtsEngine;
+  const deadline = Date.now() + 20000;
+  const alive = function(){
+    if (run && run.cancelled) return false;
+    if (Date.now() > deadline){ const e = new Error("离线合成超时（超过 20 秒），请缩短文本"); e.code = "TTS_TIMEOUT"; throw e; }
+    return true;
+  };
+  const reading = await engine.toReading(clean, urls, alive);
+  if (!alive()) { const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
+  if (!reading) throw new Error("这段文字没有可朗读的中文/拼音内容");
+  const maxSamples = (engine.MAX_SAMPLES && engine.MAX_SAMPLES > 0) ? engine.MAX_SAMPLES : 1080000;
+  const out = await engine.say(reading, { urls: urls, maxSamples: maxSamples }, alive);
+  if (!out || !out.pcm || !out.pcm.length) throw new Error("离线合成失败（模型未生成音频）");
+  let peak = 0; for (let i = 0; i < out.pcm.length; i += 1){ const a = Math.abs(out.pcm[i]); if (a > peak) peak = a; }
+  return { active: active, reading: reading, pcm: out.pcm, sampleRate: out.sampleRate || active.sample_rate || 24000, duration: out.pcm.length / (out.sampleRate || active.sample_rate || 24000), peak: peak };
+}
+async function ttsSpeakText(text){
+  // Pre-create/resume AudioContext inside the user gesture before any await.
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC){ if (!ttsAudioCtx) ttsAudioCtx = new AC(); if (ttsAudioCtx.state === "suspended" && ttsAudioCtx.resume) ttsAudioCtx.resume().catch(function(){}); }
+  } catch(e){}
+  ttsStopAudioSource();
+  const run = { cancelled: false };
+  ttsActiveRuns.add(run);
+  renderTtsTestUi();
+  const prev = ttsQueueTail;
+  let release;
+  ttsQueueTail = new Promise(function(r){ release = r; });
+  try {
+    await prev;
+    if (run.cancelled) return { cancelled: true };
+    ttsSynthRunning = true; ttsActiveSynthCount += 1;
+    window.__ttsDebug = { maxActiveSynth: Math.max((window.__ttsDebug && window.__ttsDebug.maxActiveSynth) || 0, ttsActiveSynthCount), activeSynth: ttsActiveSynthCount };
+    renderTtsTestUi();
+    let res;
+    try {
+      res = await ttsSynthesize(text, run);
+    } catch(e){
+      if (e && (e.code === "TTS_CANCELLED" || run.cancelled)) return { cancelled: true };
+      throw e;
+    } finally {
+      ttsSynthRunning = false; ttsActiveSynthCount = Math.max(0, ttsActiveSynthCount - 1);
+      renderTtsTestUi();
+    }
+    if (run.cancelled) return { cancelled: true };
+    // Playback phase: failures here are playback failures, not synthesis failures; never report success silently.
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) throw ttsPlaybackError("当前环境不支持 AudioContext 音频播放", res.duration);
+    try {
+      if (!ttsAudioCtx) ttsAudioCtx = new AC();
+      if (ttsAudioCtx.state === "suspended"){
+        try { await ttsAudioCtx.resume(); } catch(e){ throw ttsPlaybackError("浏览器阻止了音频播放（autoplay 被拒绝）", res.duration); }
+      }
+      if (ttsAudioCtx.state && ttsAudioCtx.state !== "running") throw ttsPlaybackError("浏览器阻止了音频播放（autoplay 被拒绝或音频输出未就绪）", res.duration);
+      if (run.cancelled) return { cancelled: true };
+      const buf = ttsAudioCtx.createBuffer(1, res.pcm.length, res.sampleRate);
+      buf.getChannelData(0).set(res.pcm);
+      const srcNode = ttsAudioCtx.createBufferSource();
+      srcNode.buffer = buf; srcNode.connect(ttsAudioCtx.destination);
+      srcNode.onended = function(){ if (ttsSource === srcNode){ ttsSource = null; renderTtsTestUi(); } };
+      ttsSource = srcNode;
+      srcNode.start();
+      window.__ttsPlayCount = (window.__ttsPlayCount || 0) + 1;
+    } catch(e){
+      if (e && e.ttsPhase === "playback") throw e;
+      throw ttsPlaybackError("创建/启动音频失败：" + (e && e.message || e), res.duration);
+    }
+    window.__qzLastTts = { duration: res.duration, samples: res.pcm.length, sampleRate: res.sampleRate, peak: res.peak, reading: res.reading, voice: res.active.id, rev: res.active.current_rev || "" };
+    return res;
+  } finally {
+    ttsActiveRuns.delete(run);
+    release();
+    renderTtsTestUi();
+  }
+}
+async function ttsSpeakFromUi(text){
+  const msg = $("ttsTestMsg");
+  setStatus(msg, "busy", "正在离线合成…");
+  try {
+    const res = await ttsSpeakText(text);
+    if (res && res.cancelled){ setStatus(msg, "", "已停止（未播放）"); return; }
+    setStatus(msg, "ok", "离线合成完成：" + res.duration.toFixed(1) + " 秒（" + res.sampleRate + " Hz，峰值 " + res.peak.toFixed(3) + "）；正在本机播放。");
+    showToast("离线语音已合成并播放", "ok");
+  } catch(e){
+    const detail = String(e && e.message || e);
+    if (e && e.ttsPhase === "playback"){
+      const dur = e.ttsDuration ? ("（已合成 " + Number(e.ttsDuration).toFixed(1) + " 秒）") : "";
+      setStatus(msg, "bad", "离线合成成功" + dur + "，但播放失败：" + detail);
+      showToast("音频播放失败：" + detail, "bad");
+    } else {
+      setStatus(msg, "bad", "离线合成失败：" + detail);
+      showToast("离线合成失败：" + detail, "bad");
+    }
+  }
+}
+window.qzTtsSynthesize = function(text){ return ttsSynthesize(text, null); };
+window.qzTtsSpeak = ttsSpeakText;
+window.qzTtsStop = ttsStopPlayback;
 function renderSkillCard(s){
   const card = extEl("div", "ext-card" + (s.enabled ? "" : " disabled"));
   const head = extEl("div", "ext-head"); const main = extEl("div", "ext-main");
@@ -5263,7 +5538,7 @@ async function checkRegistryExt(){
 function syncRegistryWithExtData(){
   if (!extRegistry || !extRegistry.entries || !extData) return;
   extRegistry.entries.forEach(function(e){
-    const inst = e.type === "skill" ? (extData.skills || []).find(function(x){ return x.id === e.id; }) : (extData.plugins || []).find(function(x){ return x.id === e.id; });
+    const inst = e.type === "skill" ? (extData.skills || []).find(function(x){ return x.id === e.id; }) : (e.type === "tts" ? (extData.tts || []).find(function(x){ return x.id === e.id; }) : (extData.plugins || []).find(function(x){ return x.id === e.id; }));
     e.installed = !!inst;
     if (inst){
       e.installed_version = inst.version; e.installed_enabled = inst.enabled; e.installed_source = inst.source;
@@ -5285,6 +5560,7 @@ function codeRegistryPermissionsInfo(e){
 }
 function extPermissionSummary(e){
   if (e.type === "skill") return "技能包只包含 Markdown/文本参考文件，不授予工具权限，不执行代码。";
+  if (e.type === "tts") return "离线 TTS 语音包：包内仅 tts.json、许可/来源文本、模型与 WebAssembly 引擎（无 JavaScript/HTML/网络权限）；完全在本机离线合成，不读取聊天/配置/工作区；仅接受官方 Ed25519 签名条目。";
   if (e.type === "code_plugin") {
     const info = codeRegistryPermissionsInfo(e);
     if (!info.ok) return info.reason;
@@ -5312,8 +5588,9 @@ function renderRegistryEntries(){
   extRegistry.entries.forEach(function(e){
     const card = extEl("div", "ext-card");
     const main = extEl("div", "ext-main");
-    const typeLabel = e.type === "skill" ? "技能" : (e.type === "code_plugin" ? "代码插件" : "HTTP 插件");
+    const typeLabel = e.type === "skill" ? "技能" : (e.type === "code_plugin" ? "代码插件" : (e.type === "tts" ? "离线 TTS 语音包" : "HTTP 插件"));
     const cpInfo = e.type === "code_plugin" ? codeRegistryPermissionsInfo(e) : { ok: true };
+    const ttsInfo = e.type === "tts" ? { ok: !!e.official } : { ok: true };
     main.appendChild(extEl("div", "ext-title", e.name + " · " + typeLabel + " v" + e.version));
     main.appendChild(extEl("div", "ext-id", e.id + " · 作者 " + e.author + " · " + (e.trust_label || (e.official ? "官方" : "第三方/未验证")) + (e.installed ? (" · 已装 v" + e.installed_version) : "")));
     card.appendChild(main);
@@ -5322,33 +5599,41 @@ function renderRegistryEntries(){
     tags.appendChild(extTag(typeLabel, e.type === "code_plugin" ? "code" : ""));
     if (e.installed) tags.appendChild(extTag(e.update_available ? ("可更新到 v" + e.version) : "已安装", e.update_available ? "update" : "off"));
     if (e.type === "code_plugin" && !cpInfo.ok) tags.appendChild(extTag("权限清单缺失 · 拒绝安装", "third"));
+    if (e.type === "tts" && !e.official) tags.appendChild(extTag("仅接受官方签名 · 拒绝安装", "third"));
+    if (e.type === "tts" && e.noncommercial) tags.appendChild(extTag("仅限非商业（BZNSYP）", "local"));
     if (!e.compatible) tags.appendChild(extTag("需要轻舟 >= " + (e.min_app_version || "?"), "off"));
     if (e.official && !e.signature_present) tags.appendChild(extTag("缺签名（会拒绝）", "third"));
     card.appendChild(tags);
     card.appendChild(extEl("div", "ext-desc", e.description || ""));
     card.appendChild(extEl("div", "ext-meta", "权限摘要：" + extPermissionSummary(e)));
+    if (e.type === "tts" && (e.license || e.noncommercial)) card.appendChild(extEl("div", "ext-meta", "作者：" + (e.author || "—") + " · 许可：" + (e.license || "—") + (e.noncommercial ? " · 仅限非商业使用" : "")));
     card.appendChild(extEl("div", "ext-meta", "SHA-256：" + e.sha256 + (e.size ? (" · " + e.size + " 字节") : "") + (e.min_app_version ? (" · 最低版本 " + e.min_app_version) : "")));
     const actions = extEl("div", "ext-actions");
     let label = "安装";
     if (!e.compatible) label = "版本不兼容";
     else if (e.type === "code_plugin" && !cpInfo.ok) label = "权限清单缺失，拒绝安装";
+    else if (e.type === "tts" && !e.official) label = "仅接受官方签名，拒绝安装";
     else if (e.update_available) label = "更新到 v" + e.version;
     else if (e.installed) label = "已安装 v" + e.installed_version;
     const btn = extButton(label, e.installed ? "primary" : "primary", function(){ confirmRegistryInstall(e); });
-    if ((e.installed && !e.update_available) || !e.compatible || (e.type === "code_plugin" && !cpInfo.ok)) btn.disabled = true;
+    if ((e.installed && !e.update_available) || !e.compatible || (e.type === "code_plugin" && !cpInfo.ok) || (e.type === "tts" && !e.official)) btn.disabled = true;
     actions.appendChild(btn); card.appendChild(actions);
     box.appendChild(card);
   });
 }
 async function confirmRegistryInstall(e){
+  if (e.type === "tts" && !e.official) { showToast("离线 TTS 语音包仅接受官方签名条目", "bad"); return; }
   if (e.type === "code_plugin") {
     const info = codeRegistryPermissionsInfo(e);
     if (!info.ok) { setStatus($("extRegistryMsg"), "bad", info.reason); showToast(info.reason, "bad"); return; }
   }
   const action = e.installed ? "更新" : "安装";
-  const typeLabel = e.type === "skill" ? "技能" : (e.type === "code_plugin" ? "代码插件" : "HTTP 插件");
+  const typeLabel = e.type === "skill" ? "技能" : (e.type === "code_plugin" ? "代码插件" : (e.type === "tts" ? "离线 TTS 语音包" : "HTTP 插件"));
   const trust = e.official ? "官方包（下载后校验 SHA-256 与本机钉住的 Ed25519 公钥签名）" : "第三方/未验证（无官方签名；仅校验注册表 SHA-256，风险自负）";
   let extra = "";
+  if (e.type === "tts") {
+    extra = "\n\n离线 TTS 语音包：语音模型/拼音模型与 WebAssembly 引擎随扩展安装到本机，完全离线合成，不需要联网/云 TTS。绿豆 TTS 作者 di404，源码 MIT；模型/拼音模型基于标贝 BZNSYP(CSMSC) 语料，仅限非商业使用，不得商用或声称标贝授权。包内保留 LICENSE / MODEL_LICENSE.md / THIRD_PARTY_NOTICES.md。";
+  }
   if (e.type === "code_plugin") {
     extra = "\n\n代码插件会在受限 QuickJS 沙箱中运行：每次调用全新上下文、无 shell/进程/环境变量/模块加载/require/import/任意文件/宿主 UI，不读取配置/API Key/记忆/会话；仅按包内 manifest 权限访问当前工作区与 https 网络 allowlist；写工作区/联网工具每次调用前需确认（完全权限自动允许并审计），定时任务仅纯只读工具。";
   }
@@ -5400,6 +5685,9 @@ async function saveExtSourcesExt(){
 
 if ($("btnRegistryCheck")) $("btnRegistryCheck").onclick = function(){ checkRegistryExt(); };
 if ($("btnExtReload")) $("btnExtReload").onclick = function(){ loadExtensions().then(function(){ showToast("已刷新本机扩展列表", "ok"); }).catch(function(e){ showToast("刷新失败：" + e.message, "bad"); }); };
+if ($("btnTtsSpeak")) $("btnTtsSpeak").onclick = function(){ const t = (($("ttsTestText") && $("ttsTestText").value) || "").trim(); ttsSpeakFromUi(t).catch(function(e){ showToast("离线合成失败：" + (e && e.message || e), "bad"); }); };
+if ($("btnTtsStop")) $("btnTtsStop").onclick = function(){ ttsStopPlayback(); setStatus($("ttsTestMsg"), "", "已停止"); };
+if ($("ttsTestText") && $("ttsTestText").addEventListener) $("ttsTestText").addEventListener("keydown", function(e){ if (e && e.key === "Enter" && (e.ctrlKey || e.metaKey)){ e.preventDefault(); if ($("btnTtsSpeak")) $("btnTtsSpeak").click(); } });
 if ($("btnInstallSkillZip")) $("btnInstallSkillZip").onclick = function(){ if ($("extSkillFile")) $("extSkillFile").click(); };
 if ($("btnInstallPluginZip")) $("btnInstallPluginZip").onclick = function(){ if ($("extPluginFile")) $("extPluginFile").click(); };
 if ($("btnInstallCodeZip")) $("btnInstallCodeZip").onclick = function(){ if ($("extCodeFile")) $("extCodeFile").click(); };

@@ -1,0 +1,25 @@
+{
+  "format": "qingzhou-tts",
+  "schema": 1,
+  "id": "official-tts-lvdou",
+  "name": "绿豆 TTS（离线中文语音）",
+  "version": "1.0.0",
+  "description": "绿豆 TTS 官方可选离线语音包：约 89KB 语音模型 + 10KB 拼音模型，完全离线合成中文语音（无需联网/云 TTS）。作者 di404；源码 MIT，模型/拼音模型仅限非商业使用（标贝 BZNSYP/CSMSC 语料条款）。",
+  "author": "di404（绿豆 TTS 原作者）；轻舟官方扩展打包",
+  "homepage": "https://github.com/di404/lvdou-tts",
+  "min_app_version": "0.40.0",
+  "engine": "lvdou-wasm-v1",
+  "voice": "绿豆（原版）",
+  "sample_rate": 24000,
+  "license": "MIT（源码/文档）+ 非商业模型许可（MODEL_LICENSE.md）",
+  "model_license": "MODEL_LICENSE.md（语音模型/拼音模型：非商业使用、修改、再分发；保留来源与第三方许可；标贝 BZNSYP 语料仅限非商业，未获商用授权）",
+  "source_repo": "https://github.com/di404/lvdou-tts",
+  "source_commit": "385eb2d0e4ef8729466e5b89a149e0821aef1f89",
+  "noncommercial": true,
+  "assets": {
+    "tts_wasm": "engine/lvdou.wasm",
+    "g2p_wasm": "engine/g2p.wasm",
+    "tts_model": "models/lvdou-89kb.lvd",
+    "g2p_model": "models/g2p.zg2u"
+  }
+}

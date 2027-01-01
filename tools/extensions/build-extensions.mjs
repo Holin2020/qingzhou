@@ -73,7 +73,7 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 const entries = []; const seen = new Set();
 for (const p of src.packages) {
   if (!validId(p.id)) throw new Error("无效 id：" + p.id);
-  if (p.type !== "skill" && p.type !== "plugin") throw new Error("type 只能是 skill/plugin：" + p.id);
+  if (p.type !== "skill" && p.type !== "plugin" && p.type !== "tts") throw new Error("type 只能是 skill/plugin/tts：" + p.id);
   if (seen.has(p.type + ":" + p.id)) throw new Error("重复条目：" + p.id);
   seen.add(p.type + ":" + p.id);
   if (!p.version || /\s/.test(p.version)) throw new Error("无效 version：" + p.id);
@@ -82,6 +82,17 @@ for (const p of src.packages) {
   if (!dir.startsWith(PACKAGES_DIR + path.sep)) throw new Error("path 越界：" + p.id);
   if (p.type === "skill" && !fs.existsSync(path.join(dir, "SKILL.md"))) throw new Error("技能包缺少 SKILL.md：" + p.id);
   if (p.type === "plugin" && !fs.existsSync(path.join(dir, "plugin.json"))) throw new Error("插件包缺少 plugin.json：" + p.id);
+  if (p.type === "tts") {
+    if (!p.official) throw new Error("离线 TTS 语音包必须 official=true（仅官方签名条目）：" + p.id);
+    const tpath = path.join(dir, "tts.json");
+    if (!fs.existsSync(tpath)) throw new Error("TTS 语音包缺少 tts.json：" + p.id);
+    const man = JSON.parse(fs.readFileSync(tpath, "utf8"));
+    if (man.format !== "qingzhou-tts" || man.schema !== 1) throw new Error("tts.json format/schema 应为本 qingzhou-tts / 1：" + p.id);
+    if (man.id !== p.id || man.version !== p.version) throw new Error("tts.json id/version 与源清单不一致：" + p.id);
+    if (man.noncommercial !== true) throw new Error("TTS 语音包必须声明 noncommercial=true：" + p.id);
+    for (const req of ["tts_wasm","g2p_wasm","tts_model","g2p_model"]) { if (!man.assets || !man.assets[req]) throw new Error("tts.json assets 缺少 " + req + "：" + p.id); }
+    for (const doc of ["LICENSE","MODEL_LICENSE.md","THIRD_PARTY_NOTICES.md"]) { if (!fs.existsSync(path.join(dir, doc))) throw new Error("TTS 语音包缺少 " + doc + "：" + p.id); }
+  }
   if (p.type === "plugin") {
     const man = JSON.parse(fs.readFileSync(path.join(dir, "plugin.json"), "utf8"));
     if (man.id !== p.id || man.version !== p.version) throw new Error("plugin.json id/version 与源清单不一致：" + p.id);
@@ -96,6 +107,8 @@ for (const p of src.packages) {
   const entry = { id: p.id, name: p.name || p.id, type: p.type, version: p.version, description: p.description || "", author: p.author || "", official: !!p.official, min_app_version: p.min_app_version || SUPPORTED_MIN, download_url: BASE_URL + "/" + filename, mirrors: MIRROR_BASES.map((mb) => mb + "/" + filename), sha256: sha256(zip), size: zip.length };
   if (entry.official) entry.signature = sig;
   if (p.permissions) entry.permissions = p.permissions;
+  if (p.license) entry.license = p.license;
+  if (typeof p.noncommercial === "boolean") entry.noncommercial = p.noncommercial;
   entries.push(entry);
 }
 const registry = { format: "qingzhou-registry", version: 1, entries };

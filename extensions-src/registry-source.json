@@ -40,6 +40,37 @@
         ],
         "secrets": []
       }
+    },
+    {
+      "id": "official-tts-lvdou",
+      "name": "绿豆 TTS（离线中文语音）",
+      "type": "tts",
+      "version": "1.0.0",
+      "path": "official-tts-lvdou",
+      "description": "官方可选离线中文 TTS 语音包：约 89KB 语音模型 + 拼音模型，完全离线合成（无需联网）。作者 di404（绿豆 TTS 原作者）；源码 MIT，模型/拼音模型仅限非商业使用（标贝 BZNSYP/CSMSC 语料条款，不得商用）。",
+      "author": "di404（绿豆 TTS 原作者）；轻舟官方扩展打包",
+      "official": true,
+      "min_app_version": "0.40.0",
+      "noncommercial": true,
+      "license": "MIT（源码/文档）+ 非商业模型许可（MODEL_LICENSE.md）",
+      "permissions": {
+        "files": [
+          "tts.json",
+          "LICENSE",
+          "MODEL_LICENSE.md",
+          "THIRD_PARTY_NOTICES.md",
+          "engine/lvdou.wasm",
+          "engine/g2p.wasm",
+          "models/lvdou-89kb.lvd",
+          "models/g2p.zg2u"
+        ],
+        "tools": [],
+        "secrets": [],
+        "network": [],
+        "audio": [
+          "离线本地合成播放（WebAssembly，不经网络）"
+        ]
+      }
     }
   ]
 }

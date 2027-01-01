@@ -20,6 +20,7 @@ pub mod sse;
 pub mod store;
 pub mod tools;
 pub mod timeutil;
+pub mod tts;
 pub mod update;
 
 use agent::{AgentCtx, RunRegistry};
@@ -28,11 +29,13 @@ use std::sync::Arc;
 
 /// The single-file UI, embedded at compile time.
 pub const UI_HTML: &str = include_str!("../ui/index.html");
+/// Built-in offline TTS engine adapter (MIT), loaded by the UI; contains no secrets.
+pub const TTS_ENGINE_JS: &str = include_str!("../ui/tts-engine.js");
 
 /// Version reported in the User-Agent header.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Android versionCode of this build (manual update manifest compares against this).
-pub const VERSION_CODE: u64 = 39;
+pub const VERSION_CODE: u64 = 40;
 
 /// Standard base64 with padding (for data: URLs).
 pub fn base64_encode(input: &[u8]) -> String {

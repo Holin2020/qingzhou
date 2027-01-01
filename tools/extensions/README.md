@@ -106,6 +106,30 @@ ZIP 根目录有 `plugin.json`（或 `manifest.json`）。这是**声明式** sc
 - `secrets` 单独保存在数据目录的 `plugin_secrets.json`（不进 `extensions.json`、不进导出备份、不进模型消息、API 只返回 configured 布尔，响应/报错做脱敏）。
 - 插件 manifest 没有任意 JS 执行、shell、文件系统或本地网络沙箱外能力；当前不支持 OAuth 交互或非 HTTP 协议。
 
+### 离线 TTS 语音包（tts，v40+）
+
+官方可选离线语音扩展。仅接受 **official: true + Ed25519 signature**；本地/未签名 TTS ZIP 被客户端拒绝。ZIP 根目录含 `tts.json`（format `qingzhou-tts`, schema 1），并必须带 `LICENSE`、`MODEL_LICENSE.md`、`THIRD_PARTY_NOTICES.md`。
+
+```json
+{
+  "format": "qingzhou-tts", "schema": 1,
+  "id": "official-tts-lvdou", "name": "绿豆 TTS（离线中文语音）", "version": "1.0.0",
+  "author": "di404（绿豆 TTS 原作者）；轻舟官方扩展打包",
+  "homepage": "https://github.com/di404/lvdou-tts", "min_app_version": "0.40.0",
+  "engine": "lvdou-wasm-v1", "voice": "绿豆（原版）", "sample_rate": 24000,
+  "license": "MIT（源码/文档）+ 非商业模型许可（MODEL_LICENSE.md）",
+  "model_license": "MODEL_LICENSE.md",
+  "source_repo": "https://github.com/di404/lvdou-tts", "source_commit": "385eb2d0e4ef8729466e5b89a149e0821aef1f89",
+  "noncommercial": true,
+  "assets": { "tts_wasm": "engine/lvdou.wasm", "g2p_wasm": "engine/g2p.wasm", "tts_model": "models/lvdou-89kb.lvd", "g2p_model": "models/g2p.zg2u" }
+}
+```
+
+- 允许文件：tts.json、许可/说明文本（.md/.txt/LICENSE）、engine/ 或 models/ 下的 .wasm/.lvd/.zg2u/.bin；禁止 .js/.html/.sh 及任何未在 tts.json assets/必需文档中列出的文件；沿用 ZIP ≤512KB、解压 ≤1MB、≤64 文件限制。
+- `engine` 目前支持 `lvdou-wasm-v1`（内置 UI 适配器 `core/ui/tts-engine.js`，MIT 改编自绿豆上游 engine.js；模型/拼音模型按 MODEL_LICENSE 非商业）。`noncommercial` 对 lvdou 必须 true；语音模型/拼音模型基于标贝 BZNSYP(CSMSC) 语料，不得商用或声称标贝授权。
+- 打包脚本校验 tts.json 的 format/schema/id/version/assets/许可文件与 noncommercial，并在 registry 条目写入 `license`、`noncommercial`；tts registry-source 必须 official=true。
+- 语音包在 App 内设置→扩展→「离线 TTS 语音包」安装/启用/设为当前/更新/历史版本回滚/卸载；每个版本保存于独立目录 `tts/<id>/revisions/<rev>/`（保留最近 3 个真实 revision），安装/更新先完整写新 revision 并校验，再原子保存 extensions.json，失败回滚暂存目录；回滚会从目标 revision 重新校验 tts.json/资产并恢复完整记录；删除失败会报错并尝试恢复。`/api/tts/asset` 仅返回当前启用 revision 的白名单资产。备份导入会停用语音包。
+
 ## 发布与验收流程
 
 1. 修改 `extensions-src/` 里的包目录与 `registry-source.json`；

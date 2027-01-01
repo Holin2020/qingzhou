@@ -155,6 +155,13 @@ pub fn router(state: Shared) -> Router {
         .route("/api/extensions/code-plugins/inspect", post(api_extension_code_inspect).layer(DefaultBodyLimit::max(2_000_000)))
         .route("/api/extensions/code-plugins/{id}/toggle", post(api_extension_code_toggle))
         .route("/api/extensions/code-plugins/{id}", axum::routing::delete(api_extension_code_delete))
+        .route("/api/extensions/tts/{id}/toggle", post(api_extension_tts_toggle))
+        .route("/api/extensions/tts/{id}/rollback", post(api_extension_tts_rollback))
+        .route("/api/extensions/tts/{id}", axum::routing::delete(api_extension_tts_delete))
+        .route("/api/tts/status", get(api_tts_status))
+        .route("/api/tts/active", post(api_tts_active))
+        .route("/api/tts/asset", get(api_tts_asset))
+        .route("/tts-engine.js", get(tts_engine_js))
         .route("/api/todos", get(api_todo_list).post(api_todo_add))
         .route("/api/todos/{id}", post(api_todo_update).delete(api_todo_del))
         .route("/api/workspace", get(api_ws_list))
@@ -1101,6 +1108,94 @@ async fn api_extension_code_delete(
         Ok(false) => err(StatusCode::NOT_FOUND, format!("代码插件 {} 不存在", id)),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }
+}
+
+async fn api_extension_tts_toggle(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    auth!(state, headers, q);
+    let Some(enabled) = body.get("enabled").and_then(|v| v.as_bool()) else { return err(StatusCode::BAD_REQUEST, "enabled 必须是布尔值"); };
+    match crate::tts::toggle_tts(&state.store, &id, enabled) {
+        Ok(rec) => Json(json!({"ok": true, "id": rec.id, "enabled": rec.enabled})).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_extension_tts_rollback(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    auth!(state, headers, q);
+    if !query_confirm(&q) && body.get("confirm").and_then(|v| v.as_bool()) != Some(true) {
+        return err(StatusCode::BAD_REQUEST, "回滚 TTS 语音包需要确认（?confirm=1 或 confirm=true）");
+    }
+    let Some(rev) = body.get("rev").and_then(|v| v.as_str()) else { return err(StatusCode::BAD_REQUEST, "缺少 rev"); };
+    match crate::tts::rollback_tts(&state.store, &id, rev) {
+        Ok(rec) => Json(json!({"ok": true, "id": rec.id, "version": rec.version, "current_rev": rec.current_rev, "sha256": rec.sha256})).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_extension_tts_delete(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxPath(id): AxPath<String>,
+) -> Response {
+    auth!(state, headers, q);
+    if !query_confirm(&q) { return err(StatusCode::BAD_REQUEST, "删除离线 TTS 语音包需要确认（?confirm=1）"); }
+    match crate::tts::delete_tts(&state.store, &id) {
+        Ok(true) => Json(json!({"ok": true, "deleted": id})).into_response(),
+        Ok(false) => err(StatusCode::NOT_FOUND, format!("TTS 语音包 {} 不存在", id)),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_tts_status(State(state): State<Shared>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    auth!(state, headers, q);
+    Json(crate::tts::tts_status_json(&state.store)).into_response()
+}
+
+async fn api_tts_active(State(state): State<Shared>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> Response {
+    auth!(state, headers, q);
+    let Some(id) = body.get("id").and_then(|v| v.as_str()) else { return err(StatusCode::BAD_REQUEST, "缺少 id"); };
+    match crate::tts::set_active_tts(&state.store, id) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_tts_asset(State(state): State<Shared>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    auth!(state, headers, q);
+    let Some(id) = q.get("id").map(|x| x.as_str()) else { return err(StatusCode::BAD_REQUEST, "缺少 id"); };
+    let Some(file) = q.get("file").map(|x| x.as_str()) else { return err(StatusCode::BAD_REQUEST, "缺少 file"); };
+    match crate::tts::tts_asset_bytes(&state.store, id, file) {
+        Ok((bytes, path)) => {
+            let ct = if path.ends_with(".wasm") { "application/wasm" } else { "application/octet-stream" };
+            let mut r = Response::new(axum::body::Body::from(bytes));
+            r.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(ct));
+            r.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            r.headers_mut().insert(axum::http::header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+            r
+        }
+        Err(e) => err(StatusCode::NOT_FOUND, e),
+    }
+}
+
+/// Public static built-in TTS engine adapter (no secrets/config; the UI loads it from the loopback page).
+async fn tts_engine_js() -> Response {
+    let mut r = Response::new(axum::body::Body::from(crate::TTS_ENGINE_JS));
+    r.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/javascript; charset=utf-8"));
+    r.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r.headers_mut().insert(axum::http::header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    r
 }
 
 use crate::endpoint::model_endpoints;

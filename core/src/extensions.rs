@@ -237,11 +237,13 @@ pub struct ExtensionState {
     pub plugins: Vec<PluginRecord>,
     #[serde(default)]
     pub code_plugins: Vec<crate::codeplugin::CodePluginRecord>,
+    #[serde(default)]
+    pub tts: Vec<crate::tts::TtsRecord>,
 }
 
 impl Default for ExtensionState {
     fn default() -> Self {
-        Self { format: EXT_STATE_FORMAT.into(), version: EXT_STATE_VERSION, seeded_examples: false, skills: Vec::new(), plugins: Vec::new(), code_plugins: Vec::new() }
+        Self { format: EXT_STATE_FORMAT.into(), version: EXT_STATE_VERSION, seeded_examples: false, skills: Vec::new(), plugins: Vec::new(), code_plugins: Vec::new(), tts: Vec::new() }
     }
 }
 
@@ -1197,6 +1199,7 @@ pub fn extensions_public(store: &Store) -> Value {
     json!({
         "ok": true, "format": EXT_STATE_FORMAT, "version": EXT_STATE_VERSION,
         "skills": skills, "plugins": plugins, "code_plugins": crate::codeplugin::code_plugins_public(store),
+        "tts": crate::tts::tts_plugins_public(store),
         "sources": {
             "registry_url": cfg.registry_url, "registry_mirror_urls": cfg.registry_mirror_urls,
             "download_mirror_prefixes": cfg.download_mirror_prefixes,
@@ -2169,6 +2172,10 @@ pub struct RegistryEntry {
     pub permissions: Option<Value>,
     #[serde(default)]
     pub size: Option<u64>,
+    #[serde(default)]
+    pub license: Option<String>,
+    #[serde(default)]
+    pub noncommercial: Option<bool>,
 }
 
 fn parse_registry_entry(v: &Value, idx: usize) -> Result<RegistryEntry, String> {
@@ -2177,8 +2184,8 @@ fn parse_registry_entry(v: &Value, idx: usize) -> Result<RegistryEntry, String> 
     if !is_valid_id(&id) { return Err(format!("entries[{}].id 无效：{}", idx, id)); }
     let name = nonempty_field(o.get("name"), &format!("entries[{}].name", idx), 80)?;
     let kind_raw = o.get("type").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-    let kind = match kind_raw.as_str() { "code" | "code-plugin" => "code_plugin".to_string(), _ => kind_raw };
-    if kind != "skill" && kind != "plugin" && kind != "code_plugin" { return Err(format!("entries[{}].type 只能是 skill、plugin 或 code_plugin", idx)); }
+    let kind = match kind_raw.as_str() { "code" | "code-plugin" => "code_plugin".to_string(), "tts-plugin" | "voice" => "tts".to_string(), _ => kind_raw };
+    if kind != "skill" && kind != "plugin" && kind != "code_plugin" && kind != "tts" { return Err(format!("entries[{}].type 只能是 skill、plugin、code_plugin 或 tts", idx)); }
     let version = nonempty_field(o.get("version"), &format!("entries[{}].version", idx), 32)?;
     if version.chars().any(|c| c.is_whitespace()) { return Err(format!("entries[{}].version 含空白", idx)); }
     let description = optional_field(o.get("description"), &format!("entries[{}].description", idx), 1000)?;
@@ -2197,8 +2204,10 @@ fn parse_registry_entry(v: &Value, idx: usize) -> Result<RegistryEntry, String> 
     if official && signature.is_none() { return Err(format!("官方条目 entries[{}] 必须提供 Ed25519 signature", idx)); }
     let permissions = match o.get("permissions") { None | Some(Value::Null) => None, Some(Value::Object(_)) => o.get("permissions").cloned(), Some(_) => return Err(format!("entries[{}].permissions 必须是对象", idx)) };
     let size = match o.get("size") { None | Some(Value::Null) => None, Some(Value::Number(n)) => Some(n.as_u64().ok_or_else(|| format!("entries[{}].size 必须是非负整数", idx))?), Some(_) => return Err(format!("entries[{}].size 必须是非负整数", idx)) };
+    let license = match o.get("license") { None | Some(Value::Null) => None, Some(Value::String(t)) => Some(t.clone()), Some(_) => return Err(format!("entries[{}].license 必须是字符串", idx)) };
+    let noncommercial = match o.get("noncommercial") { None | Some(Value::Null) => None, Some(Value::Bool(b)) => Some(*b), Some(_) => return Err(format!("entries[{}].noncommercial 必须是布尔值", idx)) };
     if let Some(sz) = size { if sz == 0 || sz > MAX_ARCHIVE_BYTES as u64 { return Err(format!("entries[{}].size 超出允许范围（1..{}）", idx, MAX_ARCHIVE_BYTES)); } }
-    Ok(RegistryEntry { id, name, kind, version, description, author, official, min_app_version, download_url, mirrors, sha256: sha, signature, permissions, size })
+    Ok(RegistryEntry { id, name, kind, version, description, author, official, min_app_version, download_url, mirrors, sha256: sha, signature, permissions, size, license, noncommercial })
 }
 
 pub fn parse_registry_value(v: &Value) -> Result<Vec<RegistryEntry>, String> {
@@ -2245,6 +2254,11 @@ fn entry_view(store: &Store, e: &RegistryEntry) -> Value {
             Some(s) => (Some(s.version.clone()), Some(s.sha256.clone()), Some(s.enabled), Some(s.source.clone())),
             None => (None, None, None, None),
         }
+    } else if e.kind == "tts" {
+        match state.tts.iter().find(|t| t.id == e.id) {
+            Some(t) => (Some(t.version.clone()), Some(t.sha256.clone()), Some(t.enabled), Some(t.source.clone())),
+            None => (None, None, None, None),
+        }
     } else if e.kind == "code_plugin" {
         match state.code_plugins.iter().find(|p| p.id == e.id) {
             Some(p) => (Some(p.version.clone()), Some(p.sha256.clone()), Some(p.enabled), Some(p.source.clone())),
@@ -2264,6 +2278,7 @@ fn entry_view(store: &Store, e: &RegistryEntry) -> Value {
         "min_app_version": e.min_app_version, "compatible": app_version_satisfies(&e.min_app_version),
         "download_url": e.download_url, "mirrors": e.mirrors, "sha256": e.sha256,
         "signature_present": e.signature.is_some(), "permissions": e.permissions, "size": e.size,
+        "license": e.license, "noncommercial": e.noncommercial,
         "installed": installed, "installed_version": installed_version, "installed_enabled": installed_enabled,
         "installed_source": installed_source, "update_available": update_available
     })
@@ -2334,7 +2349,7 @@ pub async fn registry_install_with_permissions(store: &Store, id: &str, confirm:
     if entry.official && entry.signature.as_deref().unwrap_or("").trim().is_empty() { return Err("官方扩展条目缺少 Ed25519 签名，已拒绝".into()); }
     if entry.kind == "code_plugin" && !confirm_permissions { return Err("代码插件安装/更新需要确认权限清单（confirm_permissions=true）".into()); }
     let bytes = download_verified_archive(store, &entry).await?;
-    let existed = { let st = read_state(store); match entry.kind.as_str() { "skill" => st.skills.iter().any(|s| s.id == entry.id), "code_plugin" => st.code_plugins.iter().any(|p| p.id == entry.id), _ => st.plugins.iter().any(|p| p.id == entry.id) } };
+    let existed = { let st = read_state(store); match entry.kind.as_str() { "skill" => st.skills.iter().any(|s| s.id == entry.id), "code_plugin" => st.code_plugins.iter().any(|p| p.id == entry.id), "tts" => st.tts.iter().any(|t| t.id == entry.id), _ => st.plugins.iter().any(|p| p.id == entry.id) } };
     let source = if entry.official { "official" } else { "third_party" };
     let sig_status = if entry.official { "verified_ed25519" } else { "third_party_unverified" };
     let note = if existed { format!("registry 更新：{} -> {}", entry.version, source_label(source)) } else { format!("registry 安装：{}", source_label(source)) };
@@ -2349,6 +2364,16 @@ pub async fn registry_install_with_permissions(store: &Store, id: &str, confirm:
         persist_ext_state(store, &state)?;
         let updated = existed;
         return Ok(json!({"ok": true, "type": "skill", "id": rec.id, "name": rec.name, "version": rec.version, "source": rec.source, "source_label": source_label(&rec.source), "official": rec.official, "signature_status": sig_status, "update": updated, "source_used": source_used, "sha256": rec.sha256}));
+    } else if entry.kind == "tts" {
+        if !entry.official { return Err("离线 TTS 语音包仅接受官方签名条目（已拒绝）".into()); }
+        let entries = extract_package_zip(&bytes)?;
+        let (manifest, files, infos) = crate::tts::parse_tts_package_entries(entries)?;
+        if manifest.id != entry.id { return Err(format!("TTS 语音包 id 与注册表不一致（注册表 {}，包内 {}）", entry.id, manifest.id)); }
+        if manifest.version != entry.version { return Err(format!("TTS 语音包版本与注册表不一致（注册表 {}，包内 {}）", entry.version, manifest.version)); }
+        if manifest.min_app_version.trim().is_empty() { return Err("TTS 语音包缺少 min_app_version".into()); }
+        if !app_version_satisfies(&manifest.min_app_version) { return Err(format!("TTS 语音包需要轻舟 >= {}（当前 {}）", manifest.min_app_version, crate::VERSION)); }
+        let rec = crate::tts::install_tts(store, &manifest, &files, &infos, source, entry.official, sig_status, &entry.sha256, &note)?;
+        return Ok(json!({"ok": true, "type": "tts", "id": rec.id, "name": rec.name, "version": rec.version, "source": rec.source, "source_label": source_label(&rec.source), "official": rec.official, "signature_status": sig_status, "update": existed, "license": rec.license, "model_license": rec.model_license, "noncommercial": rec.noncommercial, "author": rec.author, "engine": rec.engine, "current_rev": rec.current_rev}));
     } else if entry.kind == "code_plugin" {
         let entries = extract_package_zip(&bytes)?;
         let (manifest, files) = crate::codeplugin::parse_code_package_entries(entries)?;
@@ -2405,6 +2430,7 @@ pub fn install_local_zip_with_permissions(store: &Store, zip_bytes: &[u8], type_
     if zip_bytes.is_empty() { return Err("ZIP 文件为空".into()); }
     let entries = extract_package_zip(zip_bytes)?;
     let names: HashSet<String> = entries.iter().map(|(n, _)| n.clone()).collect();
+    if names.contains("tts.json") { return Err("离线 TTS 语音包仅支持从官方签名注册表安装（本地导入已拒绝）".into()); }
     let has_skill = names.contains("SKILL.md");
     let manifest_name = if names.contains("plugin.json") { Some("plugin.json") } else if names.contains("manifest.json") { Some("manifest.json") } else if names.contains("code-plugin.json") { Some("code-plugin.json") } else { None };
     let has_plugin = manifest_name.is_some();

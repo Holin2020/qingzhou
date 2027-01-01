@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 39,
-  "versionName": "0.39.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v39/qingzhou-v39.apk",
+  "versionCode": 40,
+  "versionName": "0.40.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v40/qingzhou-v40.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v39/qingzhou-v39.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v39/qingzhou-v39.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v40/qingzhou-v40.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v40/qingzhou-v40.apk"
   ],
-  "sha256": "2cbc9a01cc5c8e87d9b370dc78680e174bef2cc78819ecde3a21612d3bfa69ac",
-  "size": 3619030,
-  "notes": "轻舟 v39 已签名更新（0.39.0 / versionCode 39）\n- PiP 退场：用户真机反馈 v37 系统 PiP 缩成挤压不可操作小窗，不再推荐/默认自动进入；移除 PiP 主入口，自动进 PiP 全部停用（setAutoEnterEnabled=false/enterPip no-op）；旧 phone_pip_enabled=true 升级迁移为 phone_overlay_enabled=true 且 pip=false，备份导入强制关闭 PiP/overlay。\n- 恢复并改进自制悬浮球 + 紧凑聊天小窗（默认关，独立于手机操控总开关）：SYSTEM_ALERT_WINDOW（权限仍 12）引导；开启后离开轻舟/Home/切 App/phone_open_app 自动只显示悬浮球（不自动展开），回前台自动隐藏（面板开着保留）；悬浮球 56dp 圆形轻舟 App 图标（非文字/emoji），可拖动/贴边/记忆；点球展开 280×380dp 紧凑面板（可拖动/缩放/记忆，220×260 最小，屏宽高上限），可收起回球/关闭；面板 WebView 可聚焦输入、系统输入法可弹出（ADJUST_RESIZE+IME insets+visualViewport 兜底），收起不销毁保草稿；读屏/截屏/动作前隐藏球窗（fail-closed，finally 恢复）并过滤所有自身包节点。\n- 主界面↔小窗共享当前会话/工作区：服务端 /api/ui/active 共享指针（校验/原子写），两页面 boot 读共享指针不再各挑 sessions[0]；切换会话/工作区双端跟随，1.5s 轮询+focus/visibility/qzOverlayShown 刷新；/api/chat 原子 start_if_idle 预占，并发/慢流返回 409，前端保留草稿/移除乐观气泡/重载权威历史，快速双击也只发一次；主/小窗消息只存一次不丢不重。\n- 彻底移除 Shizuku（用户要求：未安装 Shizuku 时用不了）：删除 QzShizuku/QzShizukuProvider/4 个 SDK jar、Manifest provider/权限/queries package、UI 设置/JS、Rust 配置/兜底/测试；权限 13→12，无 Shizuku 残留。\n- 复核修复：send() await 前同步上锁+服务端返回 SSE 前原子预占（SSE error 忙也恢复草稿/历史）；权限授予后直接从系统设置按 Home 悬浮球通过 watchdog 出现；面板关闭等待核心 /api/config 确认 2xx 后才销毁（失败保留面板）；旧悬浮窗 56dp 图标/尺寸/焦点。\n- 轻量：APK 3,619,030 bytes（较 v38 减少 24,576 bytes）；同包名同签名（52c35c6f…936761）覆盖升级，versionCode 39 / 0.39.0；权限 12 项（SYSTEM_ALERT_WINDOW 保留，其余同 v37 前，无 Shizuku 自定义权限）。\n- 验证：Rust 272 单测 / acceptance 753 项 / UI DOM harness + v27 47 + v31 47 + v32 27 + v33 24 + v35 62 + v36 74 + v37/v38 DONE + v39 overlay DOM harness / Edge v39 14 + v35 11 + v36 5 全部通过；javac 129 classes/aapt2 通过。\n- 真机待确认：SYSTEM_ALERT_WINDOW 授权流程/Android12+ 覆盖层与 FGS 限制；自动出球/回前台隐藏/面板保留；图标观感/拖动贴边/尺寸记忆；输入法聚焦/软键盘遮挡；主↔小窗同步时延/流式刷新；读屏排除/截图无球窗/点击不误触；OEM 后台限制/通知保活。",
-  "published_at": "2026-12-31",
+  "sha256": "bb050ef1ac4ccfa43cedb855065f6f1deacd7974eb3bd031dece0b84ae7cc186",
+  "size": 3684566,
+  "notes": "轻舟 v40 已签名更新（0.40.0 / versionCode 40）\n- 新增官方可选离线 TTS 扩展「绿豆 TTS（lvdou-tts）」：设置→扩展→「离线 TTS 语音包」可检查官方扩展更新/安装/启用/停用/设为当前/更新/回滚/删除/试听，聊天每条消息新增「朗读」按钮可离线朗读。语音包从官方注册表下载（仅接受 official=true + Ed25519 签名条目；模型/WASM 作为扩展安装，不进入 APK），首次安装后完全离线合成，无需联网。\n- 绿豆 TTS 使用 89,163 字节语音模型 + 10,637 字节 G2P 拼音模型 + 两个约 16KB WASM，WebView 本地 WebAssembly 合成 24kHz PCM；作者 di404（绿豆 TTS 原作者），源码/文档 MIT，模型与拼音模型基于标贝 BZNSYP(CSMSC) 仅限非商业使用，不得商用或声称标贝授权；扩展包/设置卡片保留 LICENSE、MODEL_LICENSE.md、THIRD_PARTY_NOTICES.md 与固定上游来源 commit 385eb2d0e4ef8729466e5b89a149e0821aef1f89。\n- 离线合成上限：单次 45 秒（1,080,000 采样 @24kHz）/约 260 朗读单元；超长文本快速提示“文本过长”而不分配巨量音频；无标点长单句按有界文本/音节分块（每块≤32 音节）合成，取消在块边界内生效；长文合成中点停止不会并发重入或双声；播放失败（AudioContext/autoplay/createBuffer）会明确提示“合成成功…但播放失败”而不是误报已播放。\n- 扩展安全与事务：数据型 tts 扩展只允许 tts.json/许可文本/模型/WASM，拒绝脚本/HTML/未声明文件；仅官方签名条目可安装。每个版本保存在 tts/<id>/revisions/<rev>/，先校验写入新版本再原子保存状态，失败回滚暂存；保留最近 3 个真实版本可回滚（回滚时重新校验 tts.json/全部资产并恢复完整元数据），卸载失败会报错并尝试恢复；备份导入会停用 TTS 语音包。\n- 兼容/其他：保留既有聊天/扩展/浏览器/悬浮窗/Shizuku 已移除（权限仍 12 项）等行为；APK 3,684,566 bytes，同包名 com.qingzhou.app 同签名（52c35c6f…936761）覆盖升级；minSdk 26 / targetSdk 34；versionCode 40 / 0.40.0。\n- 验证：Rust 278 单测；acceptance 765/765；UI DOM harness 全套（含 v40 TTS harness）；Edge v40-tts-edge 18/18、v39 14/14、v35 11/11、v36 5/5；Node 引擎 17 PASS（6 段官方绿豆 WASM 离线非静音 + 长文本/分块/取消测试）；Android aapt2/javac 源码检查通过。\n- 真机待确认：Android WebView 实际音频输出/音量、后台或悬浮窗内朗读、不同 OEM 低内存下的长文合成（本机为桌面 Edge headless 验证合成 PCM 非静音，无 Android 真机测试）。",
+  "published_at": "2027-01-02",
   "min_version": "0.20.0"
 }

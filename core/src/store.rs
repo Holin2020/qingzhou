@@ -3146,7 +3146,12 @@ impl Store {
             for p in ext.code_plugins.iter_mut() {
                 if p.enabled { p.enabled = false; p.updated_at = now_ts(); changed = true; }
             }
+            // v40: same fail-closed rule for offline TTS voice packs after backup import; user re-enables explicitly.
+            for t in ext.tts.iter_mut() {
+                if t.enabled { t.enabled = false; t.updated_at = now_ts(); changed = true; }
+            }
             if changed { let _ = crate::extensions::write_extensions_file(&self.root, &ext); }
+            let _ = std::fs::remove_file(crate::tts::tts_active_path(self.root()));
         }
         Ok(summary)
     }
