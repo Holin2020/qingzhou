@@ -154,7 +154,18 @@ pub struct PendingApproval {
     pub id: String,
     pub name: String,
     pub args: String,
+    pub session_id: String,
+    pub created_at: u64,
     pub tx: oneshot::Sender<bool>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PendingApprovalInfo {
+    pub id: String,
+    pub name: String,
+    pub args: String,
+    pub session_id: String,
+    pub created_at: u64,
 }
 
 #[derive(Default)]
@@ -229,6 +240,17 @@ impl RunRegistry {
         self.approvals.lock().unwrap().remove(id);
     }
 
+    /// v41: shared pending-approval queue for main UI + overlay panel (optional session filter).
+    pub fn pending_approvals(&self, session: Option<&str>) -> Vec<PendingApprovalInfo> {
+        let g = self.approvals.lock().unwrap();
+        let mut out: Vec<PendingApprovalInfo> = g.values()
+            .filter(|p| session.map(|s| p.session_id == s).unwrap_or(true))
+            .map(|p| PendingApprovalInfo { id: p.id.clone(), name: p.name.clone(), args: p.args.clone(), session_id: p.session_id.clone(), created_at: p.created_at })
+            .collect();
+        out.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+        out
+    }
+
     /// Cancel every pending approval for a session-less shutdown.
     pub fn clear_approvals(&self) {
         self.approvals.lock().unwrap().clear();
@@ -272,6 +294,8 @@ async fn wait_approval(
         id: id.clone(),
         name: name.to_string(),
         args: args.to_string(),
+        session_id: session_id.to_string(),
+        created_at: crate::store::now_ts(),
         tx: otx,
     });
     send(
@@ -1031,8 +1055,14 @@ mod tests {
             id: "ap1".into(),
             name: "workspace_write".into(),
             args: "{}".into(),
+            session_id: "s1".into(),
+            created_at: 123,
             tx,
         });
+        assert_eq!(r.pending_approvals(Some("s1")).len(), 1);
+        assert_eq!(r.pending_approvals(Some("s1"))[0].name, "workspace_write");
+        assert!(r.pending_approvals(Some("other")).is_empty());
+        assert_eq!(r.pending_approvals(None).len(), 1);
         assert!(r.resolve("ap1", true));
         assert!(!r.resolve("ap1", true));
         assert_eq!(rx.blocking_recv().unwrap(), true);

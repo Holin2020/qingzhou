@@ -430,6 +430,9 @@ pub struct Config {
     /// v18: automatically summarize/compact old context before an over-budget request.
     #[serde(default = "default_true")]
     pub auto_compact: bool,
+    /// v41: auto-read new assistant replies with the offline TTS voice (default off; per-device safe).
+    #[serde(default)]
+    pub auto_read_replies: bool,
     /// Reasoning effort sent to the provider; empty means "do not send".
     #[serde(default)]
     pub reasoning_effort: String,
@@ -522,6 +525,7 @@ impl Default for Config {
             auto_memory: true,
             memory_semantic_expand: true,
             auto_compact: true,
+            auto_read_replies: false,
             reasoning_effort: String::new(),
             reader_proxy: String::new(),
             rounds_migrated: false,
@@ -639,6 +643,7 @@ pub struct ConfigPublic {
     pub auto_memory: bool,
     pub memory_semantic_expand: bool,
     pub auto_compact: bool,
+    pub auto_read_replies: bool,
     pub reasoning_effort: String,
     pub reader_proxy: String,
     pub system_prompt: String,
@@ -1325,6 +1330,7 @@ impl Store {
             auto_memory: c.auto_memory,
             memory_semantic_expand: c.memory_semantic_expand,
         auto_compact: c.auto_compact,
+            auto_read_replies: c.auto_read_replies,
             reasoning_effort: c.reasoning_effort.clone(),
             reader_proxy: c.reader_proxy.clone(),
             system_prompt: c.system_prompt.clone(),
@@ -1557,6 +1563,9 @@ impl Store {
             }
             if let Some(v) = patch.get("auto_compact").and_then(|v| v.as_bool()) {
                 next.auto_compact = v;
+            }
+            if let Some(v) = patch.get("auto_read_replies").and_then(|v| v.as_bool()) {
+                next.auto_read_replies = v;
             }
             let mut next_workspaces: Option<Vec<Workspace>> = None;
             if let Some(p) = workspace_prompt_patch {
@@ -4397,6 +4406,10 @@ mod tests {
         assert!(reloaded.config().auto_compact, "auto_compact defaults on");
         reloaded.update_config(&serde_json::json!({"auto_compact": false})).unwrap();
         assert!(!reloaded.config().auto_compact);
+        assert!(!reloaded.config().auto_read_replies, "auto_read_replies defaults off for old configs/users");
+        reloaded.update_config(&serde_json::json!({"auto_read_replies": true})).unwrap();
+        assert!(reloaded.config().auto_read_replies);
+        assert!(reloaded.config_public().auto_read_replies);
     }
 
     #[test]

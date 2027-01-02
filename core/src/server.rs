@@ -119,6 +119,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/chat", post(api_chat))
         .route("/api/chat/cancel", post(api_cancel))
         .route("/api/approval", post(api_approval))
+        .route("/api/approvals", get(api_approvals))
         .route("/api/config", get(api_config_get).post(api_config_post))
         .route("/api/phone/state", get(api_phone_state))
         .route("/api/phone/stop", post(api_phone_stop))
@@ -536,6 +537,7 @@ fn backup_snapshot(state: &AppState) -> Value {
             "auto_memory": cfg.auto_memory,
             "memory_semantic_expand": cfg.memory_semantic_expand,
             "auto_compact": cfg.auto_compact,
+            "auto_read_replies": cfg.auto_read_replies,
             "registry_url": cfg.registry_url,
             "registry_mirror_urls": cfg.registry_mirror_urls,
             "download_mirror_prefixes": cfg.download_mirror_prefixes,
@@ -619,6 +621,20 @@ async fn api_cancel(
     let sid = body.get("session_id").and_then(|v| v.as_str()).unwrap_or("");
     let ok = state.registry.cancel(sid);
     Json(json!({"cancelled": ok})).into_response()
+}
+
+async fn api_approvals(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    let session = q.get("session").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let list = state.registry.pending_approvals(session.as_deref());
+    let approvals: Vec<Value> = list.into_iter().map(|p| json!({
+        "id": p.id, "name": p.name, "args": p.args, "session_id": p.session_id, "created_at": p.created_at
+    })).collect();
+    Json(json!({"ok": true, "approvals": approvals})).into_response()
 }
 
 async fn api_approval(

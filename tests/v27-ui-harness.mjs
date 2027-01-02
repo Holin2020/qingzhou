@@ -374,8 +374,8 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
     await waitDialog();
     await clickEl(byId.uiDialogConfirm); await pPhone30; await sleep(350);
     cPhone30 = await ctx.__api.api("/api/config");
-    assert(cPhone30.phone_control_enabled === true && byId.cfgPhoneControl.checked && !byId.phoneBanner.hidden && byId.phoneBadge.textContent.includes("已开启"), "v30 confirming enables phone control and shows active banner/badge");
-    assert(html.includes("轻舟正在操控手机") && html.includes("停止操控") && !!byId.btnPhoneStopBanner && !byId.phoneBanner.hidden, "v30 active phone banner shows 轻舟正在操控手机 with stop button");
+    assert(cPhone30.phone_control_enabled === true && byId.cfgPhoneControl.checked && byId.phoneBanner.hidden && byId.phoneBadge.textContent.includes("已开启"), "v41 confirming enables phone control in settings/status without persistent red chat banner");
+    assert(html.includes("轻舟正在操控手机") && html.includes("停止操控") && !!byId.btnPhoneStopBanner && byId.phoneBanner.hidden && html.includes("phone-banner{display:none") && html.includes("v41: never keep a red persistent bar"), "v41 old phone banner element stays hidden (no red bar over normal chat); status lives in settings/overlay");
     assert(byId.phoneAccessibilityStatus.textContent.length > 0 && byId.phoneBridgeStatus.textContent.length > 0 && !/shizuku/i.test(html), "v30 phone status rows render accessibility/bridge states (Shizuku removed in v39)");
     // danger sub-switch is enabled only in full mode and off by default
     assert(byId.cfgPhoneAuto.disabled && !byId.cfgPhoneAuto.checked, "v30 dangerous auto-operate sub-switch stays disabled outside full mode");
@@ -399,10 +399,10 @@ setTimeout(() => { console.log("HARNESS TIMEOUT"); process.exit(2); }, 120000);
     await ev("applyApprovalMode", "cautious"); await sleep(350);
     cPhone30 = await ctx.__api.api("/api/config");
     assert(cPhone30.approval_mode === "cautious" && cPhone30.phone_auto_operate === false && byId.cfgPhoneAuto.disabled && !byId.cfgPhoneAuto.checked, "v30 leaving full mode disables and clears the danger auto-operate sub-switch");
-    // banner stop disables master switch and hides banner
-    await clickEl(byId.btnPhoneStopBanner); await sleep(350);
+    // v41: hidden legacy banner button is not the user path; settings/config stop disables master switch
+    await vm.runInContext("savePhoneControl(false)", ctx); await sleep(350);
     cPhone30 = await ctx.__api.api("/api/config");
-    assert(cPhone30.phone_control_enabled === false && cPhone30.phone_auto_operate === false && !byId.cfgPhoneControl.checked && byId.phoneBanner.hidden && byId.phoneBadge.textContent.includes("默认关闭"), "v30 stop banner button disables phone control, clears auto switch and hides banner");
+    assert(cPhone30.phone_control_enabled === false && cPhone30.phone_auto_operate === false && !byId.cfgPhoneControl.checked && byId.phoneBanner.hidden && byId.phoneBadge.textContent.includes("默认关闭"), "v41 stopping phone control disables master switch, clears auto switch and keeps banner hidden");
     ctx.QzFiles = undefined; ctx.__lastAnchor = null;
   }
 

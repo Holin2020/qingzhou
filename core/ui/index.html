@@ -342,6 +342,19 @@ html[data-theme="light"]{--accent-soft:rgba(43,138,156,.10);--accent-line:rgba(4
 #settings .field input,#settings .field select,#settings .input-row input,#settings .model-tools input{width:100%;min-height:44px;padding:10px 12px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;font-size:14px;line-height:1.4}
 #settings .hintline{font-size:11.5px;line-height:1.55;color:var(--faint);margin-top:5px}
 #settings .hintline,#settings .status{overflow-wrap:anywhere;word-break:break-word}
+/* v41 settings ? helper + folded explanations */
+.settings-help-btn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;min-height:0;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font:700 12.5px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;vertical-align:middle}
+.settings-help-btn:hover{color:var(--text);border-color:var(--accent-line)}
+.settings-help-btn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.settings-help-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.settings-help-panel{margin:6px 0 2px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);font-size:12px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere;word-break:break-word}
+.settings-help-panel[hidden]{display:none !important}
+.settings-help-panel .hintline{margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.settings-help-panel .switch-sub{display:block;margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.settings-help-panel ul{margin:4px 0 0;padding-left:18px}
+.switch-title-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#settings .label-row .settings-help-btn{margin-left:auto}
+#settings .group-head .settings-help-btn{margin-left:2px}
 #settings .field .label-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 #settings .field .label-row label{margin:0}
 .link-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 8px;border-radius:9px;color:var(--accent);font-size:12px;white-space:nowrap;flex:none}
@@ -809,8 +822,22 @@ html[data-theme="paper"] .composer-pop::after{border-color:var(--edge);border-wi
 #phoneGroup .phone-btn-row .btn{flex:1 1 auto;min-height:40px}
 #phoneGroup .danger-row .switch-title{color:var(--bad)}
 #phoneGroup .danger-row{border-top:1px dashed var(--line);margin-top:8px;padding-top:8px}
-.phone-banner{display:flex;align-items:center;gap:8px;margin:6px 10px 0;padding:8px 10px;border-radius:10px;background:var(--bad);color:#fff;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.18);position:sticky;top:6px;z-index:6}
+.phone-banner{display:none !important}
 .phone-banner[hidden]{display:none !important}
+/* v41: shared pending approvals (main + overlay panel) */
+.approval-tray{display:flex;flex-direction:column;gap:8px;margin:6px 10px 0;padding:8px 10px;border:1px solid var(--accent-line);border-radius:12px;background:var(--panel);box-shadow:var(--shadow);flex:none;max-height:44vh;overflow-y:auto;z-index:4}
+.approval-tray[hidden]{display:none !important}
+.approval-item{border:1px solid var(--line);border-radius:10px;padding:8px 9px;background:var(--panel2);display:flex;flex-direction:column;gap:6px;flex:none}
+.approval-item-head{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;color:var(--text)}
+.approval-item-head .step-tag{flex:none}
+.approval-item-detail{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;max-height:140px;overflow-y:auto;color:var(--muted);background:var(--bg);border-radius:7px;padding:6px 7px}
+.approval-item-actions{display:flex;gap:8px;flex:none}
+.approval-item-actions .btn{flex:1;min-height:38px;padding:0 10px;font-size:12.5px}
+body.overlay-mode .approval-tray{margin:4px 6px 0;padding:6px 7px;gap:6px;max-height:46vh;border-radius:10px}
+body.overlay-mode .approval-item{padding:6px 7px;gap:4px}
+body.overlay-mode .approval-item-head{font-size:12px}
+body.overlay-mode .approval-item-detail{max-height:104px;font-size:11px}
+body.overlay-mode .approval-item-actions .btn{min-height:36px;font-size:12px}
 .phone-banner-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .phone-banner .btn{flex:none;min-height:34px;padding:0 10px;border-radius:8px;background:#fff;color:var(--bad);border-color:transparent;font-weight:700}
 .step.approve > .actions{display:flex;gap:8px;margin:4px 0 8px 20px;padding-left:10px;flex-wrap:wrap;flex:none}
@@ -876,6 +903,7 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
     <span class="phone-banner-text">轻舟正在操控手机</span>
     <button class="btn" id="btnPhoneStopBanner" type="button">停止操控</button>
   </div>
+  <div class="approval-tray" id="approvalTray" hidden role="region" aria-live="assertive" aria-label="待确认请求"></div>
 
   <button class="summary-bar" id="summaryBar" type="button" hidden aria-label="查看早期对话摘要">
     <span class="summary-title" id="summaryTitle">早期对话已压缩</span>
@@ -1073,6 +1101,11 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
 
     <section class="spane" id="spaneTalk" role="tabpanel" aria-labelledby="tabTalk" hidden>
       <div class="pane-lead"><h3>对话体验</h3><p>外观立即生效；其余选项在点「保存对话设置」后用于下一条消息。</p></div>
+      <div class="group" id="ttsReadGroup">
+        <div class="group-head"><span class="group-title">自动朗读（离线语音）</span><span class="group-note">默认关闭 · 保存后生效</span></div>
+        <label class="switch-row"><span class="switch-text"><span class="switch-title">自动朗读新回复</span><span class="switch-sub">开启后，新回复完成时自动用当前离线 TTS 语音包逐句朗读；默认关闭，旧用户迁移为关闭。手动「朗读」按钮不受此开关影响，可随时关闭；长回复按句预取播放，支持停止。</span></span><input class="toggle" type="checkbox" id="cfgAutoRead" role="switch" aria-label="自动朗读新回复"></label>
+        <div class="hintline" id="autoReadHint">未安装离线语音包；安装并启用绿豆 TTS 后生效。</div>
+      </div>
       <div class="group perm-card" id="permGroup">
         <div class="group-head"><span class="group-title">权限模式</span><span class="group-note" id="permCurBadge">谨慎（默认）</span></div>
         <div class="perm-seg" id="permModeSeg" role="radiogroup" aria-label="权限模式">
@@ -1115,11 +1148,11 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
             <button class="btn" id="btnPhoneOverlayOpen" type="button">打开小窗</button>
             <button class="btn" id="btnPhoneOverlayClose" type="button">关闭悬浮小窗</button>
           </div>
-          <div class="hintline">悬浮球默认使用轻舟自己的 App 图标（56dp 圆形背景，点击区域够大），可拖动并自动贴边；面板默认 280×380dp（小屏按屏幕缩小，可拖动/缩放并记忆）。收起回球时窗口不抢焦点（FLAG_NOT_FOCUSABLE）；展开面板时可聚焦输入、系统软键盘可弹出（adjustResize）；收起/重开不销毁 WebView，草稿与消息保留。模型每次 phone_snapshot/screenshot/动作前自动移除球和面板并等待合成器，结束后无论成功/失败/取消都恢复；悬浮工具 hide 失败/超时 fail-closed 中止操作，读屏排除全部轻舟自身窗口。</div>
+          <div class="hintline">悬浮球默认使用与轻舟 launcher 图标一致的圆形图标（56dp，直接裁成圆形、无额外白底/内缩，点击区域够大），可拖动并自动贴边；面板默认 280×380dp（小屏按屏幕缩小，可拖动/缩放并记忆）。收起回球时窗口不抢焦点（FLAG_NOT_FOCUSABLE）；展开面板时可聚焦输入、系统软键盘可弹出（adjustResize）；收起/重开不销毁 WebView，草稿与消息保留。模型每次 phone_snapshot/screenshot/动作前自动移除球和面板并等待合成器，结束后无论成功/失败/取消都恢复；悬浮工具 hide 失败/超时 fail-closed 中止操作，读屏排除全部轻舟自身窗口。</div>
         </div>
       </div>
 
-      <div class="group">
+      <div class="group" id="appearanceGroup">
         <div class="group-head"><span class="group-title">外观</span><span class="group-note">即时生效</span></div>
         <div class="field"><label>主题</label>
           <div class="seg" id="themeSeg">
@@ -1130,8 +1163,8 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
           </div>
           <div class="hintline">青墨 / 雾蓝是轻舟原色；夜航 / 纸光是介绍片里的夜海纸片风（深 / 浅）。只保存在这台设备上。</div></div>
       </div>
-      <div class="group">
-        <div class="group-head"><span class="group-title">思考与上下文</span><span class="group-note">保存后生效</span></div>
+      <div class="group" id="thinkingGroup">
+        <div class="group-head"><span class="group-title">思考强度与上下文</span><span class="group-note">保存后生效</span></div>
         <div class="field"><label>思考档位</label>
           <div class="seg" id="effortSeg">
             <button type="button" data-v="">默认</button>
@@ -1148,7 +1181,7 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
           <input id="cfgRounds" type="number" min="0" max="32">
           <div class="hintline">用完后会再发一次不带工具的请求，让模型把已有信息整理成回答。</div></div>
       </div>
-      <div class="group">
+      <div class="group" id="timezoneGroup">
         <div class="group-head"><span class="group-title">时间与时区</span><span class="group-note">默认北京时间 · 保存后生效</span></div>
         <div class="field"><label for="cfgTimezone">时区</label>
           <select id="cfgTimezone">
@@ -1158,7 +1191,7 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
           <div class="hintline">get_time、待办提醒、定时任务和本页日期时间统一按此时区解释，不跟随设备或浏览器时区。默认北京时间。</div>
         </div>
       </div>
-      <div class="group">
+      <div class="group" id="toolsGroup">
         <div class="group-head"><span class="group-title">工具与联网</span><span class="group-note">保存后生效</span></div>
         <label class="switch-row"><span class="switch-text"><span class="switch-title">允许模型调用工具</span><span class="switch-sub">关闭后只聊天，不读文件、不联网、不记记忆。</span></span><input class="toggle" type="checkbox" id="cfgTools" role="switch" aria-label="允许模型调用工具"></label>
         <label class="switch-row"><span class="switch-text"><span class="switch-title">联网工具也要审批</span><span class="switch-sub">开启后 fetch_url / search_web 也先询问你。</span></span><input class="toggle" type="checkbox" id="cfgApproveNet" role="switch" aria-label="联网工具也要审批"></label>
@@ -1169,12 +1202,12 @@ html.pip .phone-overlay-box,html.pip .phone-pip-box,body.pip .phone-overlay-box,
           <input id="cfgSearch" placeholder="https://…/?q={query}" autocomplete="off" spellcheck="false" autocapitalize="off">
           <div class="hintline">留空用内置多引擎回退；填了就先走你的端点。</div></div>
       </div>
-      <div class="group">
+      <div class="group" id="memoryGroup">
         <div class="group-head"><span class="group-title">记忆</span><span class="group-note">后台自动整理 · 保存后生效</span></div>
         <label class="switch-row"><span class="switch-text"><span class="switch-title">自动记忆</span><span class="switch-sub">每轮回答后异步调用当前模型，抽取稳定的事实/偏好/约定并去重或生成新版本。会多一次后台模型调用、消耗 token；失败不影响聊天。关闭后仍可手动记忆和用记忆工具。</span></span><input class="toggle" type="checkbox" id="cfgAutoMemory" role="switch" aria-label="自动记忆"></label>
         <label class="switch-row"><span class="switch-text"><span class="switch-title">记忆语义扩展</span><span class="switch-sub">本地检索无结果或命中很弱时，才多调用一次当前模型补 3-6 个同义词/相关词并重排；会增加一次模型调用、消耗 token。失败/超时只回退本地结果。关闭后仍可对单次 memory_recall 传 expand=true。</span></span><input class="toggle" type="checkbox" id="cfgMemoryExpand" role="switch" aria-label="记忆语义扩展"></label>
       </div>
-      <div class="group">
+      <div class="group" id="compactGroup">
         <div class="group-head"><span class="group-title">上下文压缩</span><span class="group-note">保存后生效 · 原文保留</span></div>
         <label class="switch-row"><span class="switch-text"><span class="switch-title">自动压缩上下文</span><span class="switch-sub">发送前估算上下文，接近预算（≥80%）且旧消息足够时，调用一次当前模型把早期对话滚成摘要。会增加一次模型调用、消耗 token；完整原文仍保留在会话记录里。失败/超时只回退原裁剪，不阻断聊天。关闭后仍可在会话菜单手动「压缩早期对话」。</span></span><input class="toggle" type="checkbox" id="cfgAutoCompact" role="switch" aria-label="自动压缩上下文"></label>
       </div>
@@ -1583,6 +1616,8 @@ let memoryL0MaxChars = 0;
 let autoMemoryEnabled = true;
 let memorySemanticExpand = true;
 let autoCompactEnabled = true;
+let autoReadEnabled = false;
+let autoReadPendingSeq = 0;
 let activeSummary = "";
 let activeSummaryUpto = 0;
 let backupImportBusy = false;
@@ -1813,6 +1848,7 @@ function addMessageCopyButton(wrap, textProvider){
   speakBtn.onclick = function(ev){
     if (ev && ev.stopPropagation) ev.stopPropagation();
     let text = ""; try { text = typeof textProvider === "function" ? textProvider() : textProvider; } catch(e){ text = ""; }
+    try { ttsStopPlayback(); } catch(e){}
     ttsSpeakFromUi(String(text || "")).catch(function(e){ showToast("朗读失败：" + (e && e.message || e), "bad"); });
   };
   actions.appendChild(btn); actions.appendChild(speakBtn); wrap.appendChild(actions);
@@ -2393,6 +2429,7 @@ async function openSession(id, opts){
     /* do not touch sessionId or the visible chat when the load failed */
     throw new Error("CONN:" + e.message);
   }
+  if (sessionId && sessionId !== id) { try { ttsStopPlayback(); } catch(e){} }
   sessionId = id;
   currentSessionWorkspace = d.workspace_id || activeWorkspaceId;
   clearChat();
@@ -2455,9 +2492,10 @@ async function refreshSharedActive(forceReload){
   } finally { sharedApplying = false; }
 }
 window.qzRefreshShared = function(){ try { refreshSharedActive(true); } catch(e){} };
-window.qzOverlayRequestClose = function(){ try { return savePhoneOverlay(false); } catch(e){ return Promise.resolve(); } };
+window.qzOverlayRequestClose = function(){ try { ttsStopPlayback(); } catch(e){} try { return savePhoneOverlay(false); } catch(e){ return Promise.resolve(); } };
 window.qzOverlayShown = function(){
   try { refreshSharedActive(true); } catch(e){}
+  try { refreshApprovalTray(); } catch(e){}
   setTimeout(function(){ try { refreshPhoneState(); } catch(e){} }, 200);
 };
 
@@ -2873,6 +2911,7 @@ async function send(){
   activeSendCtx = myLock;
   setStreaming(true);
   let liveTurn = null;
+  let sawDone = false;
   rc = null;
   answerGap = false;
   try {
@@ -2925,6 +2964,7 @@ async function send(){
         let idx;
         while ((idx = buf.indexOf("\n\n")) >= 0){
           const raw = buf.slice(0, idx); buf = buf.slice(idx + 2);
+          if (/^event:\s*done\b/m.test(raw)) sawDone = true;
           try { handleEvent(raw, ensureReply, ensureTrace); }
           catch(e){ renderError("界面渲染出错：" + e.message); }
         }
@@ -2932,9 +2972,11 @@ async function send(){
     } catch(e){
       const emsg = String(e && e.message || e);
       if (/正在生成中/.test(emsg)) { myLock.busy = true; }
-      else renderError("出错了：" + emsg);
+      else { myLock.failed = true; renderError("出错了：" + emsg); }
     }
+    if (!myLock.failed && !myLock.busy && sawDone && liveTurn && liveTurn.answer) myLock.autoText = String(liveTurn.answer.textContent || "").trim();
   } catch(e){
+    myLock.failed = true;
     renderError("出错了：" + String(e && e.message || e));
   } finally {
     // Only this locked owner may recover/release; a stale/losing path must never clear another
@@ -2947,6 +2989,8 @@ async function send(){
       rc = null;
       answerGap = false;
       setStreaming(false);
+      if (myLock.autoText && autoReadEnabled && !document.hidden){ const autoSid = sessionId; const autoSeq = ++autoReadPendingSeq; setTimeout(function(){ if (autoSeq !== autoReadPendingSeq) return; if (document.hidden) return; if (sessionId !== autoSid) return; if (!autoReadEnabled) return; try { maybeAutoReadReply(myLock.autoText); } catch(e){} }, 80); }
+      else if (document.hidden) { autoReadPendingSeq++; }
       try { await loadSessions(); } catch(e){}
       refreshContext();
       try { const a = await api("/api/ui/active"); if (a && a.active_session === sessionId) lastActiveMsgCount = (typeof a.message_count === "number") ? a.message_count : lastActiveMsgCount; } catch(e){}
@@ -3009,7 +3053,7 @@ function handleEvent(raw, ensureReply, ensureTrace){
     if (!tr) return;
     addStep(tr, {kind: "approval", label: "自动允许", peek: (p.label || "权限模式自动批准") + " · " + (p.name || ""), detail: "权限模式自动批准（" + (p.label || p.mode || "") + "）：本次 " + (p.name || "工具") + " 没有弹出人工审批，已自动执行。", tag: "自动", tagClass: "ok", className: "approve"});
   }
-  else if (name === "approval_request"){ showApproval(p, ensureTrace); }
+  else if (name === "approval_request"){ showApproval(p, ensureTrace); try { refreshApprovalTray(); } catch(e){} }
   else if (name === "approval"){
     const el = document.getElementById("ap-" + p.id);
     if (el){
@@ -3021,6 +3065,7 @@ function handleEvent(raw, ensureReply, ensureTrace){
         tag.className = "step-tag " + (p.allowed ? "ok" : "bad");
       }
     }
+    try { refreshApprovalTray(); } catch(e){}
   }
   else if (name === "retrying"){
     const tr = withTrace();
@@ -3035,6 +3080,7 @@ function handleEvent(raw, ensureReply, ensureTrace){
   else if (name === "error"){
     const emsg = String(p.message || "未知错误");
     if (activeSendCtx && /正在生成中/.test(emsg)) { activeSendCtx.busy = true; return; }
+    if (activeSendCtx) activeSendCtx.failed = true;
     if (activeTrace) activeTrace.failed = true;
     renderError("出错了：" + emsg);
   }
@@ -3119,6 +3165,215 @@ function approvalDetailText(name, raw){
   lines.push("", "原始参数（仅展示；敏感值字段已遮蔽）：", safePretty);
   return lines.join("\n");
 }
+/* ---------- v41 settings polish: concise hints + fold help, talk group order ---------- */
+const SETTINGS_KEEP_HINTS = ["cfgKeyHint","permHint","phoneHint","memAutoHint","schedTzHint","autoReadHint"];
+let settingsHelpSeq = 0;
+let settingsHelpBusy = false, settingsHelpTimer = null, settingsHelpObserverStarted = false;
+function createSettingsHelpButton(labelText, desc){
+  const uid = "settingsHelp" + (++settingsHelpSeq);
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "settings-help-btn"; btn.textContent = "?";
+  btn.setAttribute("aria-label", "查看" + (labelText || "此项") + "完整说明");
+  btn.title = "查看完整说明"; btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", uid);
+  const panel = document.createElement("div"); panel.id = uid; panel.className = "settings-help-panel"; panel.hidden = true;
+  panel.addEventListener("click", function(ev){ if (ev && ev.stopPropagation) ev.stopPropagation(); });
+  btn.addEventListener("click", function(ev){
+    if (ev){ ev.preventDefault(); ev.stopPropagation(); }
+    const open = btn.getAttribute("aria-expanded") === "true";
+    btn.setAttribute("aria-expanded", open ? "false" : "true");
+    panel.hidden = open;
+  });
+  return { btn: btn, panel: panel };
+}
+function ensureSwitchTitleLine(row){
+  let line = row.querySelector(":scope > .switch-text > .switch-title-line");
+  if (line) return line;
+  const title = row.querySelector(":scope > .switch-text > .switch-title");
+  if (!title) return null;
+  line = document.createElement("span"); line.className = "switch-title-line";
+  title.parentNode.insertBefore(line, title); line.appendChild(title);
+  return line;
+}
+function enhanceSettingsHelp(){
+  const root = $("settingsScroll"); if (!root) return;
+  // 1) text fields: fold static hints into a circle-? toggle beside the label; keep live status hints visible.
+  root.querySelectorAll(".field").forEach(function(field){
+    if (field.dataset.helpDone === "1" || field.closest(".ext-list, .ext-card")) return;
+    const hints = Array.prototype.slice.call(field.querySelectorAll(":scope > .hintline")).filter(function(el){
+      return !el.closest(".settings-help-panel") && SETTINGS_KEEP_HINTS.indexOf(el.id) < 0 && !el.classList.contains("status");
+    });
+    field.dataset.helpDone = "1";
+    if (!hints.length) return;
+    let label = field.querySelector(":scope > label") || field.querySelector(".label-row label");
+    let row = field.querySelector(":scope > .label-row");
+    if (!row){
+      row = document.createElement("div"); row.className = "label-row";
+      if (label){ label.parentNode.insertBefore(row, label); row.appendChild(label); }
+      else field.insertBefore(row, field.firstChild);
+    }
+    const help = createSettingsHelpButton(label ? label.textContent.trim() : "该项");
+    row.appendChild(help.btn);
+    field.insertBefore(help.panel, row.nextSibling);
+    hints.forEach(function(el){ el.hidden = true; help.panel.appendChild(el); });
+  });
+  // 2) switch rows: title-only visible, long sub explanation inside ? toggle.
+  root.querySelectorAll(".switch-row").forEach(function(row){
+    if (row.dataset.helpDone === "1" || row.closest(".ext-list, .ext-card")) return;
+    const sub = row.querySelector(":scope > .switch-text > .switch-sub");
+    row.dataset.helpDone = "1";
+    if (!sub) return;
+    const title = row.querySelector(".switch-title");
+    const line = ensureSwitchTitleLine(row);
+    if (!line) return;
+    const help = createSettingsHelpButton(title ? title.textContent.trim() : "该开关");
+    line.appendChild(help.btn);
+    const textWrap = row.querySelector(":scope > .switch-text");
+    if (textWrap) textWrap.insertBefore(help.panel, sub); else row.insertBefore(help.panel, sub);
+    sub.hidden = true; help.panel.appendChild(sub);
+  });
+  // 3) permission list is part of permission mode's full explanation.
+  const permList = $("permList");
+  if (permList && !permList.hidden && !permList.closest(".settings-help-panel")){
+    const group = $("permGroup");
+    const head = group && group.querySelector(".group-head");
+    if (group && head){
+      let help = group.querySelector(":scope > .settings-help-panel");
+      if (!help){
+        const title = head.querySelector(".group-title");
+        const h = createSettingsHelpButton(title ? title.textContent.trim() : "权限模式");
+        head.appendChild(h.btn); group.insertBefore(h.panel, head.nextSibling); help = h.panel;
+      }
+      permList.hidden = true; help.appendChild(permList);
+    }
+  }
+  // 4) group-level static hints -> group-head ? toggle; phone overlay hint folds into the same group help.
+  root.querySelectorAll(".group").forEach(function(group){
+    if (group.dataset.helpDone === "1" || group.closest(".ext-list, .ext-card")) return;
+    const hints = Array.prototype.slice.call(group.querySelectorAll(":scope > .hintline")).filter(function(el){
+      return !el.closest(".settings-help-panel") && SETTINGS_KEEP_HINTS.indexOf(el.id) < 0;
+    });
+    let subHelp = group.querySelector(".phone-overlay-box > .hintline");
+    if (!hints.length && !subHelp) { group.dataset.helpDone = "1"; return; }
+    const head = group.querySelector(":scope > .group-head"); const title = head && head.querySelector(".group-title");
+    if (!head || !title) return;
+    let helpPanel = group.querySelector(":scope > .settings-help-panel");
+    if (!helpPanel){
+      const h = createSettingsHelpButton(title.textContent.trim());
+      head.appendChild(h.btn); group.insertBefore(h.panel, head.nextSibling); helpPanel = h.panel;
+    }
+    group.dataset.helpDone = "1";
+    hints.forEach(function(el){ el.hidden = true; helpPanel.appendChild(el); });
+    if (subHelp && !subHelp.closest(".settings-help-panel")){ subHelp.hidden = true; helpPanel.appendChild(subHelp); }
+  });
+  // 5) safety net: any leftover naked hints (nested custom boxes) fold into nearest group help; live statuses stay.
+  root.querySelectorAll(".hintline").forEach(function(el){
+    if (el.closest(".settings-help-panel") || el.closest(".ext-list, .ext-card, .ext-empty, .models, .data-list") || SETTINGS_KEEP_HINTS.indexOf(el.id) >= 0 || el.classList.contains("status")) return;
+    const group = el.closest(".group"); if (!group) return;
+    let helpPanel = group.querySelector(":scope > .settings-help-panel");
+    if (!helpPanel){
+      const head = group.querySelector(":scope > .group-head"); const title = head && head.querySelector(".group-title");
+      if (!head || !title) return;
+      const h = createSettingsHelpButton(title.textContent.trim()); head.appendChild(h.btn); group.insertBefore(h.panel, head.nextSibling); helpPanel = h.panel;
+    }
+    el.hidden = true; helpPanel.appendChild(el);
+  });
+}
+function scheduleEnhanceSettingsHelp(){
+  if (settingsHelpBusy) return;
+  if (settingsHelpTimer) clearTimeout(settingsHelpTimer);
+  settingsHelpTimer = setTimeout(function(){
+    settingsHelpTimer = null; if (settingsHelpBusy) return;
+    settingsHelpBusy = true;
+    try { enhanceSettingsHelp(); } finally { settingsHelpBusy = false; }
+  }, 0);
+}
+function applySettingsOrder(){
+  const talk = $("spaneTalk"); if (!talk) return;
+  ["appearanceGroup","thinkingGroup","timezoneGroup","toolsGroup","ttsReadGroup","memoryGroup","compactGroup","permGroup","phoneGroup"].forEach(function(id){
+    const el = $(id); if (el && el.parentNode === talk) talk.appendChild(el);
+  });
+}
+function initSettingsPolish(){
+  applySettingsOrder();
+  enhanceSettingsHelp();
+  if (!settingsHelpObserverStarted){
+    settingsHelpObserverStarted = true;
+    const root = $("settingsScroll");
+    if (root && typeof MutationObserver !== "undefined"){
+      try {
+        new MutationObserver(function(){
+          if (settingsHelpBusy) return;
+          if (settingsHelpTimer) return;
+          scheduleEnhanceSettingsHelp();
+        }).observe(root, { childList: true, subtree: true });
+      } catch(e){}
+    }
+  }
+}
+
+try { window.addEventListener("pagehide", function(){ try { ttsStopPlayback(); } catch(e){} }); window.addEventListener("beforeunload", function(){ try { ttsStopPlayback(); } catch(e){} }); } catch(e){}
+
+/* ---------- v41 shared pending-approval queue (main UI + compact overlay panel) ---------- */
+let approvalTrayItems = [];
+let approvalTrayBusy = "";
+async function refreshApprovalTray(){
+  if (!sessionId){ approvalTrayItems = []; renderApprovalTray(); return; }
+  let d = null;
+  try { d = await api("/api/approvals?session=" + encodeURIComponent(sessionId)); } catch(e){ return; }
+  if (!d || !Array.isArray(d.approvals)) return;
+  approvalTrayItems = d.approvals.slice();
+  renderApprovalTray();
+}
+function renderApprovalTray(){
+  const box = $("approvalTray"); if (!box) return;
+  const items = (approvalTrayItems || []).filter(function(a){ return a && a.id && !document.getElementById("ap-" + a.id); });
+  box.textContent = "";
+  if (!items.length){ box.hidden = true; return; }
+  box.hidden = false;
+  items.forEach(function(a){
+    const item = document.createElement("div"); item.className = "approval-item"; item.setAttribute("data-approval-id", a.id || "");
+    const head = document.createElement("div"); head.className = "approval-item-head";
+    const title = document.createElement("span"); title.textContent = "待确认：" + (a.name || "工具操作");
+    const tag = document.createElement("span"); tag.className = "step-tag warn"; tag.textContent = "等待确认";
+    head.append(title, tag);
+    const detail = document.createElement("div"); detail.className = "approval-item-detail"; detail.textContent = approvalDetailText(a.name, a.args);
+    const acts = document.createElement("div"); acts.className = "approval-item-actions";
+    const yes = document.createElement("button"); yes.type = "button"; yes.className = "btn primary approval-yes"; yes.textContent = "允许";
+    const no = document.createElement("button"); no.type = "button"; no.className = "btn danger approval-no"; no.textContent = "拒绝";
+    const busy = approvalTrayBusy === a.id;
+    yes.disabled = busy; no.disabled = busy;
+    yes.onclick = function(){ return decideSharedApproval(a.id, true); };
+    no.onclick = function(){ return decideSharedApproval(a.id, false); };
+    acts.append(yes, no);
+    item.append(head, detail, acts);
+    box.appendChild(item);
+  });
+}
+async function decideSharedApproval(id, allow){
+  if (!id || approvalTrayBusy) return;
+  approvalTrayBusy = id;
+  renderApprovalTray();
+  let accepted = false;
+  try {
+    await api("/api/approval", {method:"POST", headers:J, body: JSON.stringify({id: id, allow: !!allow})});
+    accepted = true;
+  } catch(e){
+    if (!/404|no such pending|不存在|已处理/.test(String(e && e.message || e))) showToast("提交审批失败：" + (e && e.message || e), "bad");
+  }
+  approvalTrayBusy = "";
+  // Only a 2xx decision may update local success state; a loser (404/already resolved) refreshes the
+  // authoritative queue and lets SSE/approval sync update inline tags instead of mislabeling them.
+  if (accepted){
+    approvalTrayItems = (approvalTrayItems || []).filter(function(a){ return a.id !== id; });
+    const inline = document.getElementById("ap-" + id);
+    if (inline){
+      const acts = inline.querySelector(".actions"); if (acts) acts.remove();
+      const tag = inline.querySelector(".step-tag"); if (tag){ tag.textContent = allow ? "已允许" : "已拒绝"; tag.className = "step-tag " + (allow ? "ok" : "bad"); }
+    }
+  }
+  renderApprovalTray();
+  await refreshApprovalTray();
+}
 function showApproval(p, ensureTrace){
   const tr = ensureTrace ? ensureTrace() : activeTrace;
   if (!tr) return;
@@ -3134,8 +3389,11 @@ function showApproval(p, ensureTrace){
   const decide = async function(allow){
     yes.disabled = true; no.disabled = true;
     tag.textContent = allow ? "提交中…" : "拒绝中…";
-    try { await api("/api/approval", {method: "POST", headers: J, body: JSON.stringify({id: p.id, allow: allow})}); }
-    catch(e){ tag.textContent = "失败：" + e.message; tag.className = "step-tag bad"; }
+    try { await api("/api/approval", {method: "POST", headers: J, body: JSON.stringify({id: p.id, allow: allow})}); approvalTrayItems = (approvalTrayItems || []).filter(function(a){ return a.id !== p.id; }); renderApprovalTray(); }
+    catch(e){
+      if (/404|no such pending|不存在|已处理/.test(String(e && e.message || e))){ yes.disabled = false; no.disabled = false; try { await refreshApprovalTray(); } catch(_){} }
+      else { tag.textContent = "失败：" + e.message; tag.className = "step-tag bad"; }
+    }
   };
   yes.onclick = function(){ decide(true); };
   no.onclick = function(){ decide(false); };
@@ -3203,6 +3461,7 @@ async function refreshContext(){
 }
 
 async function cancel(){
+  try { ttsStopPlayback(); } catch(e){}
   if (!sessionId) return;
   try { await api("/api/chat/cancel", {method: "POST", headers: J, body: JSON.stringify({session_id: sessionId})}); } catch(e){}
 }
@@ -3565,7 +3824,7 @@ function renderPhoneUi(cfg){
   if ($("overlayPhoneStatus")) $("overlayPhoneStatus").textContent = phoneEnabled ? "手机操控：已开启" : "手机操控：已关闭";
   if ($("overlayStopPhone")) $("overlayStopPhone").disabled = !phoneEnabled;
   if ($("phoneBadge")) $("phoneBadge").textContent = phoneEnabled ? "已开启" : "默认关闭";
-  if ($("phoneBanner")) $("phoneBanner").hidden = !phoneEnabled;
+  if ($("phoneBanner")) $("phoneBanner").hidden = true; // v41: never keep a red persistent bar over chat; status lives in settings/overlay bar and short toasts
   const s = phoneStateData || {};
   if ($("phoneAccessibilityStatus")) $("phoneAccessibilityStatus").textContent = s.accessibility_connected ? "已连接" : (s.accessibility_enabled ? "系统已开启（未连接）" : (s.available ? "未开启" : "未检测到（仅 Android）"));
   if ($("phoneProjectionStatus")) $("phoneProjectionStatus").textContent = s.media_projection_active ? "正在截屏（单次授权中）" : "按需授权（每次 MediaProjection 截图前系统确认）";
@@ -3758,6 +4017,10 @@ async function loadConfig(){
   if ($("cfgAutoMemory")) $("cfgAutoMemory").checked = !!c.auto_memory;
   if ($("cfgMemoryExpand")) $("cfgMemoryExpand").checked = c.memory_semantic_expand !== false;
   if ($("cfgAutoCompact")) $("cfgAutoCompact").checked = c.auto_compact !== false;
+  autoReadEnabled = !!c.auto_read_replies;
+  if ($("cfgAutoRead")) $("cfgAutoRead").checked = autoReadEnabled;
+  try { updateAutoReadHint(); } catch(e){}
+  try { applySettingsOrder(); enhanceSettingsHelp(); } catch(e){}
   autoMemoryEnabled = c.auto_memory !== false;
   memorySemanticExpand = c.memory_semantic_expand !== false;
   autoCompactEnabled = c.auto_compact !== false;
@@ -3814,6 +4077,7 @@ async function saveTalkConfig(){
     auto_memory: $("cfgAutoMemory") ? $("cfgAutoMemory").checked : autoMemoryEnabled,
     memory_semantic_expand: $("cfgMemoryExpand") ? $("cfgMemoryExpand").checked : memorySemanticExpand,
     auto_compact: $("cfgAutoCompact") ? $("cfgAutoCompact").checked : autoCompactEnabled,
+    auto_read_replies: $("cfgAutoRead") ? $("cfgAutoRead").checked : autoReadEnabled,
     reasoning_effort: effortValue,
     timezone: $("cfgTimezone") ? $("cfgTimezone").value : tzName
   };
@@ -3825,6 +4089,11 @@ async function saveTalkConfig(){
   autoMemoryEnabled = c.auto_memory !== false;
   memorySemanticExpand = c.memory_semantic_expand !== false;
   autoCompactEnabled = c.auto_compact !== false;
+  const autoReadWas = autoReadEnabled;
+  autoReadEnabled = !!c.auto_read_replies;
+  if ($("cfgAutoRead")) $("cfgAutoRead").checked = autoReadEnabled;
+  try { updateAutoReadHint(); } catch(e){}
+  if (autoReadWas && !autoReadEnabled){ try { ttsStopAutoRead(); } catch(e){} }
   if ($("cfgAutoMemory")) $("cfgAutoMemory").checked = !!c.auto_memory;
   if ($("cfgMemoryExpand")) $("cfgMemoryExpand").checked = c.memory_semantic_expand !== false;
   if ($("cfgAutoCompact")) $("cfgAutoCompact").checked = c.auto_compact !== false;
@@ -4787,10 +5056,11 @@ async function loadTtsStatus(){
   if (key !== ttsCacheKey){
     ttsCacheKey = key;
     try { if (window.LvdouTtsEngine && typeof window.LvdouTtsEngine.clear === "function") window.LvdouTtsEngine.clear(); } catch(e){}
-    if (ttsActiveRuns.size || ttsSource) ttsStopPlayback();
+    if (ttsActiveRuns.size || ttsSource || ttsPlaybackFinish) ttsStopPlayback();
   }
   ttsStatus = next;
   renderTtsTestUi();
+  try { updateAutoReadHint(); } catch(e){}
   if (extData) renderTtsExtensions();
 }
 function ttsActiveRec(){ return ttsStatus && ttsStatus.active ? ttsStatus.active : null; }
@@ -4895,9 +5165,16 @@ async function deleteTtsExt(id, name){
   try { await api("/api/extensions/tts/" + encodeURIComponent(id) + "?confirm=1", { method: "DELETE", headers: J }); showToast("已删除离线 TTS 语音包", "ok"); await loadExtensions(); }
   catch(e){ showToast("删除 TTS 语音包失败：" + e.message, "bad"); }
 }
+let ttsPlaybackFinish = null;
+let ttsAbortWaiters = new Set();
+let ttsLastRun = null;
+let ttsAutoRun = null;
 function ttsStopAudioSource(){
   try { if (ttsSource){ ttsSource.onended = null; ttsSource.stop(); } } catch(e){}
   ttsSource = null;
+  const fin = ttsPlaybackFinish; ttsPlaybackFinish = null;
+  if (fin){ try { fin(); } catch(e){} }
+  try { ttsAbortWaiters.forEach(function(f){ try { f(); } catch(e){} }); ttsAbortWaiters.clear(); } catch(e){}
 }
 function ttsStopPlayback(){
   // Cancel all in-flight/queued synthesis runs and stop current audio; do NOT clear synthRunning here —
@@ -4906,13 +5183,26 @@ function ttsStopPlayback(){
   ttsStopAudioSource();
   renderTtsTestUi();
 }
+function ttsStopAutoRead(){
+  if (ttsAutoRun && !ttsAutoRun.cancelled){ ttsAutoRun.cancelled = true; }
+  if (ttsAutoRun) ttsStopAudioSource();
+}
 function ttsPlaybackError(msg, duration){
   const e = new Error(msg || "音频播放失败");
   e.ttsPhase = "playback";
   if (duration) e.ttsDuration = duration;
   return e;
 }
-async function ttsSynthesize(text, run){
+function ttsWaitAbortable(ms, run){
+  return new Promise(function(resolve){
+    if (run && run.cancelled) return resolve();
+    let done = false;
+    const finish = function(){ if (done) return; done = true; clearTimeout(timer); try { ttsAbortWaiters.delete(finish); } catch(e){} resolve(); };
+    const timer = setTimeout(finish, ms);
+    ttsAbortWaiters.add(finish);
+  });
+}
+function ttsPrepareActive(text){
   const active = ttsActiveRec();
   if (!active) throw new Error("未安装启用的离线 TTS 语音包，请到设置→扩展安装并启用");
   if (!window.LvdouTtsEngine) throw new Error("内置离线 TTS 引擎未加载（请确认轻舟版本支持离线 TTS）");
@@ -4920,8 +5210,101 @@ async function ttsSynthesize(text, run){
   const clean = String(text || "").trim();
   if (!clean) throw new Error("请输入要朗读的文字");
   if (clean.length > 2000) throw new Error("单次朗读文字过长（最多 2000 字）");
-  const urls = ttsEngineUrls(active);
-  const engine = window.LvdouTtsEngine;
+  return { active: active, clean: clean, urls: ttsEngineUrls(active), engine: window.LvdouTtsEngine };
+}
+async function ttsSpeakStream(text, run){
+  const prep = ttsPrepareActive(text);
+  const active = prep.active, clean = prep.clean, urls = prep.urls, engine = prep.engine;
+  const baseAlive = function(){ if (run && run.cancelled) return false; return true; };
+  const reading = await engine.toReading(clean, urls, baseAlive);
+  if (!baseAlive()){ const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
+  if (!reading) throw new Error("这段文字没有可朗读的中文/拼音内容");
+  const chunks = engine.readingChunks(reading).filter(function(c){ return String(c || "").trim(); });
+  if (!chunks.length) throw new Error("这段文字没有可朗读的中文/拼音内容");
+  const maxChunkSamples = (engine.MAX_SAMPLES && engine.MAX_SAMPLES > 0) ? engine.MAX_SAMPLES : 1080000;
+  let chunkDeadline = 0;
+  const startChunk = function(idx){
+    chunkDeadline = Date.now() + 20000;
+    const alive = function(){
+      if (run && run.cancelled) return false;
+      if (Date.now() > chunkDeadline){ const e = new Error("离线合成超时（单句超过 20 秒），请缩短或分段"); e.code = "TTS_TIMEOUT"; throw e; }
+      return true;
+    };
+    const pr = engine.synthChunk(chunks[idx], { urls: urls, maxSamples: maxChunkSamples, speed: 1 }, alive);
+    try { pr.catch(function(){}); } catch(e){}
+    return pr;
+  };
+  const totalChunks = chunks.length;
+  let totalSamples = 0, totalDuration = 0, peak = 0;
+  let pending = startChunk(0);
+  try {
+    for (let i = 0; i < totalChunks; i++){
+      if (!baseAlive()){ const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
+      let cur;
+      try { cur = await pending; }
+      catch(e){ if (run && run.cancelled) { const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; } throw e; }
+      if (!baseAlive()){ const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
+      if (!cur || !cur.pcm || !cur.pcm.length) throw new Error("离线合成失败（模型未生成音频）");
+      // Prefetch exactly one bounded chunk while the current chunk plays (bounded memory: current + next only).
+      let nextPending = null;
+      if (i + 1 < totalChunks) nextPending = startChunk(i + 1);
+      const sr = cur.sampleRate || active.sample_rate || 24000;
+      totalSamples += cur.pcm.length;
+      totalDuration += cur.pcm.length / sr;
+      for (let j = 0; j < cur.pcm.length; j += 1){ const a = Math.abs(cur.pcm[j]); if (a > peak) peak = a; }
+      await ttsPlayChunk(cur.pcm, sr, run, totalDuration);
+      cur = null; // drop reference so only the prefetched chunk remains in memory
+      if (!baseAlive()){ const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
+      if (i + 1 < totalChunks){
+        await ttsWaitAbortable(120, run); // natural inter-sentence pause
+        if (!baseAlive()){ const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
+        pending = nextPending;
+      }
+    }
+  } finally {
+    // If we stopped early (cancel/playback failure), swallow the pending prefetch rejection.
+    try { if (pending && pending.catch) pending.catch(function(){}); } catch(e){}
+  }
+  if (!baseAlive()){ const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
+  return { active: active, reading: reading, sampleRate: active.sample_rate || 24000, duration: totalSamples / (active.sample_rate || 24000), samples: totalSamples, peak: peak, chunks: totalChunks };
+}
+function ttsPlayChunk(pcm, sr, run, durationSoFar){
+  return new Promise(function(resolve, reject){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC){ reject(ttsPlaybackError("当前环境不支持 AudioContext 音频播放", durationSoFar)); return; }
+    (async function(){
+      try {
+        if (!ttsAudioCtx) ttsAudioCtx = new AC();
+        if (ttsAudioCtx.state === "suspended"){
+          try { await ttsAudioCtx.resume(); } catch(e){ throw ttsPlaybackError("浏览器阻止了音频播放（autoplay 被拒绝）", durationSoFar); }
+        }
+        if (ttsAudioCtx.state && ttsAudioCtx.state !== "running") throw ttsPlaybackError("浏览器阻止了音频播放（autoplay 被拒绝或音频输出未就绪）", durationSoFar);
+        if (run && run.cancelled){ resolve(); return; }
+        let buf, src;
+        try {
+          buf = ttsAudioCtx.createBuffer(1, pcm.length, sr);
+          buf.getChannelData(0).set(pcm);
+          src = ttsAudioCtx.createBufferSource();
+          src.buffer = buf; src.connect(ttsAudioCtx.destination);
+        } catch(e){ throw ttsPlaybackError("创建/启动音频失败：" + (e && e.message || e), durationSoFar); }
+        let done = false;
+        const cleanup = function(){ if (ttsPlaybackFinish === finish) ttsPlaybackFinish = null; if (ttsSource === src) ttsSource = null; };
+        const finish = function(){ if (done) return; done = true; cleanup(); resolve(); };
+        src.onended = finish;
+        ttsSource = src; ttsPlaybackFinish = finish;
+        try { src.start(); } catch(e){ if (done) return; done = true; cleanup(); throw ttsPlaybackError("创建/启动音频失败：" + (e && e.message || e), durationSoFar); }
+        window.__ttsPlayCount = (window.__ttsPlayCount || 0) + 1;
+      } catch(e){
+        reject(e && e.ttsPhase === "playback" ? e : ttsPlaybackError("创建/启动音频失败：" + (e && e.message || e), durationSoFar));
+      }
+    })();
+  });
+}
+async function ttsSynthesize(text, run){
+  // Legacy single-shot helper (qzTtsSynthesize): bounded whole output (<=45s) for short text.
+  // Playback path (ttsSpeakText) streams chunk-by-chunk and never accumulates whole long audio.
+  const prep = ttsPrepareActive(text);
+  const active = prep.active, clean = prep.clean, urls = prep.urls, engine = prep.engine;
   const deadline = Date.now() + 20000;
   const alive = function(){
     if (run && run.cancelled) return false;
@@ -4929,7 +5312,7 @@ async function ttsSynthesize(text, run){
     return true;
   };
   const reading = await engine.toReading(clean, urls, alive);
-  if (!alive()) { const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
+  if (!alive()){ const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
   if (!reading) throw new Error("这段文字没有可朗读的中文/拼音内容");
   const maxSamples = (engine.MAX_SAMPLES && engine.MAX_SAMPLES > 0) ? engine.MAX_SAMPLES : 1080000;
   const out = await engine.say(reading, { urls: urls, maxSamples: maxSamples }, alive);
@@ -4937,14 +5320,16 @@ async function ttsSynthesize(text, run){
   let peak = 0; for (let i = 0; i < out.pcm.length; i += 1){ const a = Math.abs(out.pcm[i]); if (a > peak) peak = a; }
   return { active: active, reading: reading, pcm: out.pcm, sampleRate: out.sampleRate || active.sample_rate || 24000, duration: out.pcm.length / (out.sampleRate || active.sample_rate || 24000), peak: peak };
 }
-async function ttsSpeakText(text){
+async function ttsSpeakText(text, opts){
+  opts = opts || {};
   // Pre-create/resume AudioContext inside the user gesture before any await.
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC){ if (!ttsAudioCtx) ttsAudioCtx = new AC(); if (ttsAudioCtx.state === "suspended" && ttsAudioCtx.resume) ttsAudioCtx.resume().catch(function(){}); }
   } catch(e){}
   ttsStopAudioSource();
-  const run = { cancelled: false };
+  const run = { cancelled: false, auto: !!opts.auto };
+  ttsLastRun = run; if (run.auto) ttsAutoRun = run;
   ttsActiveRuns.add(run);
   renderTtsTestUi();
   const prev = ttsQueueTail;
@@ -4958,7 +5343,7 @@ async function ttsSpeakText(text){
     renderTtsTestUi();
     let res;
     try {
-      res = await ttsSynthesize(text, run);
+      res = await ttsSpeakStream(text, run);
     } catch(e){
       if (e && (e.code === "TTS_CANCELLED" || run.cancelled)) return { cancelled: true };
       throw e;
@@ -4967,32 +5352,12 @@ async function ttsSpeakText(text){
       renderTtsTestUi();
     }
     if (run.cancelled) return { cancelled: true };
-    // Playback phase: failures here are playback failures, not synthesis failures; never report success silently.
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) throw ttsPlaybackError("当前环境不支持 AudioContext 音频播放", res.duration);
-    try {
-      if (!ttsAudioCtx) ttsAudioCtx = new AC();
-      if (ttsAudioCtx.state === "suspended"){
-        try { await ttsAudioCtx.resume(); } catch(e){ throw ttsPlaybackError("浏览器阻止了音频播放（autoplay 被拒绝）", res.duration); }
-      }
-      if (ttsAudioCtx.state && ttsAudioCtx.state !== "running") throw ttsPlaybackError("浏览器阻止了音频播放（autoplay 被拒绝或音频输出未就绪）", res.duration);
-      if (run.cancelled) return { cancelled: true };
-      const buf = ttsAudioCtx.createBuffer(1, res.pcm.length, res.sampleRate);
-      buf.getChannelData(0).set(res.pcm);
-      const srcNode = ttsAudioCtx.createBufferSource();
-      srcNode.buffer = buf; srcNode.connect(ttsAudioCtx.destination);
-      srcNode.onended = function(){ if (ttsSource === srcNode){ ttsSource = null; renderTtsTestUi(); } };
-      ttsSource = srcNode;
-      srcNode.start();
-      window.__ttsPlayCount = (window.__ttsPlayCount || 0) + 1;
-    } catch(e){
-      if (e && e.ttsPhase === "playback") throw e;
-      throw ttsPlaybackError("创建/启动音频失败：" + (e && e.message || e), res.duration);
-    }
-    window.__qzLastTts = { duration: res.duration, samples: res.pcm.length, sampleRate: res.sampleRate, peak: res.peak, reading: res.reading, voice: res.active.id, rev: res.active.current_rev || "" };
+    window.__qzLastTts = { duration: res.duration, samples: res.samples, sampleRate: res.sampleRate, peak: res.peak, reading: res.reading, voice: res.active.id, rev: res.active.current_rev || "", chunks: res.chunks, streamed: true };
     return res;
   } finally {
     ttsActiveRuns.delete(run);
+    if (ttsLastRun === run) ttsLastRun = null;
+    if (ttsAutoRun === run) ttsAutoRun = null;
     release();
     renderTtsTestUi();
   }
@@ -5003,7 +5368,7 @@ async function ttsSpeakFromUi(text){
   try {
     const res = await ttsSpeakText(text);
     if (res && res.cancelled){ setStatus(msg, "", "已停止（未播放）"); return; }
-    setStatus(msg, "ok", "离线合成完成：" + res.duration.toFixed(1) + " 秒（" + res.sampleRate + " Hz，峰值 " + res.peak.toFixed(3) + "）；正在本机播放。");
+    setStatus(msg, "ok", "离线合成完成并播放：" + res.duration.toFixed(1) + " 秒（" + res.sampleRate + " Hz，峰值 " + res.peak.toFixed(3) + "，" + res.chunks + " 段）。");
     showToast("离线语音已合成并播放", "ok");
   } catch(e){
     const detail = String(e && e.message || e);
@@ -5016,6 +5381,22 @@ async function ttsSpeakFromUi(text){
       showToast("离线合成失败：" + detail, "bad");
     }
   }
+}
+function updateAutoReadHint(){
+  const el = $("autoReadHint"); if (!el) return;
+  const active = (typeof ttsActiveRec === "function") ? ttsActiveRec() : null;
+  if (autoReadEnabled) el.textContent = active ? ("已开启 · 新回复自动用「" + (active.name || active.id) + "」逐句朗读") : "已开启，但未安装启用离线语音包；安装绿豆 TTS 后生效";
+  else el.textContent = active ? "默认关闭；手动「朗读」按钮不受影响" : "未安装离线语音包；安装并启用绿豆 TTS 后生效";
+}
+async function maybeAutoReadReply(text){
+  if (!autoReadEnabled || document.hidden) return;
+  const body = String(text || "").trim(); if (!body) return;
+  if (!window.LvdouTtsEngine) return;
+  try { await loadTtsStatus(); } catch(e){}
+  if (!autoReadEnabled || document.hidden) return;
+  if (!ttsActiveRec()) return;
+  if (ttsActiveRuns.size || ttsSource || ttsPlaybackFinish) ttsStopPlayback();
+  ttsSpeakText(body, {auto: true}).catch(function(e){ if (e && e.code !== "TTS_CANCELLED") showToast("自动朗读失败：" + (e && e.message || e), "bad"); });
 }
 window.qzTtsSynthesize = function(text){ return ttsSynthesize(text, null); };
 window.qzTtsSpeak = ttsSpeakText;
@@ -6358,7 +6739,7 @@ syncSettingsDirty();
     if (pair[0] === "cfgModel" && !$("modelPicked").hidden) $("modelPickedText").textContent = el.value || "未选择";
   };
 });
-["cfgApproveNet","cfgTools","cfgAutoMemory","cfgMemoryExpand","cfgAutoCompact"].forEach(function(id){ const el = $(id); if (el) el.onchange = function(){ markSettingsDirty("talk"); }; });
+["cfgApproveNet","cfgTools","cfgAutoMemory","cfgMemoryExpand","cfgAutoCompact","cfgAutoRead"].forEach(function(id){ const el = $(id); if (el) el.onchange = function(){ markSettingsDirty("talk"); if (id === "cfgAutoRead"){ if (!el.checked){ try { ttsStopAutoRead(); } catch(e){} } try { updateAutoReadHint(); } catch(e){} } }; });
 if ($("cfgPhoneControl")) $("cfgPhoneControl").onchange = async function(){
   const want = $("cfgPhoneControl").checked;
   if (!want) { await savePhoneControl(false); return; }
@@ -6434,6 +6815,7 @@ window.addEventListener("resize", onViewportChange);
 
 (async function boot(){
   initOverlayModeUi();
+  try { initSettingsPolish(); } catch(e){}
   let d = null;
   try {
     await loadWorkspaces();
@@ -6472,10 +6854,11 @@ window.addEventListener("resize", onViewportChange);
   try { await loadNativeStatus(); await loadScheduler(); } catch(e){}
   try { await refreshPhoneState(); } catch(e){}
   try {
-    window.addEventListener("focus", function(){ refreshPhoneState(); try { refreshSharedActive(true); } catch(e){} });
-    document.addEventListener("visibilitychange", function(){ if (!document.hidden) { refreshPhoneState(); try { refreshSharedActive(true); } catch(e){} } });
+    window.addEventListener("focus", function(){ refreshPhoneState(); try { refreshSharedActive(true); } catch(e){} try { refreshApprovalTray(); } catch(e){} });
+    document.addEventListener("visibilitychange", function(){ if (document.hidden) { autoReadPendingSeq++; try { ttsStopPlayback(); } catch(e){} } else { refreshPhoneState(); try { refreshSharedActive(true); } catch(e){} try { refreshApprovalTray(); } catch(e){} } });
   } catch(e){}
   try { setInterval(function(){ if (!document.hidden && !streaming && !sharedApplying) refreshSharedActive(false); }, 1500); } catch(e){}
+    try { setInterval(function(){ refreshApprovalTray(); }, 700); } catch(e){}
 })();
 </script>
 </body>

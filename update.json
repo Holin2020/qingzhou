@@ -1,15 +1,15 @@
 {
   "format": "qingzhou-update",
-  "versionCode": 40,
-  "versionName": "0.40.0",
-  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v40/qingzhou-v40.apk",
+  "versionCode": 41,
+  "versionName": "0.41.0",
+  "apk_url": "https://github.com/Holin2020/qingzhou/releases/download/v41/qingzhou-v41.apk",
   "mirror_urls": [
-    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v40/qingzhou-v40.apk",
-    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v40/qingzhou-v40.apk"
+    "https://gh-proxy.com/https://github.com/Holin2020/qingzhou/releases/download/v41/qingzhou-v41.apk",
+    "https://ghfast.top/https://github.com/Holin2020/qingzhou/releases/download/v41/qingzhou-v41.apk"
   ],
-  "sha256": "bb050ef1ac4ccfa43cedb855065f6f1deacd7974eb3bd031dece0b84ae7cc186",
-  "size": 3684566,
-  "notes": "轻舟 v40 已签名更新（0.40.0 / versionCode 40）\n- 新增官方可选离线 TTS 扩展「绿豆 TTS（lvdou-tts）」：设置→扩展→「离线 TTS 语音包」可检查官方扩展更新/安装/启用/停用/设为当前/更新/回滚/删除/试听，聊天每条消息新增「朗读」按钮可离线朗读。语音包从官方注册表下载（仅接受 official=true + Ed25519 签名条目；模型/WASM 作为扩展安装，不进入 APK），首次安装后完全离线合成，无需联网。\n- 绿豆 TTS 使用 89,163 字节语音模型 + 10,637 字节 G2P 拼音模型 + 两个约 16KB WASM，WebView 本地 WebAssembly 合成 24kHz PCM；作者 di404（绿豆 TTS 原作者），源码/文档 MIT，模型与拼音模型基于标贝 BZNSYP(CSMSC) 仅限非商业使用，不得商用或声称标贝授权；扩展包/设置卡片保留 LICENSE、MODEL_LICENSE.md、THIRD_PARTY_NOTICES.md 与固定上游来源 commit 385eb2d0e4ef8729466e5b89a149e0821aef1f89。\n- 离线合成上限：单次 45 秒（1,080,000 采样 @24kHz）/约 260 朗读单元；超长文本快速提示“文本过长”而不分配巨量音频；无标点长单句按有界文本/音节分块（每块≤32 音节）合成，取消在块边界内生效；长文合成中点停止不会并发重入或双声；播放失败（AudioContext/autoplay/createBuffer）会明确提示“合成成功…但播放失败”而不是误报已播放。\n- 扩展安全与事务：数据型 tts 扩展只允许 tts.json/许可文本/模型/WASM，拒绝脚本/HTML/未声明文件；仅官方签名条目可安装。每个版本保存在 tts/<id>/revisions/<rev>/，先校验写入新版本再原子保存状态，失败回滚暂存；保留最近 3 个真实版本可回滚（回滚时重新校验 tts.json/全部资产并恢复完整元数据），卸载失败会报错并尝试恢复；备份导入会停用 TTS 语音包。\n- 兼容/其他：保留既有聊天/扩展/浏览器/悬浮窗/Shizuku 已移除（权限仍 12 项）等行为；APK 3,684,566 bytes，同包名 com.qingzhou.app 同签名（52c35c6f…936761）覆盖升级；minSdk 26 / targetSdk 34；versionCode 40 / 0.40.0。\n- 验证：Rust 278 单测；acceptance 765/765；UI DOM harness 全套（含 v40 TTS harness）；Edge v40-tts-edge 18/18、v39 14/14、v35 11/11、v36 5/5；Node 引擎 17 PASS（6 段官方绿豆 WASM 离线非静音 + 长文本/分块/取消测试）；Android aapt2/javac 源码检查通过。\n- 真机待确认：Android WebView 实际音频输出/音量、后台或悬浮窗内朗读、不同 OEM 低内存下的长文合成（本机为桌面 Edge headless 验证合成 PCM 非静音，无 Android 真机测试）。",
+  "sha256": "f4b07fe804358da286f1a903ee5565b89344d533f9b43c4ed44849e399890a79",
+  "size": 3696854,
+  "notes": "轻舟 v41 已签名更新（0.41.0 / versionCode 41）\n- 悬浮球图标与轻舟 App 图标对齐：直接使用圆形 launcher 图标（ic_launcher_round，56dp）裁成圆形，去掉多余白圆圈/白色底板与内缩，边缘不露白，各 DPI 与深浅色下居中。\n- 聊天顶部移除红色常驻的手机操控条：不再长期占用聊天界面；操控与权限状态保留在设置→手机操控、小窗顶栏与短暂提示中。\n- 小窗（紧凑悬浮面板）可处理审批/确认请求：主界面与小窗共用同一待审批队列（/api/approvals?session=），700ms 同步展示请求内容与「允许/拒绝」按钮，小窗内可滚动、按钮可达；任一端处理后两端同步清空、不重复不丢弃；并发/过期 404 不误标成功态。\n- 设置页小字精简：各项介绍统一折叠进右侧圆圈「?」（可点击展开/收起、支持键盘与 aria-expanded/controls），只保留必要一句话/实时状态，不再有裸露长说明。\n- 设置「对话」分组排序调整：外观 → 思考强度与上下文 → 时间与时区 → 工具与联网 → 自动朗读 → 记忆 → 上下文压缩 → 权限模式 → 手机操控（Android 最后）。\n- 新增「自动朗读新回复」总开关：默认关闭、旧用户迁移为关、随配置持久化；开启后新回复完成自动用当前离线 TTS 语音包逐句朗读，可随时关闭，手动「朗读」按钮不受开关影响；错误/半截回复和隐藏页面不会误触发自动朗读。\n- 长段朗读改为逐句/有界分块流式播放：边合成边播放并只预取下一句（限制内存堆积），块间自然停顿；支持停止/取消、切换会话、退后台、更新/卸载语音包时停止清理；2000 字无标点长句按块分段播放，不再因超过 260 单元整段拒读（单次输入仍限 2000 字，极端长度提示缩短）；保留单引擎串行、取消令牌、缓存按 rev 失效与播放错误提示。\n- 合成语音不落盘：全程内存 Float32Array + WebAudio AudioBuffer 播放，不写 PCM/WAV/临时文件/下载/缓存/IndexedDB/localStorage，不产生需手动清理的音频文件。\n- 保留 v40 官方可选离线 TTS 扩展「绿豆 TTS」（模型随扩展本地安装、仅接受官方 Ed25519 签名条目、完全离线 24kHz 合成；作者 di404，源码 MIT + 模型/拼音模型基于标贝 BZNSYP(CSMSC) 仅限非商业使用，保留 LICENSE/MODEL_LICENSE/THIRD_PARTY_NOTICES 与固定来源 commit）及事务化 revision 安装/回滚（保留最近 3 个真实版本）/删除回滚、备份导入停用语音包、缓存更新清理、合成 45 秒单块上限与播放失败提示；既有安全/事务/聊天/浏览器/悬浮窗/Shizuku 已移除等行为不退化。\n- 兼容与包信息：同包名 com.qingzhou.app、同既有签名证书（52c35c6f…936761）覆盖升级，权限仍 12 项，minSdk 26 / targetSdk 34 / compileSdk 34；APK 3,696,854 bytes，SHA-256 f4b07fe804358da286f1a903ee5565b89344d533f9b43c4ed44849e399890a79。\n- 验证：cargo 278 单测；acceptance 769/769；UI DOM harness 全套（含 v40 TTS harness 与新增 v41 harness）全过；Node 引擎 24 PASS；v40-tts-edge 22/22；新增 v41-edge 22/22（含设置折叠/排序、自动朗读开关、长文流式/取消、主+小窗双页共享审批、错误/隐藏页/start 抛错/审批并发等）；Android aapt2/javac 静态检查通过（130 classes）。\n- 真机待确认：各 OEM launcher 形状/DPI 下悬浮球裁圆观感；小窗共享审批在真实软键盘/滚动/触摸下的可达性；自动朗读真实音频输出、音频焦点/打断与后台/锁屏/悬浮窗行为；2000 字长文在低内存 WebView 的持续播放/性能/发热。",
   "published_at": "2027-01-02",
   "min_version": "0.20.0"
 }

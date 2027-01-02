@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -18,6 +19,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
@@ -355,16 +357,21 @@ public final class QzOverlay {
     }
 
     private static View buildBall(final Context ctx) {
-        // v39: floating ball uses Qingzhou's own launcher icon (never text/letter/emoji).
+        // v41: match the launcher icon exactly — no extra white circular plate/padding.
+        // ic_launcher_round already carries its own dark-teal background + sail foreground
+        // (adaptive icon on API 26+, circular legacy PNG below); clip adaptive layers to the
+        // same circle so no square corners/white rim show on any launcher density.
         ImageView b = new ImageView(ctx);
-        b.setImageResource(R.mipmap.ic_launcher);
-        b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        b.setPadding(dp(ctx, 5), dp(ctx, 5), dp(ctx, 5), dp(ctx, 5));
-        GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.OVAL);
-        gd.setColor(0xFFFFFFFF);
-        gd.setStroke(dp(ctx, 1), 0x3378D7CF);
-        b.setBackground(gd);
+        b.setImageResource(R.mipmap.ic_launcher_round);
+        b.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        b.setPadding(0, 0, 0, 0);
+        b.setBackground(null);
+        b.setClipToOutline(true);
+        b.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
         b.setElevation(dp(ctx, 6));
         b.setId(R.id.qz_overlay_ball);
         b.setContentDescription("轻舟悬浮球");

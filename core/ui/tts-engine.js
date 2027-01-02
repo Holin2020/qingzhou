@@ -19,7 +19,8 @@
   var MAX_READING_TOKENS = 32;        // syllables per synthesized chunk (bounded WASM work / cancel latency)
   var MAX_READING_TOTAL_TOKENS = 320; // conservative precheck for direct pinyin input
   var MAX_TEXT_CHUNK = 40;            // characters per G2P chunk
-  var MAX_TEXT_UNITS = 260;           // conservative precheck for raw text (~45s at measured speed)
+  var MAX_TEXT_UNITS = 260;           // legacy conservative small-utterance hint (no longer rejects long replies)
+  var MAX_TEXT_UNITS_HARD = 8000;     // extreme-input guard only; long text is streamed sentence/chunk by sentence/chunk
   var MAX_PLAN_UNITS = 4096;          // guard before slicing plan arrays
   var read = async function (url) {
     var res = await fetch(url);
@@ -140,7 +141,7 @@
     var check = alive || function () { return true; };
     return withLock(async function () {
       if (!check()) throw cancelledError();
-      if (speechUnits(text) > MAX_TEXT_UNITS) throw tooLongError();
+      if (speechUnits(text) > MAX_TEXT_UNITS_HARD) throw tooLongError();
       await load(urls);
       if (!check()) throw cancelledError();
       var ex = await engines.get(engineKey('g2p', urls.g2p_wasm, urls.g2p_model));
@@ -213,6 +214,33 @@
     for (i = 0; i < y.length; i++) y[i] = Math.tanh(y[i] * g);
     return y;
   }
+  /** v41: synthesize exactly one bounded reading chunk (<=32 syllables) under the same global serialization lock.
+   * Used by the UI streaming pipeline to prefetch the next sentence while the current AudioBuffer plays. */
+  function synthChunk(reading, opts, alive) {
+    opts = opts || {};
+    var check = alive || function () { return true; };
+    return withLock(async function () {
+      if (!check()) throw cancelledError();
+      var text = String(reading || '').trim();
+      if (!text) return null;
+      if (text.length > 4096) throw tooLongError();
+      if (speechTokenCount(text) > MAX_READING_TOKENS + 8) throw tooLongError();
+      await load(opts.urls || opts);
+      if (!check()) throw cancelledError();
+      var ex = await engines.get(engineKey('tts', (opts.urls || opts).tts_wasm, (opts.urls || opts).tts_model));
+      if (!ex) throw new Error('TTS 引擎未加载');
+      var maxSamples = Math.min(typeof opts.maxSamples === 'number' && opts.maxSamples > 0 ? opts.maxSamples : MAX_SAMPLES, MAX_SAMPLES);
+      var r = run(ex, text, { speed: opts.speed || 1, maxSamples: maxSamples, seed: opts.seed, cord: opts.cord, air: opts.air });
+      if (!r) return null;
+      if (!check()) throw cancelledError();
+      var pcm = mixdown(r.h, r.n, opts.cord, opts.air);
+      if (pcm.length > maxSamples) throw tooLongError();
+      if (!check()) throw cancelledError();
+      var syl = [];
+      for (var k = 0; k < r.syl.length; k++) syl.push([r.syl[k].a / FPS, r.syl[k].b / FPS]);
+      return { pcm: pcm, syl: syl, sampleRate: SR };
+    });
+  }
   /** Whole multi-sentence synthesis is serialized against all other TTS/G2P calls. */
   function say(reading, opts, alive) {
     opts = opts || {};
@@ -256,5 +284,5 @@
       return { pcm: out, syl: syl, sampleRate: SR };
     });
   }
-  global.LvdouTtsEngine = { SR: SR, MAX_SYNTH_SECONDS: MAX_SYNTH_SECONDS, MAX_SAMPLES: MAX_SAMPLES, MAX_READING_TOKENS: MAX_READING_TOKENS, MAX_TEXT_CHUNK: MAX_TEXT_CHUNK, MAX_TEXT_UNITS: MAX_TEXT_UNITS, load: load, setReader: setReader, sentences: sentences, textChunks: textChunks, readingChunks: readingChunks, toReading: toReading, run: run, say: say, mixdown: mixdown, clear: clear, dispose: dispose };
+  global.LvdouTtsEngine = { SR: SR, MAX_SYNTH_SECONDS: MAX_SYNTH_SECONDS, MAX_SAMPLES: MAX_SAMPLES, MAX_READING_TOKENS: MAX_READING_TOKENS, MAX_TEXT_CHUNK: MAX_TEXT_CHUNK, MAX_TEXT_UNITS: MAX_TEXT_UNITS, load: load, setReader: setReader, sentences: sentences, textChunks: textChunks, readingChunks: readingChunks, toReading: toReading, synthChunk: synthChunk, run: run, say: say, mixdown: mixdown, clear: clear, dispose: dispose };
 })(typeof window !== 'undefined' ? window : globalThis);
