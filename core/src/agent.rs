@@ -4,8 +4,9 @@ use crate::tools::{run_tool_in, tools_json};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot};
 
 /// The part that must always be present: tool protocol and safety rules.
@@ -150,6 +151,33 @@ impl UiEvent {
     }
 }
 
+/// v42: a model speak_text tool request waiting for a foreground WebView page to synthesize/play.
+pub struct PendingSpeak {
+    pub id: String,
+    pub text: String,
+    pub speed: f64,
+    pub created_at: u64,
+    pub claimed: bool,
+    pub tx: oneshot::Sender<SpeakResult>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SpeakResult {
+    pub ok: bool,
+    pub error: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct SpeakClaim {
+    pub id: String,
+    pub text: String,
+    pub speed: f64,
+}
+
+fn now_millis() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
 pub struct PendingApproval {
     pub id: String,
     pub name: String,
@@ -172,6 +200,8 @@ pub struct PendingApprovalInfo {
 pub struct RunRegistry {
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     approvals: Mutex<HashMap<String, PendingApproval>>,
+    speaks: Mutex<HashMap<String, PendingSpeak>>,
+    frontend_seen_ms: AtomicU64,
 }
 
 impl RunRegistry {
@@ -254,6 +284,49 @@ impl RunRegistry {
     /// Cancel every pending approval for a session-less shutdown.
     pub fn clear_approvals(&self) {
         self.approvals.lock().unwrap().clear();
+    }
+
+    // ---- v42: model speak_text bridge (main/overlay WebView claims a pending request, plays, reports back) ----
+    pub fn register_speak(&self, text: &str, speed: f64) -> (String, oneshot::Receiver<SpeakResult>) {
+        let id = crate::store::new_id("ttsreq");
+        let (tx, rx) = oneshot::channel();
+        self.speaks.lock().unwrap().insert(id.clone(), PendingSpeak {
+            id: id.clone(), text: text.to_string(), speed, created_at: crate::store::now_ts(), claimed: false, tx,
+        });
+        (id, rx)
+    }
+
+    pub fn note_frontend_seen(&self) {
+        self.frontend_seen_ms.store(now_millis(), Ordering::SeqCst);
+    }
+
+    pub fn frontend_seen_recent(&self) -> bool {
+        let t = self.frontend_seen_ms.load(Ordering::SeqCst);
+        t > 0 && now_millis().saturating_sub(t) <= 5000
+    }
+
+    /// Atomically claim the first unclaimed speak request so two open pages never play the same request twice.
+    pub fn claim_speak(&self) -> Option<SpeakClaim> {
+        self.note_frontend_seen();
+        let mut g = self.speaks.lock().unwrap();
+        let mut key: Option<String> = None;
+        for (k, p) in g.iter() { if !p.claimed { key = Some(k.clone()); break; } }
+        let k = key?;
+        let p = g.get_mut(&k)?;
+        p.claimed = true;
+        Some(SpeakClaim { id: p.id.clone(), text: p.text.clone(), speed: p.speed })
+    }
+
+    pub fn resolve_speak(&self, id: &str, ok: bool, error: &str) -> bool {
+        let p = self.speaks.lock().unwrap().remove(id);
+        match p {
+            Some(p) => { let _ = p.tx.send(SpeakResult { ok, error: error.to_string() }); true }
+            None => false,
+        }
+    }
+
+    pub fn drop_speak(&self, id: &str) {
+        self.speaks.lock().unwrap().remove(id);
     }
 }
 
@@ -738,6 +811,8 @@ async fn run_chat_inner(
         if !memory_l0.is_empty() { sys.push_str("\n\n"); sys.push_str(&memory_l0); }
         let skill_index = crate::extensions::skills_prompt_block(&ctx.store);
         if !skill_index.is_empty() { sys.push_str("\n\n"); sys.push_str(&skill_index); }
+        let runtime_tools = crate::tools::runtime_tools_context(&ctx.store);
+        if !runtime_tools.is_empty() { sys.push_str("\n\n"); sys.push_str(&runtime_tools); }
         if read_only { sys.push_str("\n\n"); sys.push_str(SCHEDULED_POLICY); }
         // v18: before sending, roll old turns into a summary if raw context is near budget.
         let _ = crate::compact::maybe_auto_compact(&ctx.store, session_id, &cfg, &sys, read_only).await;
@@ -855,6 +930,8 @@ async fn run_chat_inner(
                     ("定时任务无人值守，无法使用下载工具 download_file（需要写入工作区与联网）。".to_string(), false)
                 } else if name.starts_with("browser_") {
                     (format!("定时任务无人值守，无法使用浏览器工具 {}；所有 browser_* 工具在定时任务中禁用。", name), false)
+                } else if name == "speak_text" || name == "tts_speak" {
+                    ("定时任务无人值守，无法使用语音工具 speak_text（无人值守不能播放语音）。".to_string(), false)
                 } else if name == "code_run" && (code_allow_write || code_allow_network) {
                     (format!("定时任务无人值守，无法使用开放了写入/联网能力的 code_run（allow_write={}, allow_network={}）；只能做纯计算或读取工作区文件，请去掉相应参数后重试。", code_allow_write, code_allow_network), false)
                 } else if name.starts_with("code__") {
@@ -865,7 +942,7 @@ async fn run_chat_inner(
             } else if !approved {
                 ("用户拒绝了该操作，未执行。".to_string(), false)
             } else {
-                match crate::tools::run_tool_in_agent(&ctx.store, &session.workspace_id, &name, &args, read_only, Some(cancel.clone())).await {
+                match crate::tools::run_tool_in_agent_with_registry(&ctx.store, &session.workspace_id, &name, &args, read_only, Some(cancel.clone()), Some(&ctx.registry)).await {
                     Ok(o) => {
                         // v30: code_run has its own 48KB cap; v31: MCP formatter caps text at 16KB; do not cut them to the generic 8000-char limit.
                         let limit = if name == "code_run" { 48 * 1024 } else if name.starts_with("mcp__") { 16 * 1024 } else if name.starts_with("code__") { 64 * 1024 } else if name.starts_with("browser_") { 24 * 1024 } else { 8000 };
@@ -927,6 +1004,8 @@ async fn run_chat_inner(
     if !memory_l0.is_empty() { sys.push_str("\n\n"); sys.push_str(&memory_l0); }
     let skill_index = crate::extensions::skills_prompt_block(&ctx.store);
     if !skill_index.is_empty() { sys.push_str("\n\n"); sys.push_str(&skill_index); }
+    let runtime_tools = crate::tools::runtime_tools_context(&ctx.store);
+    if !runtime_tools.is_empty() { sys.push_str("\n\n"); sys.push_str(&runtime_tools); }
     if read_only { sys.push_str("\n\n"); sys.push_str(SCHEDULED_POLICY); }
     let _ = crate::compact::maybe_auto_compact(&ctx.store, session_id, &cfg, &sys, read_only).await;
     let session = ctx.store.session(session_id).unwrap_or(session);
@@ -1063,6 +1142,23 @@ mod tests {
         assert_eq!(r.pending_approvals(Some("s1"))[0].name, "workspace_write");
         assert!(r.pending_approvals(Some("other")).is_empty());
         assert_eq!(r.pending_approvals(None).len(), 1);
+
+        // v42 speak_text bridge: claim is atomic once (two pages cannot play the same request), resolve delivers result.
+        let (sid, mut srx) = r.register_speak("你好轻舟", 1.0);
+        assert!(!r.frontend_seen_recent());
+        let claimed = r.claim_speak().expect("first page claims pending speak");
+        assert_eq!(claimed.id, sid);
+        assert_eq!(claimed.text, "你好轻舟");
+        assert!(r.claim_speak().is_none(), "second page must not claim the same request");
+        assert!(r.frontend_seen_recent());
+        assert!(r.resolve_speak(&sid, true, ""));
+        assert!(srx.try_recv().unwrap().ok);
+        assert!(!r.resolve_speak(&sid, false, "late"));
+        let (sid2, mut srx2) = r.register_speak("失败测试", 1.0);
+        let _ = r.claim_speak();
+        assert!(r.resolve_speak(&sid2, false, "mock playback failure"));
+        let out2 = srx2.try_recv().unwrap();
+        assert!(!out2.ok && out2.error == "mock playback failure");
         assert!(r.resolve("ap1", true));
         assert!(!r.resolve("ap1", true));
         assert_eq!(rx.blocking_recv().unwrap(), true);

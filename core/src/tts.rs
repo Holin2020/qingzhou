@@ -463,6 +463,15 @@ pub fn effective_active_id(state: &crate::extensions::ExtensionState, pointer: &
     state.tts.iter().find(|t| t.enabled).map(|t| t.id.clone()).unwrap_or_default()
 }
 
+/// v42: current enabled+active voice pack (dynamic model-tool visibility + speak_text bridge use).
+pub fn active_tts_record(store: &crate::store::Store) -> Option<TtsRecord> {
+    let state = store.ext_snapshot();
+    let ptr = read_active_id(store);
+    let id = effective_active_id(&state, &ptr);
+    if id.is_empty() { return None; }
+    state.tts.into_iter().find(|t| t.id == id && t.enabled)
+}
+
 pub fn tts_plugins_public(store: &crate::store::Store) -> Vec<Value> {
     let state = store.ext_snapshot();
     let ptr = read_active_id(store);
@@ -787,4 +796,46 @@ mod tests {
         assert!(!stale.exists(), "stale .old-* dir must be cleaned");
         assert!(!tts_root(s.root()).join("official-tts-test").exists());
     }
+    #[test]
+    fn v42_generic_speak_text_tool_tracks_tts_state_and_validates_without_hardcoding_voice() {
+        let (s, _d) = store();
+        let names = |st: &crate::store::Store| -> Vec<String> {
+            crate::tools::tools_json_for(st).as_array().unwrap().iter()
+                .map(|t| t["function"]["name"].as_str().unwrap_or("").to_string()).collect()
+        };
+        let n0 = names(&s);
+        assert!(!n0.iter().any(|n| n == "speak_text"), "no voice pack => no speak_text tool: {:?}", n0.iter().filter(|n| n.contains("speak")).collect::<Vec<_>>());
+        let c0 = crate::tools::runtime_tools_context(&s);
+        assert!(c0.contains("没有已安装并启用的离线 TTS 语音包") && c0.contains("设置→扩展→离线 TTS 语音包") && c0.contains("speak_text"), "{}", c0);
+        let rec = install(&s, "official-tts-test", "1.0.0", &vec![1u8; 64]);
+        let n1 = names(&s);
+        assert!(n1.iter().any(|n| n == "speak_text"), "any compatible active TTS pack => generic speak_text tool");
+        let c1 = crate::tools::runtime_tools_context(&s);
+        assert!(c1.contains("speak_text") && c1.contains(&rec.name) && c1.contains("仅限非商业") && c1.contains("lvdou-wasm-v1"), "{}", c1);
+        assert!(!crate::tools::needs_approval_in(&s, "speak_text", false), "interactive speak_text is harmless read-only action (no approval)");
+        assert!(!crate::tools::is_read_only_tool_in(&s, "speak_text"), "unattended scheduler must deny speak_text");
+        // Validation happens before any frontend bridge wait.
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let reg = crate::agent::RunRegistry::new();
+        let err_empty = rt.block_on(crate::tools::run_tool_in_agent_with_registry(&s, "default", "speak_text", &json!({"text":"   "}), false, None, Some(&reg))).unwrap_err();
+        assert!(err_empty.contains("非空 text"), "{}", err_empty);
+        let long = "字".repeat(2001);
+        let err_long = rt.block_on(crate::tools::run_tool_in_agent_with_registry(&s, "default", "speak_text", &json!({"text": long}), false, None, Some(&reg))).unwrap_err();
+        assert!(err_long.contains("最多 2000 字"), "{}", err_long);
+        let err_speed = rt.block_on(crate::tools::run_tool_in_agent_with_registry(&s, "default", "speak_text", &json!({"text":"你好","speed":9}), false, None, Some(&reg))).unwrap_err();
+        assert!(err_speed.contains("0.7 到 1.5"), "{}", err_speed);
+        let err_no_bridge = rt.block_on(crate::tools::run_tool_in_agent_with_registry(&s, "default", "speak_text", &json!({"text":"你好"}), false, None, None)).unwrap_err();
+        assert!(err_no_bridge.contains("缺少应用运行时"), "{}", err_no_bridge);
+        // Disable => tool disappears and prompt gives guidance; re-enable => returns; delete => guidance again.
+        toggle_tts(&s, &rec.id, false).unwrap();
+        assert!(!names(&s).iter().any(|n| n == "speak_text"));
+        assert!(crate::tools::runtime_tools_context(&s).contains("没有已安装并启用的离线 TTS 语音包"));
+        toggle_tts(&s, &rec.id, true).unwrap();
+        assert!(names(&s).iter().any(|n| n == "speak_text"));
+        assert!(delete_tts(&s, &rec.id).unwrap());
+        assert!(!names(&s).iter().any(|n| n == "speak_text"));
+        let err_novoice = rt.block_on(crate::tools::run_tool_in_agent_with_registry(&s, "default", "speak_text", &json!({"text":"你好"}), false, None, Some(&reg))).unwrap_err();
+        assert!(err_novoice.contains("未安装启用的离线 TTS 语音包") && err_novoice.contains("设置→扩展→离线 TTS 语音包"), "{}", err_novoice);
+    }
+
 }

@@ -1296,6 +1296,8 @@ mod tests {
         let defs = crate::tools::tools_json_for(&s).to_string();
         for n in ["read", "write", "net", "state", "loop", "huge", "mem", "logs"] { assert!(defs.contains(&format!("code__v32code__{}", n)), "missing {}", n); }
         assert!(defs.contains("不可信外部资料"));
+        let ctx_dyn = crate::tools::runtime_tools_context(&s);
+        assert!(ctx_dyn.contains("code__v32code__read") && ctx_dyn.contains("code__v32code__write"), "enabled code-plugin tools must appear in dynamic system prompt context");
         assert_eq!(code_needs_approval(&s, "code__v32code__read", true), Some(false));
         assert_eq!(code_needs_approval(&s, "code__v32code__write", false), Some(true));
         assert_eq!(code_needs_approval(&s, "code__v32code__net", false), Some(true));

@@ -2790,6 +2790,7 @@ mod tests {
         assert!(names.contains(&"plugin__test-http__echo".to_string()));
         assert!(names.contains(&"plugin__test-http__post".to_string()));
         assert!(names.contains(&"skill_read".to_string()));
+        assert!(crate::tools::runtime_tools_context(&s).contains("plugin__test-http__echo") && crate::tools::runtime_tools_context(&s).contains("plugin__test-http__post"), "enabled plugin tools must also appear in dynamic system prompt context");
         assert!(!crate::tools::tools_json().as_array().unwrap().iter().any(|t| t["function"]["name"].as_str().unwrap_or("").starts_with("plugin__")));
         // Approval classification.
         assert!(crate::tools::needs_approval_in(&s, "plugin__test-http__echo", false) == false);
@@ -2839,6 +2840,7 @@ mod tests {
         toggle_plugin(&s, "test-http", false).unwrap();
         let defs_off = crate::tools::tools_json_for(&s);
         assert!(!defs_off.to_string().contains("plugin__test-http__echo"));
+        assert!(!crate::tools::runtime_tools_context(&s).contains("plugin__test-http__echo"), "disabled plugin must disappear from next system prompt context");
         assert!(run_tool(&s, "plugin__test-http__echo", &json!({"q":"x"})).await.is_err());
         toggle_plugin(&s, "test-http", true).unwrap();
         // Clear and delete secrets/plugin.
@@ -2847,6 +2849,7 @@ mod tests {
         assert!(delete_plugin(&s, "test-http").unwrap());
         assert!(!d.path().join("plugins/test-http").exists());
         assert!(crate::tools::tools_json_for(&s).to_string().find("plugin__test-http__").is_none());
+        assert!(crate::tools::runtime_tools_context(&s).find("plugin__test-http__").is_none(), "deleted plugin must disappear from next system prompt context");
         assert!(install_local_zip(&s, b"not zip...", None, true).is_err());
         // Plugin package manifest id mismatch for hint not relevant; invalid package rejected.
         let bad_manifest = json!({"format":"qingzhou-plugin","schema":1,"id":"bad","name":"Bad","version":"1","tools":[{"name":"t","description":"d","method":"GET","url_template":"http://127.0.0.1/","allowed_domains":[]}]});

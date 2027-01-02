@@ -160,6 +160,9 @@ pub fn router(state: Shared) -> Router {
         .route("/api/extensions/tts/{id}/rollback", post(api_extension_tts_rollback))
         .route("/api/extensions/tts/{id}", axum::routing::delete(api_extension_tts_delete))
         .route("/api/tts/status", get(api_tts_status))
+        .route("/api/tts/speak/claim", post(api_tts_speak_claim))
+        .route("/api/tts/speak/result", post(api_tts_speak_result))
+        .route("/api/model-tools", get(api_model_tools))
         .route("/api/tts/active", post(api_tts_active))
         .route("/api/tts/asset", get(api_tts_asset))
         .route("/tts-engine.js", get(tts_engine_js))
@@ -635,6 +638,43 @@ async fn api_approvals(
         "id": p.id, "name": p.name, "args": p.args, "session_id": p.session_id, "created_at": p.created_at
     })).collect();
     Json(json!({"ok": true, "approvals": approvals})).into_response()
+}
+
+async fn api_model_tools(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    Json(json!({
+        "ok": true,
+        "tools": crate::tools::tools_json_for(&state.store),
+        "context": crate::tools::runtime_tools_context(&state.store)
+    })).into_response()
+}
+
+async fn api_tts_speak_claim(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    auth!(state, headers, q);
+    let req = state.registry.claim_speak();
+    Json(json!({"ok": true, "request": req.map(|r| json!({"id": r.id, "text": r.text, "speed": r.speed}))})).into_response()
+}
+
+async fn api_tts_speak_result(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> Response {
+    auth!(state, headers, q);
+    let id = match body.get("id").and_then(|v| v.as_str()) { Some(s) if !s.trim().is_empty() => s.trim().to_string(), _ => return err(StatusCode::BAD_REQUEST, "id is required") };
+    let ok = body.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+    let error = body.get("error").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if !state.registry.resolve_speak(&id, ok, &error) { return err(StatusCode::NOT_FOUND, "no such pending TTS speak request"); }
+    Json(json!({"ok": true})).into_response()
 }
 
 async fn api_approval(

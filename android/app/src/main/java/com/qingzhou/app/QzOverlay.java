@@ -31,6 +31,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -228,6 +229,39 @@ public final class QzOverlay {
         MAIN.post(new Runnable() { @Override public void run() { if (!isEnabled(ctx)) { if (!hasPermission(ctx)) { Toast.makeText(ctx, "请先授予「显示在其他应用上层」权限", Toast.LENGTH_LONG).show(); return; } prefs(ctx).edit().putBoolean(KEY_ENABLED, true).apply(); } showPanelInternal(ctx, true); } });
     }
 
+    /** v42 review: explicitly stop TTS in the panel WebView before hiding/pausing it (WebView.onPause alone may not block WebAudio). Safe when page is not loaded / JS helper missing; runs on the UI thread. */
+    private static void stopPanelTts(final WebView w) {
+        if (w == null) return;
+        final Runnable r = new Runnable() { @Override public void run() {
+            try {
+                if (w.getUrl() == null) return;
+                w.evaluateJavascript("(function(){try{if(window.qzOverlayStopTts)window.qzOverlayStopTts();else if(window.qzTtsStop)window.qzTtsStop();}catch(e){}})()", null);
+            } catch (Throwable ignored) {}
+        } };
+        try {
+            if (Looper.myLooper() == Looper.getMainLooper()) r.run(); else w.post(r);
+        } catch (Throwable ignored) {}
+    }
+
+    /** v42: bring the existing Qingzhou main task to front (MainActivity is singleTask, no duplicate task), then hide the panel/ball while keeping the WebView state. */
+    private static void bringMainToFront(final Context ctx) {
+        MAIN.post(new Runnable() { @Override public void run() {
+            try {
+                Intent intent = new Intent(ctx, MainActivity.class);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                ctx.startActivity(intent);
+                stopPanelTts(panelWeb);
+                try { if (panelWeb != null) panelWeb.onPause(); } catch (Throwable ignored) {}
+                try { if (panelView != null) wm(ctx).removeViewImmediate(panelView); } catch (Throwable ignored) {}
+                panelShown = false;
+                try { if (ballView != null) wm(ctx).removeViewImmediate(ballView); } catch (Throwable ignored) {}
+                ballShown = false;
+            } catch (Throwable t) {
+                try { Toast.makeText(ctx, "回到轻舟失败：" + QzAccessibilityService.safeMsg(t), Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+            }
+        } });
+    }
+
     public static void closePanel(final Context ctx) {
         MAIN.post(new Runnable() { @Override public void run() {
             if (isEnabled(ctx) && hasPermission(ctx)) collapseToBallInternal(ctx);
@@ -247,6 +281,7 @@ public final class QzOverlay {
     }
 
     private static void removeAllInternal(Context ctx, boolean destroyPanel) {
+        stopPanelTts(panelWeb);
         try { if (ballView != null) wm(ctx).removeViewImmediate(ballView); } catch (Throwable ignored) {}
         try { if (panelView != null) wm(ctx).removeViewImmediate(panelView); } catch (Throwable ignored) {}
         ballShown = false;
@@ -267,7 +302,7 @@ public final class QzOverlay {
         try {
             if (agentHideCount > 0) return;
             if (!hasPermission(ctx)) return;
-            if (panelShown) { try { if (panelView != null) wm(ctx).removeViewImmediate(panelView); } catch (Throwable ignored) {} panelShown = false; }
+            if (panelShown) { stopPanelTts(panelWeb); try { if (panelView != null) wm(ctx).removeViewImmediate(panelView); } catch (Throwable ignored) {} panelShown = false; }
             if (ballView == null) ballView = buildBall(ctx);
             if (ballShown && ballView != null) return;
             if (ballView == null) return;
@@ -293,6 +328,7 @@ public final class QzOverlay {
     }
 
     private static void collapseToBallInternal(Context ctx) {
+        stopPanelTts(panelWeb);
         try { if (panelWeb != null) panelWeb.onPause(); } catch (Throwable ignored) {}
         try { if (panelView != null) wm(ctx).removeViewImmediate(panelView); } catch (Throwable ignored) {}
         panelShown = false;
@@ -490,6 +526,17 @@ public final class QzOverlay {
                 return false;
             }
         });
+        ImageButton front = new ImageButton(ctx);
+        front.setImageResource(R.drawable.ic_overlay_foreground);
+        front.setContentDescription("回到轻舟主界面");
+        try { front.setTooltipText("回到轻舟主界面"); } catch (Throwable ignored) {}
+        front.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        front.setColorFilter(0xFFE8F7EF);
+        front.setBackgroundColor(Color.TRANSPARENT);
+        front.setPadding(dp(ctx, 7), dp(ctx, 7), dp(ctx, 7), dp(ctx, 7));
+        front.setMinimumWidth(0); front.setMinimumHeight(0);
+        front.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { bringMainToFront(ctx); } });
+        bar.addView(front, new LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 32)));
         Button resize = new Button(ctx);
         resize.setText("缩放");
         resize.setContentDescription("拖动调整小窗大小");
@@ -660,6 +707,7 @@ public final class QzOverlay {
      * destroy the panel/WebView after a 2xx confirmation. On failure keep the panel and toast. */
     private static void closePanelAfterCoreConfirm(final Context ctx) {
         if (closingPanel) return;
+        stopPanelTts(panelWeb);
         final Context app = ctx.getApplicationContext();
         final String[] ann = readAnnounce(app);
         if (ann == null) {
@@ -719,6 +767,7 @@ public final class QzOverlay {
                     if (savedBall || savedPanel) {
                         try { if (ballView != null) wm(app).removeViewImmediate(ballView); } catch (Throwable t) { hideFailed[0] = true; }
                         try { if (panelView != null) wm(app).removeViewImmediate(panelView); } catch (Throwable t) { hideFailed[0] = true; }
+                        stopPanelTts(panelWeb);
                         try { if (panelWeb != null) panelWeb.onPause(); } catch (Throwable ignored) {}
                         if (!hideFailed[0]) { ballShown = false; panelShown = false; }
                     }

@@ -35,7 +35,7 @@ pub const TTS_ENGINE_JS: &str = include_str!("../ui/tts-engine.js");
 /// Version reported in the User-Agent header.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Android versionCode of this build (manual update manifest compares against this).
-pub const VERSION_CODE: u64 = 41;
+pub const VERSION_CODE: u64 = 42;
 
 /// Standard base64 with padding (for data: URLs).
 pub fn base64_encode(input: &[u8]) -> String {

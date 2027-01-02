@@ -347,8 +347,10 @@ html[data-theme="light"]{--accent-soft:rgba(43,138,156,.10);--accent-line:rgba(4
 .settings-help-btn:hover{color:var(--text);border-color:var(--accent-line)}
 .settings-help-btn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .settings-help-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.settings-help-panel{margin:6px 0 2px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);font-size:12px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere;word-break:break-word}
+.settings-help-panel{display:block;margin:6px 0 2px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);font-size:12px;line-height:1.6;color:var(--muted);white-space:normal;overflow:visible;overflow-wrap:anywhere;word-break:break-word;min-height:0;max-height:none}
 .settings-help-panel[hidden]{display:none !important}
+.settings-help-panel .hintline,.settings-help-panel .switch-sub{display:block !important;min-height:0;max-height:none;overflow:visible;visibility:visible;opacity:1}
+.settings-help-panel ul{display:block !important;min-height:0;max-height:none;overflow:visible;visibility:visible;opacity:1}
 .settings-help-panel .hintline{margin:0;color:var(--muted);font-size:12px;line-height:1.6}
 .settings-help-panel .switch-sub{display:block;margin:0;color:var(--muted);font-size:12px;line-height:1.6}
 .settings-help-panel ul{margin:4px 0 0;padding-left:18px}
@@ -2974,7 +2976,7 @@ async function send(){
       if (/正在生成中/.test(emsg)) { myLock.busy = true; }
       else { myLock.failed = true; renderError("出错了：" + emsg); }
     }
-    if (!myLock.failed && !myLock.busy && sawDone && liveTurn && liveTurn.answer) myLock.autoText = String(liveTurn.answer.textContent || "").trim();
+    if (!myLock.failed && !myLock.busy && !myLock.spoke && sawDone && liveTurn && liveTurn.answer) myLock.autoText = String(liveTurn.answer.textContent || "").trim();
   } catch(e){
     myLock.failed = true;
     renderError("出错了：" + String(e && e.message || e));
@@ -3039,6 +3041,7 @@ function handleEvent(raw, ensureReply, ensureTrace){
     if (!tr) return;
     const ok = p.ok !== false;
     if (!ok) tr.failed = true;
+    if (ok && p.name === "speak_text" && activeSendCtx) activeSendCtx.spoke = true;
     const resStep = addStep(tr, {kind: "result", label: "结果", peek: ((p.name ? p.name + " · " : "") + (p.output || "")), detail: p.output || "", mono: true, tag: ok ? "" : "失败", tagClass: ok ? "" : "bad", className: ok ? "" : "failed"});
     if (ok) appendOfficeResultLink(resStep, p.name, p.output || "", currentSessionWorkspace);
   }
@@ -3169,6 +3172,14 @@ function approvalDetailText(name, raw){
 const SETTINGS_KEEP_HINTS = ["cfgKeyHint","permHint","phoneHint","memAutoHint","schedTzHint","autoReadHint"];
 let settingsHelpSeq = 0;
 let settingsHelpBusy = false, settingsHelpTimer = null, settingsHelpObserverStarted = false;
+function closeSettingsHelpPanels(exceptBtn){
+  const root = $("settingsScroll"); if (!root) return;
+  root.querySelectorAll(".settings-help-btn[aria-expanded='true']").forEach(function(b){
+    if (b === exceptBtn) return;
+    b.setAttribute("aria-expanded", "false");
+    const p = document.getElementById(b.getAttribute("aria-controls")); if (p) p.hidden = true;
+  });
+}
 function createSettingsHelpButton(labelText, desc){
   const uid = "settingsHelp" + (++settingsHelpSeq);
   const btn = document.createElement("button");
@@ -3180,6 +3191,7 @@ function createSettingsHelpButton(labelText, desc){
   btn.addEventListener("click", function(ev){
     if (ev){ ev.preventDefault(); ev.stopPropagation(); }
     const open = btn.getAttribute("aria-expanded") === "true";
+    if (!open) closeSettingsHelpPanels(btn);
     btn.setAttribute("aria-expanded", open ? "false" : "true");
     panel.hidden = open;
   });
@@ -3214,7 +3226,7 @@ function enhanceSettingsHelp(){
     const help = createSettingsHelpButton(label ? label.textContent.trim() : "该项");
     row.appendChild(help.btn);
     field.insertBefore(help.panel, row.nextSibling);
-    hints.forEach(function(el){ el.hidden = true; help.panel.appendChild(el); });
+    hints.forEach(function(el){ el.hidden = false; help.panel.appendChild(el); });
   });
   // 2) switch rows: title-only visible, long sub explanation inside ? toggle.
   root.querySelectorAll(".switch-row").forEach(function(row){
@@ -3229,7 +3241,7 @@ function enhanceSettingsHelp(){
     line.appendChild(help.btn);
     const textWrap = row.querySelector(":scope > .switch-text");
     if (textWrap) textWrap.insertBefore(help.panel, sub); else row.insertBefore(help.panel, sub);
-    sub.hidden = true; help.panel.appendChild(sub);
+    sub.hidden = false; help.panel.appendChild(sub);
   });
   // 3) permission list is part of permission mode's full explanation.
   const permList = $("permList");
@@ -3243,7 +3255,7 @@ function enhanceSettingsHelp(){
         const h = createSettingsHelpButton(title ? title.textContent.trim() : "权限模式");
         head.appendChild(h.btn); group.insertBefore(h.panel, head.nextSibling); help = h.panel;
       }
-      permList.hidden = true; help.appendChild(permList);
+      permList.hidden = false; help.appendChild(permList);
     }
   }
   // 4) group-level static hints -> group-head ? toggle; phone overlay hint folds into the same group help.
@@ -3262,8 +3274,8 @@ function enhanceSettingsHelp(){
       head.appendChild(h.btn); group.insertBefore(h.panel, head.nextSibling); helpPanel = h.panel;
     }
     group.dataset.helpDone = "1";
-    hints.forEach(function(el){ el.hidden = true; helpPanel.appendChild(el); });
-    if (subHelp && !subHelp.closest(".settings-help-panel")){ subHelp.hidden = true; helpPanel.appendChild(subHelp); }
+    hints.forEach(function(el){ el.hidden = false; helpPanel.appendChild(el); });
+    if (subHelp && !subHelp.closest(".settings-help-panel")){ subHelp.hidden = false; helpPanel.appendChild(subHelp); }
   });
   // 5) safety net: any leftover naked hints (nested custom boxes) fold into nearest group help; live statuses stay.
   root.querySelectorAll(".hintline").forEach(function(el){
@@ -3275,7 +3287,7 @@ function enhanceSettingsHelp(){
       if (!head || !title) return;
       const h = createSettingsHelpButton(title.textContent.trim()); head.appendChild(h.btn); group.insertBefore(h.panel, head.nextSibling); helpPanel = h.panel;
     }
-    el.hidden = true; helpPanel.appendChild(el);
+    el.hidden = false; helpPanel.appendChild(el);
   });
 }
 function scheduleEnhanceSettingsHelp(){
@@ -3293,9 +3305,25 @@ function applySettingsOrder(){
     const el = $(id); if (el && el.parentNode === talk) talk.appendChild(el);
   });
 }
+let settingsHelpDismissStarted = false;
 function initSettingsPolish(){
   applySettingsOrder();
   enhanceSettingsHelp();
+  if (!settingsHelpDismissStarted && typeof document !== "undefined" && document.addEventListener){
+    settingsHelpDismissStarted = true;
+    document.addEventListener("click", function(ev){
+      const t = ev && ev.target;
+      if (t && t.closest && (t.closest(".settings-help-panel") || t.closest(".settings-help-btn"))) return;
+      closeSettingsHelpPanels(null);
+    });
+    document.addEventListener("keydown", function(ev){
+      if (ev && (ev.key === "Escape" || ev.keyCode === 27)){
+        const open = document.querySelector && document.querySelector("#settingsScroll .settings-help-btn[aria-expanded='true']");
+        if (open){ try { open.focus(); } catch(e){} }
+        closeSettingsHelpPanels(null);
+      }
+    });
+  }
   if (!settingsHelpObserverStarted){
     settingsHelpObserverStarted = true;
     const root = $("settingsScroll");
@@ -5048,6 +5076,8 @@ let ttsActiveRuns = new Set();
 let ttsQueueTail = Promise.resolve();
 let ttsCacheKey = "";
 let ttsActiveSynthCount = 0;
+let ttsToolBusy = false;
+let ttsToolRun = null;
 
 async function loadTtsStatus(){
   let next = null;
@@ -5212,7 +5242,7 @@ function ttsPrepareActive(text){
   if (clean.length > 2000) throw new Error("单次朗读文字过长（最多 2000 字）");
   return { active: active, clean: clean, urls: ttsEngineUrls(active), engine: window.LvdouTtsEngine };
 }
-async function ttsSpeakStream(text, run){
+async function ttsSpeakStream(text, run, opts){
   const prep = ttsPrepareActive(text);
   const active = prep.active, clean = prep.clean, urls = prep.urls, engine = prep.engine;
   const baseAlive = function(){ if (run && run.cancelled) return false; return true; };
@@ -5230,7 +5260,7 @@ async function ttsSpeakStream(text, run){
       if (Date.now() > chunkDeadline){ const e = new Error("离线合成超时（单句超过 20 秒），请缩短或分段"); e.code = "TTS_TIMEOUT"; throw e; }
       return true;
     };
-    const pr = engine.synthChunk(chunks[idx], { urls: urls, maxSamples: maxChunkSamples, speed: 1 }, alive);
+    const pr = engine.synthChunk(chunks[idx], { urls: urls, maxSamples: maxChunkSamples, speed: (opts && typeof opts.speed === "number" && opts.speed > 0) ? opts.speed : 1 }, alive);
     try { pr.catch(function(){}); } catch(e){}
     return pr;
   };
@@ -5242,7 +5272,15 @@ async function ttsSpeakStream(text, run){
       if (!baseAlive()){ const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
       let cur;
       try { cur = await pending; }
-      catch(e){ if (run && run.cancelled) { const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; } throw e; }
+      catch(e){
+        if (run && run.cancelled) { const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
+        // A prefetched chunk that failed after earlier chunks already played is retried once with a fresh
+        // single-chunk budget; only a genuine failure of the current chunk is reported (avoid "played then failed").
+        if (i > 0){
+          try { cur = await startChunk(i); }
+          catch(e2){ if (run && run.cancelled) { const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; } throw e2; }
+        } else throw e;
+      }
       if (!baseAlive()){ const ce = new Error("TTS_CANCELLED"); ce.code = "TTS_CANCELLED"; throw ce; }
       if (!cur || !cur.pcm || !cur.pcm.length) throw new Error("离线合成失败（模型未生成音频）");
       // Prefetch exactly one bounded chunk while the current chunk plays (bounded memory: current + next only).
@@ -5327,9 +5365,8 @@ async function ttsSpeakText(text, opts){
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC){ if (!ttsAudioCtx) ttsAudioCtx = new AC(); if (ttsAudioCtx.state === "suspended" && ttsAudioCtx.resume) ttsAudioCtx.resume().catch(function(){}); }
   } catch(e){}
-  ttsStopAudioSource();
-  const run = { cancelled: false, auto: !!opts.auto };
-  ttsLastRun = run; if (run.auto) ttsAutoRun = run;
+  const run = { cancelled: false, auto: !!opts.auto, tool: !!opts.tool };
+  ttsLastRun = run; if (run.auto) ttsAutoRun = run; if (run.tool) ttsToolRun = run;
   ttsActiveRuns.add(run);
   renderTtsTestUi();
   const prev = ttsQueueTail;
@@ -5338,12 +5375,13 @@ async function ttsSpeakText(text, opts){
   try {
     await prev;
     if (run.cancelled) return { cancelled: true };
+    ttsStopAudioSource();
     ttsSynthRunning = true; ttsActiveSynthCount += 1;
     window.__ttsDebug = { maxActiveSynth: Math.max((window.__ttsDebug && window.__ttsDebug.maxActiveSynth) || 0, ttsActiveSynthCount), activeSynth: ttsActiveSynthCount };
     renderTtsTestUi();
     let res;
     try {
-      res = await ttsSpeakStream(text, run);
+      res = await ttsSpeakStream(text, run, opts);
     } catch(e){
       if (e && (e.code === "TTS_CANCELLED" || run.cancelled)) return { cancelled: true };
       throw e;
@@ -5358,6 +5396,7 @@ async function ttsSpeakText(text, opts){
     ttsActiveRuns.delete(run);
     if (ttsLastRun === run) ttsLastRun = null;
     if (ttsAutoRun === run) ttsAutoRun = null;
+    if (ttsToolRun === run) ttsToolRun = null;
     release();
     renderTtsTestUi();
   }
@@ -5372,6 +5411,7 @@ async function ttsSpeakFromUi(text){
     showToast("离线语音已合成并播放", "ok");
   } catch(e){
     const detail = String(e && e.message || e);
+    if (e && (e.code === "TTS_CANCELLED" || /TTS_CANCELLED/.test(detail))){ setStatus(msg, "", "已停止（未播放）"); return; }
     if (e && e.ttsPhase === "playback"){
       const dur = e.ttsDuration ? ("（已合成 " + Number(e.ttsDuration).toFixed(1) + " 秒）") : "";
       setStatus(msg, "bad", "离线合成成功" + dur + "，但播放失败：" + detail);
@@ -5390,6 +5430,7 @@ function updateAutoReadHint(){
 }
 async function maybeAutoReadReply(text){
   if (!autoReadEnabled || document.hidden) return;
+  if (ttsToolRun && !ttsToolRun.cancelled) return;
   const body = String(text || "").trim(); if (!body) return;
   if (!window.LvdouTtsEngine) return;
   try { await loadTtsStatus(); } catch(e){}
@@ -5398,9 +5439,34 @@ async function maybeAutoReadReply(text){
   if (ttsActiveRuns.size || ttsSource || ttsPlaybackFinish) ttsStopPlayback();
   ttsSpeakText(body, {auto: true}).catch(function(e){ if (e && e.code !== "TTS_CANCELLED") showToast("自动朗读失败：" + (e && e.message || e), "bad"); });
 }
+/* ---------- v42: generic model speak_text bridge (backend tool -> foreground page -> WebView engine -> result) ---------- */
+async function refreshTtsSpeakBridge(){
+  if (ttsToolBusy) return;
+  let d = null;
+  try { d = await api("/api/tts/speak/claim", {method:"POST", headers:J, body:"{}"}); } catch(e){ return; }
+  const req = d && d.request;
+  if (!req || !req.id || ttsToolBusy) return;
+  ttsToolBusy = true;
+  let result = {ok:false, error:""};
+  try {
+    if (document.hidden) throw new Error("轻舟当前在后台/锁屏，无法播放语音；请回到轻舟前台后重试");
+    let st = null;
+    try { st = await api("/api/tts/status"); } catch(e){}
+    if (!st || !st.active) throw new Error("当前没有已安装并启用的离线 TTS 语音包；请引导用户到 设置→扩展→离线 TTS 语音包 安装并启用官方语音包。");
+    const res = await ttsSpeakText(String(req.text || ""), {tool: true, speed: (typeof req.speed === "number" ? req.speed : 1)});
+    if (res && res.cancelled) throw new Error("语音播放被用户停止/取消");
+    result = {ok: true, error: ""};
+  } catch(e){
+    result = {ok: false, error: String(e && e.message || e)};
+  }
+  ttsToolBusy = false;
+  try { await api("/api/tts/speak/result", {method:"POST", headers:J, body: JSON.stringify({id: req.id, ok: result.ok, error: result.error})}); } catch(e){}
+}
 window.qzTtsSynthesize = function(text){ return ttsSynthesize(text, null); };
 window.qzTtsSpeak = ttsSpeakText;
 window.qzTtsStop = ttsStopPlayback;
+// v42 review: stable global for Android overlay to stop ONLY TTS when panel is collapsed/closed/brought to foreground.
+window.qzOverlayStopTts = function(){ try { ttsStopPlayback(); } catch(e){} };
 function renderSkillCard(s){
   const card = extEl("div", "ext-card" + (s.enabled ? "" : " disabled"));
   const head = extEl("div", "ext-head"); const main = extEl("div", "ext-main");
@@ -6859,6 +6925,7 @@ window.addEventListener("resize", onViewportChange);
   } catch(e){}
   try { setInterval(function(){ if (!document.hidden && !streaming && !sharedApplying) refreshSharedActive(false); }, 1500); } catch(e){}
     try { setInterval(function(){ refreshApprovalTray(); }, 700); } catch(e){}
+    try { setInterval(function(){ refreshTtsSpeakBridge(); }, 400); } catch(e){}
 })();
 </script>
 </body>

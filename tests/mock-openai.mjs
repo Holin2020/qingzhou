@@ -281,6 +281,17 @@ const server = http.createServer((req, res) => {
     });
 
 
+    // v42: model-invoked generic TTS tool (speak_text) scenario.
+    if (userText.includes("v42speak")) {
+      if (!sawToolResult) {
+        toolChunk(res, "call_v42_speak", "speak_text", JSON.stringify({ text: "你好，轻舟现在可以用语音自己说话了。", speed: 1.0 }));
+      } else {
+        textChunk(res, "轻舟已通过语音工具朗读完成。");
+      }
+      await sleep(10);
+      res.write("data: [DONE]\n\n");
+      return res.end();
+    }
     if (!sawViewImageResult && userText.includes("viewimg") && hasViewTool) {
       let args = { name: "view-shot.png" };
       if (userText.includes("badargs")) args = {};
